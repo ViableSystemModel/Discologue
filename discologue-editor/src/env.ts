@@ -7,8 +7,8 @@ export const env = createEnv({
   clientPrefix: "VITE_",
   client: {
     VITE_CLERK_PUBLISHABLE_KEY: v.pipe(v.string(), v.minLength(1)),
-    VITE_SPACETIME_DATABASE: v.optional(v.pipe(v.string(), v.minLength(1)), "discologue"),
-    VITE_SPACETIME_URI: v.optional(v.pipe(v.string(), v.url()), "ws://127.0.0.1:3001"),
+    VITE_SPACETIME_DATABASE: v.pipe(v.string(), v.minLength(1)),
+    VITE_SPACETIME_URI: v.pipe(v.string(), v.url()),
     VITE_CONVERSATION_ID: v.optional(v.pipe(v.string(), v.regex(/^\d+$/)), "1"),
   },
 });
