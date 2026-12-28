@@ -1,5 +1,5 @@
 {
-  "buildCommand": "cd discologue-editor && pnpm run build",
+  "buildCommand": "pnpm run build",
   "outputDirectory": "discologue-editor/dist/client",
   "installCommand": "pnpm install",
   "framework": null
