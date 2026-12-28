@@ -1,0 +1,6 @@
+{
+  "buildCommand": "./discocli pnpm run build",
+  "outputDirectory": "discologue-editor/dist/client",
+  "installCommand": "./discocli pnpm install",
+  "framework": null
+}
