@@ -19,5 +19,11 @@ spacetimedb = { git = "https://github.com/ClockworkLabs/SpacetimeDB" }
 log = "0.4"
 rand = "0.8.5"
 
+[dev-dependencies]
+# Runs reducers and views against an in-memory database: `cargo test`, no server needed.
+spacetimedb = { git = "https://github.com/ClockworkLabs/SpacetimeDB", features = ["test-utils"] }
+# temporal_rs, pulled in by test-utils, requires icu_calendar 2.1.x.
+icu_calendar = ">=2.1, <2.2"
+
 [build-dependencies]
 url = "2.5.8"

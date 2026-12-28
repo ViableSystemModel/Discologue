@@ -1,37 +1,32 @@
 import { createSignal, For, Show } from "solid-js";
 import { Show as ClerkShow } from "clerk-solidjs";
-import { FolderPlus, MessageSquarePlus, UserPlus } from "@lucide/solid";
+import { FolderPlus, MessageSquarePlus, Users } from "@lucide/solid";
 import { PageShell } from "~/components/PageShell";
 import { SignedOutNotice } from "~/components/SignedOutNotice";
+import { ErrorNote, StatusNote } from "~/components/StatusNote";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import { createTask } from "~/lib/task";
 import { useWorkspace } from "~/lib/workspace";
 
 export default function NewGamePage() {
   const workspace = useWorkspace();
   const [name, setName] = createSignal("");
-  const [submitting, setSubmitting] = createSignal(false);
-  const [status, setStatus] = createSignal<{ kind: "error" | "success"; text: string } | null>(null);
+  const task = createTask();
+
+  const conversationCount = (gameId: bigint) =>
+    workspace.conversations().filter((conversation) => conversation.gameId === gameId).length;
 
   const handleSubmit = async (e: SubmitEvent) => {
     e.preventDefault();
     const trimmed = name().trim();
-    if (!trimmed) {
-      setStatus({ kind: "error", text: "Enter a game name." });
-      return;
-    }
-    setSubmitting(true);
-    setStatus(null);
-    try {
-      await workspace.createGame(trimmed);
-      setName("");
-      setStatus({ kind: "success", text: `Created game “${trimmed}”.` });
-    } catch (error) {
-      setStatus({ kind: "error", text: error instanceof Error ? error.message : String(error) });
-    } finally {
-      setSubmitting(false);
-    }
+    if (!trimmed) return task.fail("Enter a game name.");
+    const worked = await task.run(
+      () => workspace.run((server) => server.createGame({ name: trimmed })),
+      `Created game “${trimmed}”, with a first Team for you to write in.`,
+    );
+    if (worked) setName("");
   };
 
   return (
@@ -39,10 +34,10 @@ export default function NewGamePage() {
       active="games"
       eyebrow="Projects"
       title="Create a game"
-      subtitle="A game holds your conversations, voices, state schema, and signal hooks."
+      subtitle="A game has Teams, and each Team writes its own conversations."
     >
       <ClerkShow when="signed-out">
-        <SignedOutNotice resource="game" />
+        <SignedOutNotice action="create a game" />
       </ClerkShow>
 
       <ClerkShow when="signed-in">
@@ -60,31 +55,14 @@ export default function NewGamePage() {
               placeholder="e.g. Harbor Lights"
               value={name()}
               onValueChange={(value) => setName(value)}
-              disabled={submitting()}
+              disabled={task.busy()}
               class="h-10 rounded-[2px] border-bone-300/25 bg-ink-950 text-bone-100 placeholder:text-bone-500"
             />
           </div>
 
-          <Show when={workspace.error()}>
-            <p class="rounded-[2px] border border-vermilion-400/45 bg-vermilion-500/15 px-3 py-2 font-mono text-xs text-vermilion-400" role="alert">
-              {workspace.error()}
-            </p>
-          </Show>
+          <ErrorNote message={workspace.error()} />
 
-          <Show when={status()}>
-            {(msg) => (
-              <p
-                class={`rounded-[2px] border px-3 py-2 font-mono text-xs ${
-                  msg().kind === "error"
-                    ? "border-vermilion-400/45 bg-vermilion-500/15 text-vermilion-400"
-                    : "border-brass-400/45 bg-brass-500/15 text-brass-400"
-                }`}
-                role={msg().kind === "error" ? "alert" : "status"}
-              >
-                {msg().text}
-              </p>
-            )}
-          </Show>
+          <StatusNote status={task.status()} />
 
           <div class="flex items-center justify-between gap-3 pt-1">
             <span class="font-mono text-xs text-bone-400">
@@ -92,11 +70,11 @@ export default function NewGamePage() {
             </span>
             <Button
               type="submit"
-              disabled={!workspace.ready() || submitting() || !name().trim()}
+              disabled={!workspace.ready() || task.busy() || !name().trim()}
               class="h-9 rounded-[2px] border border-brass-400/65 bg-brass-500/25 px-4 font-mono text-xs font-medium text-brass-400 hover:bg-brass-500/35"
             >
               <FolderPlus class="h-3.5 w-3.5" />
-              {submitting() ? "Creating…" : "Create game"}
+              {task.busy() ? "Creating…" : "Create game"}
             </Button>
           </div>
         </form>
@@ -119,7 +97,7 @@ export default function NewGamePage() {
                     <div class="min-w-0">
                       <a href={`/games/${String(game.gameId)}`} class="block truncate font-serif text-lg text-bone-100 transition hover:text-brass-400">{game.name}</a>
                       <p class="font-mono text-xs text-bone-400">
-                        #{String(game.gameId)} · {game.conversations.length} conversation{game.conversations.length === 1 ? "" : "s"}
+                        {conversationCount(game.gameId)} conversation{conversationCount(game.gameId) === 1 ? "" : "s"}
                       </p>
                     </div>
                     <div class="flex shrink-0 items-center gap-1.5">
@@ -127,8 +105,8 @@ export default function NewGamePage() {
                         href={`/games/${String(game.gameId)}`}
                         class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-3 font-mono text-xs text-bone-100 transition hover:border-brass-400/60"
                       >
-                        <UserPlus class="h-3.5 w-3.5" />
-                        Invite
+                        <Users class="h-3.5 w-3.5" />
+                        Teams
                       </a>
                       <a
                         href={`/conversations/new?gameId=${String(game.gameId)}`}

@@ -11,6 +11,5 @@ import {
 } from "spacetimedb";
 
 export default {
-  passageId: __t.u64(),
-  update: __t.byteArray(),
+  teamId: __t.u64(),
 };

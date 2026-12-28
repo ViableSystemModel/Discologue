@@ -6,8 +6,7 @@ import {
   onSettled,
   Show,
 } from "solid-js";
-import { useLocation } from "@solidjs/router";
-import { useUser } from "clerk-solidjs";
+import { useLocation, useNavigate } from "@solidjs/router";
 import {
   AlertTriangle,
   Database,
@@ -38,7 +37,7 @@ import {
   buildInitialStateFromSchema,
   createId,
 } from "~/domain/schema";
-import { INITIAL_GRAPH } from "~/domain/seed";
+import { EMPTY_GRAPH } from "~/domain/seed";
 import { computeAutoLayout, estimateNodeHeight, NODE_WIDTH } from "~/domain/layout";
 import { createDialogueRuntime } from "~/domain/runtime";
 import { GraphCanvas, type Viewport } from "~/components/GraphCanvas";
@@ -49,61 +48,57 @@ import { ExportModal } from "~/components/ExportModal";
 import { AuthControls } from "~/components/AuthControls";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Button } from "~/components/ui/button";
-import { connectConversation, deletePassage, restorePassage, updatePassageText, publishPassageCursor, setCursorIdentity, type RemoteCursor } from "~/backend";
-import { useAuthToken } from "~/app";
+import {
+  openConversation,
+  type ConversationInfo,
+  type ConversationSession,
+  type RemoteCursor,
+} from "~/backend/conversation";
+import type { Profile } from "~/backend/profile";
+import { server } from "~/backend/server";
+import { loginUrl, useAccount } from "~/lib/account";
 import { recordRecentConversation } from "~/lib/recents";
 
 type SidebarTab = "inspector" | "playtest" | "state";
 type ThemePreference = "system" | "light" | "dark";
+
+/** Without one Passage, or any link to it. */
+function withoutPassage(graph: ConversationGraph, id: string): ConversationGraph {
+  const nodes = graph.nodes
+    .filter((node) => node.id !== id)
+    .map((node) => ({
+      ...node,
+      options: node.options.map((option) => (option.targetId === id ? { ...option, targetId: null } : option)),
+    }));
+  return { ...graph, nodes, startNodeId: graph.startNodeId === id ? nodes[0]?.id ?? "" : graph.startNodeId };
+}
 
 function cloneGraph(graph: ConversationGraph): ConversationGraph {
   return structuredClone(graph);
 }
 
 export default function Home() {
-  const authToken = useAuthToken();
-  const clerkUser = useUser();
+  const { account, profile } = useAccount();
   const location = useLocation();
-  const runtime = createDialogueRuntime(INITIAL_GRAPH.stateSchema);
+  const navigate = useNavigate();
+  const runtime = createDialogueRuntime(EMPTY_GRAPH.stateSchema);
 
-  createEffect(
-    () => [clerkUser.isLoaded(), clerkUser.user()] as const,
-    ([loaded, user]) => {
-      if (!loaded || !user) {
-        setCursorIdentity(undefined, undefined);
-        return;
-      }
-      const label =
-        user.username ||
-        user.fullName ||
-        user.firstName ||
-        user.primaryEmailAddress?.emailAddress ||
-        undefined;
-      const imageUrl = user.hasImage ? user.imageUrl : undefined;
-      setCursorIdentity(label, imageUrl);
-    },
-  );
-
-  const [graph, setGraph] = createSignal<ConversationGraph>(cloneGraph(INITIAL_GRAPH));
+  const [graph, setGraph] = createSignal<ConversationGraph>(cloneGraph(EMPTY_GRAPH));
   const [past, setPast] = createSignal<ConversationGraph[]>([]);
   const [future, setFuture] = createSignal<ConversationGraph[]>([]);
 
-  const [selectedNodeId, setSelectedNodeId] = createSignal<string | null>(
-    INITIAL_GRAPH.startNodeId
-  );
-  const [selectedNodeIds, setSelectedNodeIds] = createSignal<string[]>([INITIAL_GRAPH.startNodeId]);
+  const [selectedNodeId, setSelectedNodeId] = createSignal<string | null>(null);
+  const [selectedNodeIds, setSelectedNodeIds] = createSignal<string[]>([]);
   const [activeTab, setActiveTab] = createSignal<SidebarTab>("inspector");
   const [mobileInspectorOpen, setMobileInspectorOpen] = createSignal(false);
   const [viewport, setViewport] = createSignal<Viewport>({ x: 56, y: 120, zoom: 0.56 });
 
   // Playtest & Effect runtime state
   const [kvState, setKvState] = createSignal<Record<string, KvPrimitive>>(
-    buildInitialStateFromSchema(INITIAL_GRAPH.stateSchema)
+    buildInitialStateFromSchema(EMPTY_GRAPH.stateSchema)
   );
   const [signalLog, setSignalLog] = createSignal<ReadonlyArray<GodotSignalEvent>>([]);
-  const [playtestNodeId, setPlaytestNodeId] = createSignal<string | null>(
-    INITIAL_GRAPH.startNodeId
-  );
+  const [playtestNodeId, setPlaytestNodeId] = createSignal<string | null>(null);
   const [transcript, setTranscript] = createSignal<ReadonlyArray<TranscriptEntry>>([]);
   const [lastTraversedEdge, setLastTraversedEdge] = createSignal<{
     nodeId: string;
@@ -116,6 +111,10 @@ export default function Home() {
   const [exportJson, setExportJson] = createSignal("");
   const [themePreference, setThemePreference] = createSignal<ThemePreference>("system");
   const [backendError, setBackendError] = createSignal("Connecting to SpacetimeDB…");
+  /** Missing until the Conversation is open. */
+  const [info, setInfo] = createSignal<ConversationInfo | undefined>(undefined);
+  const [shut, setShut] = createSignal(false);
+  const canWrite = createMemo(() => info()?.access.tag === "Write");
   const [remoteCursors, setRemoteCursors] = createSignal<Record<string, RemoteCursor[]>>({});
 
   let canvasFrameRef: HTMLDivElement | undefined;
@@ -123,7 +122,7 @@ export default function Home() {
   let moveSnapshot: ConversationGraph | null = null;
 
   onCleanup(() => {
-    disconnectBackend?.();
+    session?.close();
     void runtime.dispose();
     if (toastTimer) window.clearTimeout(toastTimer);
   });
@@ -132,38 +131,115 @@ export default function Home() {
     const raw = new URLSearchParams(location.search).get("conversationId") ?? "";
     return /^\d+$/.test(raw) ? raw : "";
   });
-  let disconnectBackend: (() => void) | undefined;
-  let previousToken: string | null | undefined;
-  let previousConversationKey: string | undefined;
-  let hasConnected = false;
+  let session: ConversationSession | undefined;
+  let latestProfile: Profile = {};
+
+  // Before connecting, so that the connection starts with it.
+  createEffect(profile, (current) => {
+    latestProfile = current;
+    session?.setProfile(current);
+  });
+
+  const showNothing = () => {
+    setInfo(undefined);
+    setGraph(cloneGraph(EMPTY_GRAPH));
+    setPast([]);
+    setFuture([]);
+    setSelectedNodeId(null);
+    setSelectedNodeIds([]);
+    setPlaytestNodeId(null);
+    setTranscript([]);
+    setRemoteCursors({});
+  };
+
+  /** Applies a change to the graph and to every step of undo, so that undoing doesn't reverse it. */
+  const adoptChange = (change: (graph: ConversationGraph) => ConversationGraph) => {
+    setGraph(change);
+    setPast((stack) => stack.map(change));
+    setFuture((stack) => stack.map(change));
+  };
+
   createEffect(
-    () => [authToken(), conversationParam()] as const,
-    ([token, nextConversationParam]) => {
-      if (token === undefined || (hasConnected && token === previousToken && nextConversationParam === previousConversationKey)) return;
-      hasConnected = true;
-      previousToken = token;
-      previousConversationKey = nextConversationParam;
-      disconnectBackend?.();
+    () => [account(), conversationParam()] as const,
+    ([current, conversationId]) => {
+      session?.close();
+      session = undefined;
+      showNothing();
+      setShut(false);
+      if (current.status === "loading") return;
+      if (current.status === "signed-out") {
+        navigate(loginUrl(conversationId ? `/editor?conversationId=${conversationId}` : "/"), { replace: true });
+        return;
+      }
+      if (!conversationId) {
+        navigate("/", { replace: true });
+        return;
+      }
+      if (current.status === "failed") {
+        setBackendError("Could not confirm your sign-in. Reload the page to try again.");
+        return;
+      }
       setBackendError("Connecting to SpacetimeDB…");
-      disconnectBackend = connectConversation((next) => {
-        setGraph(next);
-        setSelectedNodeId(next.startNodeId || null);
-        setSelectedNodeIds(next.startNodeId ? [next.startNodeId] : []);
-        setPlaytestNodeId(next.startNodeId || null);
-        setBackendError("");
-        void runtime.syncSchema(next.stateSchema).then(setKvState);
-      }, setBackendError, (passageId, text) => {
-        setGraph((prev) => ({
-          ...prev,
-          nodes: prev.nodes.map((node) => node.id === passageId ? { ...node, text } : node),
-        }));
-      }, (passageId, cursors) => {
-        setRemoteCursors((prev) => ({ ...prev, [passageId]: cursors }));
-      }, token, nextConversationParam ? BigInt(nextConversationParam) : undefined, (meta) => {
-        recordRecentConversation(meta);
-      });
+      session = openConversation(
+        { ...server, token: current.token, conversationId: BigInt(conversationId), profile: latestProfile },
+        {
+          opened: (next, nextInfo) => {
+            setInfo(nextInfo);
+            setShut(false);
+            setGraph(next);
+            setSelectedNodeId(next.startNodeId || null);
+            setSelectedNodeIds(next.startNodeId ? [next.startNodeId] : []);
+            setPlaytestNodeId(next.startNodeId || null);
+            setBackendError("");
+            void runtime.syncSchema(next.stateSchema).then(setKvState);
+            requestAnimationFrame(() => fitView(next));
+            remember(nextInfo);
+          },
+          changed: (nextInfo) => {
+            setInfo(nextInfo);
+            remember(nextInfo);
+          },
+          shut: () => {
+            showNothing();
+            setShut(true);
+            setExportOpen(false);
+            setBackendError("");
+          },
+          passageDeleted: (id) => {
+            if (!graph().nodes.some((node) => node.id === id)) return;
+            adoptChange((prev) => withoutPassage(prev, id));
+            if (selectedNodeId() === id) setSelectedNodeId(null);
+            setSelectedNodeIds((ids) => ids.filter((selected) => selected !== id));
+            if (playtestNodeId() === id) setPlaytestNodeId(null);
+          },
+          passageRestored: (passage) => {
+            if (graph().nodes.some((node) => node.id === passage.id)) return;
+            adoptChange((prev) =>
+              prev.nodes.some((node) => node.id === passage.id) ? prev : { ...prev, nodes: [...prev.nodes, passage] },
+            );
+          },
+          text: (id, text) => {
+            // Undo doesn't cover text, so going back must not bring old text with it.
+            adoptChange((prev) =>
+              prev.nodes.some((node) => node.id === id && node.text !== text)
+                ? { ...prev, nodes: prev.nodes.map((node) => node.id === id ? { ...node, text } : node) }
+                : prev,
+            );
+          },
+          cursors: setRemoteCursors,
+          error: setBackendError,
+        },
+      );
     },
   );
+
+  const remember = (opened: ConversationInfo) =>
+    recordRecentConversation({
+      conversationId: String(opened.conversationId),
+      gameId: String(opened.gameId),
+      teamId: String(opened.teamId),
+      name: opened.name,
+    });
 
   // Live Effect GraphValidator diagnostics
   const diagnostics = createMemo(() => runtime.validateGraph(graph()));
@@ -188,6 +264,7 @@ export default function Home() {
   );
 
   const commitGraph = (updater: (prev: ConversationGraph) => ConversationGraph) => {
+    if (!canWrite()) return;
     const prev = graph();
     const next = updater(prev);
     setPast((stack) => [...stack.slice(-39), cloneGraph(prev)]);
@@ -197,10 +274,10 @@ export default function Home() {
 
   const handleUndo = () => {
     const stack = past();
-    if (stack.length === 0) return;
+    if (stack.length === 0 || !canWrite()) return;
     const previous = stack[stack.length - 1];
     const currentIds = new Set(graph().nodes.map((node) => node.id));
-    for (const node of previous.nodes) if (!currentIds.has(node.id)) restorePassage(node.id);
+    for (const node of previous.nodes) if (!currentIds.has(node.id)) session?.restorePassage(node.id);
     setPast(stack.slice(0, -1));
     setFuture((f) => [cloneGraph(graph()), ...f]);
     setGraph(previous);
@@ -209,10 +286,10 @@ export default function Home() {
 
   const handleRedo = () => {
     const stack = future();
-    if (stack.length === 0) return;
+    if (stack.length === 0 || !canWrite()) return;
     const next = stack[0];
     const nextIds = new Set(next.nodes.map((node) => node.id));
-    for (const node of graph().nodes) if (!nextIds.has(node.id)) deletePassage(node.id);
+    for (const node of graph().nodes) if (!nextIds.has(node.id)) session?.deletePassage(node.id);
     setFuture(stack.slice(1));
     setPast((p) => [...p, cloneGraph(graph())]);
     setGraph(next);
@@ -321,6 +398,7 @@ export default function Home() {
 
   // Node & spline mutations
   const handleMoveNode = (nodeId: string, pos: Position) => {
+    if (!canWrite()) return;
     const currentNode = graph().nodes.find((n) => n.id === nodeId);
     if (!currentNode || (currentNode.position.x === pos.x && currentNode.position.y === pos.y)) return;
     if (!moveSnapshot) {
@@ -333,6 +411,7 @@ export default function Home() {
   };
 
   const handleMoveNodes = (positions: Map<string, Position>) => {
+    if (!canWrite()) return;
     if (!moveSnapshot) moveSnapshot = cloneGraph(graph());
     setGraph(prev => ({ ...prev, nodes: prev.nodes.map(n => positions.has(n.id) ? { ...n, position: positions.get(n.id)! } : n) }));
   };
@@ -350,12 +429,13 @@ export default function Home() {
     nodeId: string,
     updater: (node: PassageNode) => PassageNode
   ) => {
+    if (!canWrite()) return;
     const current = graph().nodes.find((node) => node.id === nodeId);
     if (current) {
       const updated = updater(current);
       if (updated.text !== current.text) {
-        updatePassageText(nodeId, updated.text);
         setGraph((prev) => ({ ...prev, nodes: prev.nodes.map((node) => node.id === nodeId ? updated : node) }));
+        session?.setText(nodeId, updated.text);
         return;
       }
     }
@@ -366,6 +446,7 @@ export default function Home() {
   };
 
   const handleCreateNodeAt = (pos: Position) => {
+    if (!canWrite()) return;
     const g = graph();
     const defaultVoiceId = g.voices[0]?.id ?? "";
     const newNode: PassageNode = {
@@ -398,7 +479,7 @@ export default function Home() {
 
   const handleDuplicateNode = (nodeId: string) => {
     const original = graph().nodes.find((n) => n.id === nodeId);
-    if (!original) return;
+    if (!original || !canWrite()) return;
     const copy: PassageNode = {
       ...structuredClone(original),
       id: createId("p"),
@@ -414,20 +495,9 @@ export default function Home() {
   };
 
   const handleDeleteNode = (nodeId: string) => {
-    deletePassage(nodeId);
-    commitGraph((prev) => {
-      const remaining = prev.nodes
-        .filter((n) => n.id !== nodeId)
-        .map((n) => ({
-          ...n,
-          options: n.options.map((o) =>
-            o.targetId === nodeId ? { ...o, targetId: null } : o
-          ),
-        }));
-      const nextStart =
-        prev.startNodeId === nodeId ? remaining[0]?.id ?? "" : prev.startNodeId;
-      return { ...prev, startNodeId: nextStart, nodes: remaining };
-    });
+    if (!canWrite()) return;
+    session?.deletePassage(nodeId);
+    commitGraph((prev) => withoutPassage(prev, nodeId));
     if (selectedNodeId() === nodeId) {
       setSelectedNodeId(graph().nodes[0]?.id ?? null);
     }
@@ -489,6 +559,7 @@ export default function Home() {
   };
 
   const handleAutoLayout = () => {
+    if (!canWrite()) return;
     const laidOut = computeAutoLayout(graph());
     commitGraph(() => laidOut);
     requestAnimationFrame(() => fitView(laidOut));
@@ -540,6 +611,7 @@ export default function Home() {
   };
 
   const handleAddStateVar = async (def: StateVariableDef) => {
+    if (!canWrite()) return;
     const nextSchema = [...graph().stateSchema, def];
     commitGraph((prev) => ({ ...prev, stateSchema: nextSchema }));
     const synced = await runtime.syncSchema(nextSchema);
@@ -547,6 +619,7 @@ export default function Home() {
   };
 
   const handleRemoveStateVar = async (key: string) => {
+    if (!canWrite()) return;
     const nextSchema = graph().stateSchema.filter((d) => d.key !== key);
     commitGraph((prev) => ({ ...prev, stateSchema: nextSchema }));
     const synced = await runtime.syncSchema(nextSchema);
@@ -590,6 +663,7 @@ export default function Home() {
           <input
             type="text"
             value={graph().title}
+            readonly={!canWrite()}
             onInput={(e) => {
               const title = e.currentTarget.value;
               setGraph((prev) => ({ ...prev, title }));
@@ -606,6 +680,15 @@ export default function Home() {
             <GitBranch class="h-3 w-3 text-brass-400" />
             {graph().branch} · {graph().revision}
           </span>
+
+          <Show when={info() && !canWrite()}>
+            <span
+              class="shrink-0 rounded-[2px] border border-intellect-400/45 bg-intellect-400/15 px-2 py-0.5 font-mono text-sm text-intellect-400"
+              title="You can look around, playtest and export, but not change anything"
+            >
+              Read only
+            </span>
+          </Show>
         </div>
 
         {/* Right Toolbar Controls */}
@@ -616,7 +699,7 @@ export default function Home() {
           <div class="flex items-center rounded-[2px] border border-bone-300/18 bg-ink-950/70">
             <button
               type="button"
-              disabled={past().length === 0}
+              disabled={past().length === 0 || !canWrite()}
               onClick={handleUndo}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
               title="Undo (Ctrl/Cmd+Z)"
@@ -627,7 +710,7 @@ export default function Home() {
             <span class="h-4 w-px bg-bone-300/15" />
             <button
               type="button"
-              disabled={future().length === 0}
+              disabled={future().length === 0 || !canWrite()}
               onClick={handleRedo}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
               title="Redo (Ctrl/Cmd+Shift+Z)"
@@ -717,10 +800,27 @@ export default function Home() {
       </Show>
 
       {/* Main Split Workspace */}
+      <Show
+        when={!shut()}
+        fallback={
+          <main class="graph-canvas-bg flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+            <p class="font-serif text-xl text-bone-100" role="alert">
+              This Conversation doesn’t exist or you don’t have access to it.
+            </p>
+            <a
+              href="/"
+              class="inline-flex h-9 items-center rounded-[2px] border border-bone-300/20 bg-ink-850 px-4 font-mono text-xs text-bone-100 transition hover:border-brass-400/60"
+            >
+              Go to your conversations
+            </a>
+          </main>
+        }
+      >
       <main class="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Graph Canvas */}
         <div ref={canvasFrameRef} class="relative flex min-w-0 flex-1 overflow-hidden">
           <GraphCanvas
+            canWrite={canWrite()}
             graph={graph()}
             remoteCursors={remoteCursors()}
             selectedNodeId={selectedNodeId()}
@@ -827,6 +927,7 @@ export default function Home() {
             ><X class="h-4 w-4" aria-hidden="true" /></button>
             <Show when={activeTab() === "inspector"}>
               <InspectorPanel
+                canWrite={canWrite()}
                 graph={graph()}
                 selectedNodeCount={selectedNodeIds().length}
                 node={selectedNodeIds().length === 1 ? selectedNode() : undefined}
@@ -839,7 +940,7 @@ export default function Home() {
                 onSelectNode={(id) => setSelectedNodeId(id)}
                 onPlayFromNode={(id) => void startPlaytestFrom(id)}
                 remoteCursors={selectedNode() ? remoteCursors()[selectedNode()!.id] ?? [] : []}
-                onPublishCursor={publishPassageCursor}
+                onPublishCursor={(id, anchor, head) => session?.setCursor(id, anchor, head)}
               />
             </Show>
 
@@ -857,6 +958,7 @@ export default function Home() {
 
             <Show when={activeTab() === "state"}>
               <StateAndSignalsPanel
+                canWrite={canWrite()}
                 stateSchema={graph().stateSchema}
                 voices={graph().voices}
                 kvState={kvState()}
@@ -884,6 +986,7 @@ export default function Home() {
           </div>
         </aside>
       </main>
+      </Show>
 
       <ExportModal
         open={exportOpen()}

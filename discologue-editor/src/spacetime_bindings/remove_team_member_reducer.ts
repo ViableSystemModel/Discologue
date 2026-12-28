@@ -10,14 +10,7 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-import {
-  GameAccessType,
-} from "./types";
-
 export default {
-  gameId: __t.u64(),
+  teamId: __t.u64(),
   memberUserId: __t.u64(),
-  get accessType() {
-    return GameAccessType;
-  },
 };

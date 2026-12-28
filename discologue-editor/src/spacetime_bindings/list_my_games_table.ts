@@ -9,18 +9,9 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from "spacetimedb";
-import {
-  MyConversation,
-} from "./types";
-
 
 export default __t.row({
   gameId: __t.u64().name("game_id"),
   name: __t.string(),
   owned: __t.bool(),
-  canRead: __t.bool().name("can_read"),
-  canWrite: __t.bool().name("can_write"),
-  get conversations() {
-    return __t.array(MyConversation);
-  },
 });

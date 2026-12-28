@@ -1,5 +1,5 @@
 import { readableAccent } from "~/lib/theme";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import {
   ArrowDown,
   ArrowUp,
@@ -33,9 +33,11 @@ import { ConditionBuilder } from "./ConditionBuilder";
 import { StateVariableSelect } from "./StateVariableSelect";
 import { Textarea } from "~/components/ui/textarea";
 import { PresenceAvatars } from "./PresenceAvatars";
-import type { RemoteCursor } from "~/backend";
+import type { RemoteCursor } from "~/backend/conversation";
 
 interface InspectorPanelProps {
+  /** Whether the person has Write. Without it, everything can still be read and playtested. */
+  canWrite: boolean;
   graph: ConversationGraph;
   node: PassageNode | undefined;
   selectedNodeCount: number;
@@ -48,7 +50,7 @@ interface InspectorPanelProps {
   onSelectNode: (nodeId: string) => void;
   onPlayFromNode: (nodeId: string) => void;
   remoteCursors: RemoteCursor[];
-  onPublishCursor: (passageId: string, anchor: number, head: number, active?: boolean) => void;
+  onPublishCursor: (passageId: string, anchor: number, head: number) => void;
 }
 
 type ProseDecoration =
@@ -59,6 +61,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
   let passageTextArea: HTMLTextAreaElement | undefined;
   let proseTextLayer: HTMLDivElement | undefined;
   let cursorHeartbeat: number | undefined;
+  onCleanup(() => clearInterval(cursorHeartbeat));
   const [localSelection, setLocalSelection] = createSignal({ start: 0, end: 0 });
   const [textScrollTop, setTextScrollTop] = createSignal(0);
   const [showVoiceEditor, setShowVoiceEditor] = createSignal(false);
@@ -69,8 +72,12 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const [spkPortrait, setSpkPortrait] = createSignal<string>(PORTRAIT_PRESETS[0].url);
 
   const schemaMap = createMemo(() => buildStateSchemaMap(props.graph.stateSchema));
+  // Carets and selections are measured on the page, which gets new text only after memos have run.
+  // So measure again once it's there.
+  const [textShown, setTextShown] = createSignal(0);
+  createEffect(() => props.node?.text, () => { setTextShown((count) => count + 1); });
   const proseDecorations = createMemo<ProseDecoration[]>(() => {
-    const text = props.node?.text ?? "";
+    textShown();
     const cursors = props.remoteCursors;
     const local = localSelection();
     textScrollTop();
@@ -80,11 +87,12 @@ export function InspectorPanel(props: InspectorPanelProps) {
       return [];
     }
 
+    const length = (textNode as Text).length;
     const bounds = layer.getBoundingClientRect();
     const decorations: ProseDecoration[] = [];
     const addRange = (key: string, start: number, end: number, color: string) => {
-      const from = Math.max(0, Math.min(text.length, Math.min(start, end)));
-      const to = Math.max(0, Math.min(text.length, Math.max(start, end)));
+      const from = Math.max(0, Math.min(length, Math.min(start, end)));
+      const to = Math.max(0, Math.min(length, Math.max(start, end)));
       if (from === to) return;
       const range = document.createRange();
       range.setStart(textNode, from);
@@ -104,7 +112,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
     addRange("local-selection", local.start, local.end, "rgba(230, 187, 98, 0.34)");
 
     for (const cursor of cursors) {
-      const head = Math.max(0, Math.min(text.length, cursor.head));
+      const head = Math.max(0, Math.min(length, cursor.head));
       addRange(`remote-selection-${cursor.sessionId}`, cursor.anchor, cursor.head, `color-mix(in srgb, ${cursor.color} 35%, transparent)`);
       const range = document.createRange();
       range.setStart(textNode, head);
@@ -115,7 +123,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
         range.setEnd(textNode, head);
         caretRect = range.getBoundingClientRect();
         caretRect = new DOMRect(caretRect.right, caretRect.top, 0, caretRect.height);
-      } else if (!caretRect.height && head < text.length) {
+      } else if (!caretRect.height && head < length) {
         range.setStart(textNode, head);
         range.setEnd(textNode, head + 1);
         caretRect = range.getBoundingClientRect();
@@ -348,6 +356,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
               <div class="flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={!props.canWrite}
                   class={`inline-flex items-center gap-1 rounded-xs border px-2 py-1 font-mono text-sm tracking-wider uppercase transition ${
                     isStart()
                       ? "border-brass-400/60 bg-brass-500/20 text-brass-400"
@@ -368,7 +377,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   Test
                 </button>
               </div>
-              <div class="flex items-center gap-1">
+              <Show when={props.canWrite}><div class="flex items-center gap-1">
                 <button
                   type="button"
                   class="flex h-7 w-7 items-center justify-center rounded-[2px] border border-bone-400/15 bg-ink-850 text-bone-300 transition hover:text-bone-100"
@@ -385,9 +394,11 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 >
                   <Trash2 class="h-3.5 w-3.5" />
                 </button>
-              </div>
+              </div></Show>
             </div>
 
+            {/* A disabled fieldset turns off every control inside it. */}
+            <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
             {/* Title & ID */}
             <div class="space-y-2 border-t border-bone-300/10 pt-3">
               <div class="flex items-center justify-between">
@@ -572,7 +583,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
               </Show>
             </div>
 
-            {/* Editorial Prose Editor */}
+            </fieldset>
+
+            {/* Editorial Prose Editor. Read-only rather than disabled, so it can be scrolled and copied. */}
             <div class="mt-4 space-y-2 border-t border-bone-300/10 pt-3">
               <div class="flex items-center justify-between">
                 <label for="inspector-passage-text" class="font-mono text-sm tracking-[0.1em] text-bone-300 uppercase">Passage Text</label>
@@ -606,6 +619,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 <Textarea
                   ref={passageTextArea}
                   rows={4}
+                  readonly={!props.canWrite}
                   value={nodeAccessor().text}
                   onFocus={() => {
                     if (passageTextArea) reportLocalCursor(passageTextArea);
@@ -636,6 +650,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
               </div>
               <input
                 type="text"
+                disabled={!props.canWrite}
                 value={nodeAccessor().skillCheck ?? ""}
                 onInput={(e) => {
                   const raw = e.currentTarget.value;
@@ -649,6 +664,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
               />
             </div>
 
+            <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
             {/* Response Options (0 or more) */}
             <div class="mt-5 space-y-2.5 border-t border-bone-300/10 pt-3.5">
               <div class="flex items-center justify-between">
@@ -660,14 +676,16 @@ export function InspectorPanel(props: InspectorPanelProps) {
                     {nodeAccessor().options.length}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  class="inline-flex items-center gap-1 rounded-[2px] border border-brass-400/40 bg-brass-500/15 px-2 py-1 font-mono text-sm font-medium text-brass-400 transition hover:bg-brass-500/25"
-                  onClick={addOption}
-                >
-                  <Plus class="h-3 w-3" />
-                  Add Option
-                </button>
+                <Show when={props.canWrite}>
+                  <button
+                    type="button"
+                    class="inline-flex items-center gap-1 rounded-[2px] border border-brass-400/40 bg-brass-500/15 px-2 py-1 font-mono text-sm font-medium text-brass-400 transition hover:bg-brass-500/25"
+                    onClick={addOption}
+                  >
+                    <Plus class="h-3 w-3" />
+                    Add Option
+                  </button>
+                </Show>
               </div>
 
               <Show
@@ -1053,6 +1071,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </div>
               </Show>
             </div>
+            </fieldset>
           </div>
         );
       }}

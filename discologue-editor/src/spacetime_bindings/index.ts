@@ -34,134 +34,69 @@ import {
 } from "spacetimedb";
 
 // Import all reducer arg schemas
-import AcceptGameInviteReducer from "./accept_game_invite_reducer";
+import AcceptTeamInviteReducer from "./accept_team_invite_reducer";
 import AppendPassageTextUpdateReducer from "./append_passage_text_update_reducer";
 import CreateConversationReducer from "./create_conversation_reducer";
 import CreateGameReducer from "./create_game_reducer";
-import CreateGameInviteReducer from "./create_game_invite_reducer";
 import CreateTeamReducer from "./create_team_reducer";
+import CreateTeamInviteReducer from "./create_team_invite_reducer";
 import DeletePassageReducer from "./delete_passage_reducer";
-import InitializePassageTextReducer from "./initialize_passage_text_reducer";
+import JoinTeamReducer from "./join_team_reducer";
 import PublishPassageCursorReducer from "./publish_passage_cursor_reducer";
+import RemoveTeamMemberReducer from "./remove_team_member_reducer";
 import RestorePassageReducer from "./restore_passage_reducer";
-import RevokeGameInviteReducer from "./revoke_game_invite_reducer";
-import UpdateGameMemberAccessReducer from "./update_game_member_access_reducer";
+import RevokeTeamInviteReducer from "./revoke_team_invite_reducer";
+import SetProfileReducer from "./set_profile_reducer";
+import SetTeamMemberRoleReducer from "./set_team_member_role_reducer";
+import ShareConversationReducer from "./share_conversation_reducer";
+import UnshareConversationReducer from "./unshare_conversation_reducer";
 
 // Import all procedure arg schemas
 
 // Import all table schema definitions
-import ConversationRow from "./conversation_table";
-import ListMyGameInvitesRow from "./list_my_game_invites_table";
-import ListMyGameMembersRow from "./list_my_game_members_table";
+import ConversationCursorsRow from "./conversation_cursors_table";
+import ConversationPassageOptionsRow from "./conversation_passage_options_table";
+import ConversationPassagesRow from "./conversation_passages_table";
+import ListMyConversationsRow from "./list_my_conversations_table";
 import ListMyGamesRow from "./list_my_games_table";
+import ListMyTeamInvitesRow from "./list_my_team_invites_table";
+import ListMyTeamMembersRow from "./list_my_team_members_table";
 import ListMyTeamsRow from "./list_my_teams_table";
-import PassageRow from "./passage_table";
-import PassageCursorEventRow from "./passage_cursor_event_table";
-import PassageCursorPresenceRow from "./passage_cursor_presence_table";
-import PassageOptionRow from "./passage_option_table";
-import PassageTextUpdateRow from "./passage_text_update_table";
+import OpenConversationRow from "./open_conversation_table";
+import PassageTextRow from "./passage_text_table";
 
 /** Type-only namespace exports for generated type groups. */
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
-  conversation: __table({
-    name: 'conversation',
-    indexes: [
-      { accessor: 'conversation_id', name: 'conversation_conversation_id_idx_btree', algorithm: 'btree', columns: [
-        'conversationId',
-      ] },
-      { accessor: 'entry_point', name: 'conversation_entry_point_idx_btree', algorithm: 'btree', columns: [
-        'entryPoint',
-      ] },
-      { accessor: 'game_id', name: 'conversation_game_id_idx_btree', algorithm: 'btree', columns: [
-        'gameId',
-      ] },
-    ],
-    constraints: [
-      { name: 'conversation_conversation_id_key', constraint: 'unique', columns: ['conversationId'] },
-      { name: 'conversation_entry_point_key', constraint: 'unique', columns: ['entryPoint'] },
-    ],
-  }, ConversationRow),
-  passage: __table({
-    name: 'passage',
-    indexes: [
-      { accessor: 'conversation_id', name: 'passage_conversation_id_idx_btree', algorithm: 'btree', columns: [
-        'conversationId',
-      ] },
-      { accessor: 'passage_id', name: 'passage_passage_id_idx_btree', algorithm: 'btree', columns: [
-        'passageId',
-      ] },
-    ],
-    constraints: [
-      { name: 'passage_passage_id_key', constraint: 'unique', columns: ['passageId'] },
-    ],
-  }, PassageRow),
-  passageCursorEvent: __table({
-    name: 'passage_cursor_event',
-    indexes: [
-      { accessor: 'event_id', name: 'passage_cursor_event_event_id_idx_btree', algorithm: 'btree', columns: [
-        'eventId',
-      ] },
-    ],
-    constraints: [
-      { name: 'passage_cursor_event_event_id_key', constraint: 'unique', columns: ['eventId'] },
-    ],
-    event: true,
-  }, PassageCursorEventRow),
-  passageCursorPresence: __table({
-    name: 'passage_cursor_presence',
-    indexes: [
-      { accessor: 'connection_id', name: 'passage_cursor_presence_connection_id_idx_btree', algorithm: 'btree', columns: [
-        'connectionId',
-      ] },
-    ],
-    constraints: [
-      { name: 'passage_cursor_presence_connection_id_key', constraint: 'unique', columns: ['connectionId'] },
-    ],
-  }, PassageCursorPresenceRow),
-  passageOption: __table({
-    name: 'passage_option',
-    indexes: [
-      { accessor: 'passage_id', name: 'passage_option_passage_id_idx_btree', algorithm: 'btree', columns: [
-        'passageId',
-      ] },
-      { accessor: 'passage_option_id', name: 'passage_option_passage_option_id_idx_btree', algorithm: 'btree', columns: [
-        'passageOptionId',
-      ] },
-    ],
-    constraints: [
-      { name: 'passage_option_passage_option_id_key', constraint: 'unique', columns: ['passageOptionId'] },
-    ],
-  }, PassageOptionRow),
-  passageTextUpdate: __table({
-    name: 'passage_text_update',
-    indexes: [
-      { accessor: 'passage_id', name: 'passage_text_update_passage_id_idx_btree', algorithm: 'btree', columns: [
-        'passageId',
-      ] },
-      { accessor: 'update_id', name: 'passage_text_update_update_id_idx_btree', algorithm: 'btree', columns: [
-        'updateId',
-      ] },
-    ],
-    constraints: [
-      { name: 'passage_text_update_update_id_key', constraint: 'unique', columns: ['updateId'] },
-    ],
-  }, PassageTextUpdateRow),
-  listMyGameInvites: __table({
-    name: 'list_my_game_invites',
+  conversationCursors: __table({
+    name: 'conversation_cursors',
     indexes: [
     ],
     constraints: [
     ],
-  }, ListMyGameInvitesRow),
-  listMyGameMembers: __table({
-    name: 'list_my_game_members',
+  }, ConversationCursorsRow),
+  conversationPassageOptions: __table({
+    name: 'conversation_passage_options',
     indexes: [
     ],
     constraints: [
     ],
-  }, ListMyGameMembersRow),
+  }, ConversationPassageOptionsRow),
+  conversationPassages: __table({
+    name: 'conversation_passages',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ConversationPassagesRow),
+  listMyConversations: __table({
+    name: 'list_my_conversations',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ListMyConversationsRow),
   listMyGames: __table({
     name: 'list_my_games',
     indexes: [
@@ -169,6 +104,20 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ListMyGamesRow),
+  listMyTeamInvites: __table({
+    name: 'list_my_team_invites',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ListMyTeamInvitesRow),
+  listMyTeamMembers: __table({
+    name: 'list_my_team_members',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ListMyTeamMembersRow),
   listMyTeams: __table({
     name: 'list_my_teams',
     indexes: [
@@ -176,22 +125,40 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ListMyTeamsRow),
+  openConversation: __table({
+    name: 'open_conversation',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, OpenConversationRow),
+  passageText: __table({
+    name: 'passage_text',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, PassageTextRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
 const reducersSchema = __reducers(
-  __reducerSchema("accept_game_invite", AcceptGameInviteReducer),
+  __reducerSchema("accept_team_invite", AcceptTeamInviteReducer),
   __reducerSchema("append_passage_text_update", AppendPassageTextUpdateReducer),
   __reducerSchema("create_conversation", CreateConversationReducer),
   __reducerSchema("create_game", CreateGameReducer),
-  __reducerSchema("create_game_invite", CreateGameInviteReducer),
   __reducerSchema("create_team", CreateTeamReducer),
+  __reducerSchema("create_team_invite", CreateTeamInviteReducer),
   __reducerSchema("delete_passage", DeletePassageReducer),
-  __reducerSchema("initialize_passage_text", InitializePassageTextReducer),
+  __reducerSchema("join_team", JoinTeamReducer),
   __reducerSchema("publish_passage_cursor", PublishPassageCursorReducer),
+  __reducerSchema("remove_team_member", RemoveTeamMemberReducer),
   __reducerSchema("restore_passage", RestorePassageReducer),
-  __reducerSchema("revoke_game_invite", RevokeGameInviteReducer),
-  __reducerSchema("update_game_member_access", UpdateGameMemberAccessReducer),
+  __reducerSchema("revoke_team_invite", RevokeTeamInviteReducer),
+  __reducerSchema("set_profile", SetProfileReducer),
+  __reducerSchema("set_team_member_role", SetTeamMemberRoleReducer),
+  __reducerSchema("share_conversation", ShareConversationReducer),
+  __reducerSchema("unshare_conversation", UnshareConversationReducer),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
@@ -200,22 +167,26 @@ const proceduresSchema = __procedures(
 
 type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
   tables: typeof tablesSchema.schemaType.tables & {
-    /** @deprecated Use `passageCursorEvent` instead. This alias will be removed in the next major version. */
-    readonly "passage_cursor_event": Omit<typeof tablesSchema.schemaType.tables["passageCursorEvent"], "accessorName"> & { readonly accessorName: "passage_cursor_event" };
-    /** @deprecated Use `passageCursorPresence` instead. This alias will be removed in the next major version. */
-    readonly "passage_cursor_presence": Omit<typeof tablesSchema.schemaType.tables["passageCursorPresence"], "accessorName"> & { readonly accessorName: "passage_cursor_presence" };
-    /** @deprecated Use `passageOption` instead. This alias will be removed in the next major version. */
-    readonly "passage_option": Omit<typeof tablesSchema.schemaType.tables["passageOption"], "accessorName"> & { readonly accessorName: "passage_option" };
-    /** @deprecated Use `passageTextUpdate` instead. This alias will be removed in the next major version. */
-    readonly "passage_text_update": Omit<typeof tablesSchema.schemaType.tables["passageTextUpdate"], "accessorName"> & { readonly accessorName: "passage_text_update" };
-    /** @deprecated Use `listMyGameInvites` instead. This alias will be removed in the next major version. */
-    readonly "list_my_game_invites": Omit<typeof tablesSchema.schemaType.tables["listMyGameInvites"], "accessorName"> & { readonly accessorName: "list_my_game_invites" };
-    /** @deprecated Use `listMyGameMembers` instead. This alias will be removed in the next major version. */
-    readonly "list_my_game_members": Omit<typeof tablesSchema.schemaType.tables["listMyGameMembers"], "accessorName"> & { readonly accessorName: "list_my_game_members" };
+    /** @deprecated Use `conversationCursors` instead. This alias will be removed in the next major version. */
+    readonly "conversation_cursors": Omit<typeof tablesSchema.schemaType.tables["conversationCursors"], "accessorName"> & { readonly accessorName: "conversation_cursors" };
+    /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
+    readonly "conversation_passage_options": Omit<typeof tablesSchema.schemaType.tables["conversationPassageOptions"], "accessorName"> & { readonly accessorName: "conversation_passage_options" };
+    /** @deprecated Use `conversationPassages` instead. This alias will be removed in the next major version. */
+    readonly "conversation_passages": Omit<typeof tablesSchema.schemaType.tables["conversationPassages"], "accessorName"> & { readonly accessorName: "conversation_passages" };
+    /** @deprecated Use `listMyConversations` instead. This alias will be removed in the next major version. */
+    readonly "list_my_conversations": Omit<typeof tablesSchema.schemaType.tables["listMyConversations"], "accessorName"> & { readonly accessorName: "list_my_conversations" };
     /** @deprecated Use `listMyGames` instead. This alias will be removed in the next major version. */
     readonly "list_my_games": Omit<typeof tablesSchema.schemaType.tables["listMyGames"], "accessorName"> & { readonly accessorName: "list_my_games" };
+    /** @deprecated Use `listMyTeamInvites` instead. This alias will be removed in the next major version. */
+    readonly "list_my_team_invites": Omit<typeof tablesSchema.schemaType.tables["listMyTeamInvites"], "accessorName"> & { readonly accessorName: "list_my_team_invites" };
+    /** @deprecated Use `listMyTeamMembers` instead. This alias will be removed in the next major version. */
+    readonly "list_my_team_members": Omit<typeof tablesSchema.schemaType.tables["listMyTeamMembers"], "accessorName"> & { readonly accessorName: "list_my_team_members" };
     /** @deprecated Use `listMyTeams` instead. This alias will be removed in the next major version. */
     readonly "list_my_teams": Omit<typeof tablesSchema.schemaType.tables["listMyTeams"], "accessorName"> & { readonly accessorName: "list_my_teams" };
+    /** @deprecated Use `openConversation` instead. This alias will be removed in the next major version. */
+    readonly "open_conversation": Omit<typeof tablesSchema.schemaType.tables["openConversation"], "accessorName"> & { readonly accessorName: "open_conversation" };
+    /** @deprecated Use `passageText` instead. This alias will be removed in the next major version. */
+    readonly "passage_text": Omit<typeof tablesSchema.schemaType.tables["passageText"], "accessorName"> & { readonly accessorName: "passage_text" };
   };
 };
 
@@ -225,6 +196,7 @@ const REMOTE_MODULE = {
     cliVersion: "2.19.0" as const,
   },
   tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
+  viewsWithArgs: ["conversation_cursors", "conversation_passage_options", "conversation_passages", "open_conversation", "passage_text"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
@@ -234,14 +206,16 @@ const REMOTE_MODULE = {
 >;
 
 const tableAccessorAliases = {
-  "passage_cursor_event": "passageCursorEvent",
-  "passage_cursor_presence": "passageCursorPresence",
-  "passage_option": "passageOption",
-  "passage_text_update": "passageTextUpdate",
-  "list_my_game_invites": "listMyGameInvites",
-  "list_my_game_members": "listMyGameMembers",
+  "conversation_cursors": "conversationCursors",
+  "conversation_passage_options": "conversationPassageOptions",
+  "conversation_passages": "conversationPassages",
+  "list_my_conversations": "listMyConversations",
   "list_my_games": "listMyGames",
+  "list_my_team_invites": "listMyTeamInvites",
+  "list_my_team_members": "listMyTeamMembers",
   "list_my_teams": "listMyTeams",
+  "open_conversation": "openConversation",
+  "passage_text": "passageText",
 } as const;
 
 function __withTableAccessorAliases<T extends object>(target: T, freeze = false): T {
@@ -264,22 +238,26 @@ export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
 
 type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
-  /** @deprecated Use `passageCursorEvent` instead. This alias will be removed in the next major version. */
-  readonly "passage_cursor_event": __TablesBase["passageCursorEvent"];
-  /** @deprecated Use `passageCursorPresence` instead. This alias will be removed in the next major version. */
-  readonly "passage_cursor_presence": __TablesBase["passageCursorPresence"];
-  /** @deprecated Use `passageOption` instead. This alias will be removed in the next major version. */
-  readonly "passage_option": __TablesBase["passageOption"];
-  /** @deprecated Use `passageTextUpdate` instead. This alias will be removed in the next major version. */
-  readonly "passage_text_update": __TablesBase["passageTextUpdate"];
-  /** @deprecated Use `listMyGameInvites` instead. This alias will be removed in the next major version. */
-  readonly "list_my_game_invites": __TablesBase["listMyGameInvites"];
-  /** @deprecated Use `listMyGameMembers` instead. This alias will be removed in the next major version. */
-  readonly "list_my_game_members": __TablesBase["listMyGameMembers"];
+  /** @deprecated Use `conversationCursors` instead. This alias will be removed in the next major version. */
+  readonly "conversation_cursors": __TablesBase["conversationCursors"];
+  /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
+  readonly "conversation_passage_options": __TablesBase["conversationPassageOptions"];
+  /** @deprecated Use `conversationPassages` instead. This alias will be removed in the next major version. */
+  readonly "conversation_passages": __TablesBase["conversationPassages"];
+  /** @deprecated Use `listMyConversations` instead. This alias will be removed in the next major version. */
+  readonly "list_my_conversations": __TablesBase["listMyConversations"];
   /** @deprecated Use `listMyGames` instead. This alias will be removed in the next major version. */
   readonly "list_my_games": __TablesBase["listMyGames"];
+  /** @deprecated Use `listMyTeamInvites` instead. This alias will be removed in the next major version. */
+  readonly "list_my_team_invites": __TablesBase["listMyTeamInvites"];
+  /** @deprecated Use `listMyTeamMembers` instead. This alias will be removed in the next major version. */
+  readonly "list_my_team_members": __TablesBase["listMyTeamMembers"];
   /** @deprecated Use `listMyTeams` instead. This alias will be removed in the next major version. */
   readonly "list_my_teams": __TablesBase["listMyTeams"];
+  /** @deprecated Use `openConversation` instead. This alias will be removed in the next major version. */
+  readonly "open_conversation": __TablesBase["openConversation"];
+  /** @deprecated Use `passageText` instead. This alias will be removed in the next major version. */
+  readonly "passage_text": __TablesBase["passageText"];
 };
 
 /** The tables available in this remote SpacetimeDB module. Each table reference doubles as a query builder. */

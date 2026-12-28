@@ -16,9 +16,10 @@ import {
 
 export default __t.row({
   teamId: __t.u64().name("team_id"),
+  gameId: __t.u64().name("game_id"),
   name: __t.string(),
-  owned: __t.bool(),
   get role() {
-    return TeamRole;
+    return __t.option(TeamRole);
   },
+  canManage: __t.bool().name("can_manage"),
 });

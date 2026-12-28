@@ -1,0 +1,40 @@
+import { createMemo } from "solid-js";
+import { useAuth, useUser } from "clerk-solidjs";
+import { useAuthToken } from "~/app";
+import type { Profile } from "~/backend/profile";
+
+export type Account =
+  | { status: "loading" }
+  | { status: "signed-out" }
+  /** Signed in, but Clerk couldn't give us a token to show the server. */
+  | { status: "failed" }
+  | { status: "signed-in"; token: string };
+
+/** Who is signed in, once Clerk knows. */
+export function useAccount() {
+  const token = useAuthToken();
+  const auth = useAuth();
+  const clerkUser = useUser();
+
+  const account = createMemo<Account>(() => {
+    if (!auth.isLoaded()) return { status: "loading" };
+    if (!auth.isSignedIn()) return { status: "signed-out" };
+    const current = token();
+    if (current === undefined) return { status: "loading" };
+    return current === null ? { status: "failed" } : { status: "signed-in", token: current };
+  }, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
+
+  // Not their email address: other Developers see this.
+  const profile = createMemo<Profile>(() => {
+    const user = clerkUser.isLoaded() ? clerkUser.user() : undefined;
+    return {
+      displayName: user?.username || user?.fullName || user?.firstName || undefined,
+      imageUrl: user?.hasImage ? user.imageUrl : undefined,
+    };
+  }, { equals: (a, b) => a.displayName === b.displayName && a.imageUrl === b.imageUrl });
+
+  return { account, profile };
+}
+
+/** Where to send someone who has to sign in first, so that they come back here after. */
+export const loginUrl = (next: string) => `/login?next=${encodeURIComponent(next)}`;

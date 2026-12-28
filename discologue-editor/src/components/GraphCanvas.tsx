@@ -33,7 +33,7 @@ import { NODE_WIDTH } from "~/domain/layout";
 import { Portrait } from "./Portrait";
 import { Input } from "~/components/ui/input";
 import { PresenceAvatars } from "./PresenceAvatars";
-import type { RemoteCursor } from "~/backend";
+import type { RemoteCursor } from "~/backend/conversation";
 
 export interface Viewport {
   x: number;
@@ -42,6 +42,8 @@ export interface Viewport {
 }
 
 interface GraphCanvasProps {
+  /** Whether the person has Write. Without it, they can still look around and select. */
+  canWrite: boolean;
   graph: ConversationGraph;
   remoteCursors: Record<string, RemoteCursor[]>;
   selectedNodeId: string | null;
@@ -361,6 +363,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     if (nodeDragStart) {
       const dx = (e.clientX - nodeDragStart.startClientX) / props.viewport.zoom;
       const dy = (e.clientY - nodeDragStart.startClientY) / props.viewport.zoom;
+      if (!props.canWrite) return;
       if (Math.hypot(dx, dy) > 2) nodeDragStart.moved = true;
       for (const id of nodeDragStart.startPositions.keys()) {
         nodeRefs.get(id)?.style.setProperty("transform", `translate(${dx}px, ${dy}px)`);
@@ -500,7 +503,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       return;
     }
     if (target.closest("[data-node-id]")) return;
-    if (target === containerRef || target === worldRef || target.dataset.canvasBg === "true") {
+    if (props.canWrite && (target === containerRef || target === worldRef || target.dataset.canvasBg === "true")) {
       const world = clientToWorld(e.clientX, e.clientY);
       props.onCreateNodeAt({
         x: Math.round(world.x - NODE_WIDTH / 2),
@@ -560,6 +563,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   ) => {
     e.stopPropagation();
     e.preventDefault();
+    if (!props.canWrite) return;
     const portKey = `${node.id}::${option.id}`;
     const offsets = portOffsets();
     const startWorld = {
@@ -748,7 +752,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   />
 
                   {/* Hover detach button at spline midpoint */}
-                  <Show when={edge.isHovered}>
+                  <Show when={props.canWrite && edge.isHovered}>
                     <g
                       ref={(el) => edgeButtonRefs.set(edge.key, el)}
                       class="pointer-events-auto cursor-pointer"
@@ -1039,7 +1043,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                             />
 
                             {/* Quick disconnect button if linked */}
-                            <Show when={hasLink()}>
+                            <Show when={props.canWrite && hasLink()}>
                               <button
                                 type="button"
                                 aria-label={`Detach link from option ${idx() + 1}`}
@@ -1086,9 +1090,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <span>·</span>
         <span>Scroll to zoom</span>
         <span>·</span>
-        <span>Drag option dots to link</span>
-        <span>·</span>
-        <span>Double-click to add passage</span>
+        <Show when={props.canWrite} fallback={<span>Read only</span>}>
+          <span>Drag option dots to link</span>
+          <span>·</span>
+          <span>Double-click to add passage</span>
+        </Show>
       </div>
 
       {/* Bottom-right floating canvas controls (keeps bottom-left clear for SolidStart dev badge) */}
@@ -1137,6 +1143,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           <Maximize2 class="h-3.5 w-3.5" />
           Fit
         </button>
+        <Show when={props.canWrite}>
         <button
           type="button"
           class="flex h-8 items-center gap-1.5 rounded-[2px] px-2.5 font-mono text-sm text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
@@ -1156,6 +1163,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           <Plus class="h-3.5 w-3.5" />
           Passage
         </button>
+        </Show>
       </div>
     </div>
   );

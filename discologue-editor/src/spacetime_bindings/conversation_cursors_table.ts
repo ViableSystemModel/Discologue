@@ -11,12 +11,10 @@ import {
 } from "spacetimedb";
 
 export default __t.row({
-  connectionId: __t.connectionId().primaryKey().name("connection_id"),
+  connectionId: __t.connectionId().name("connection_id"),
   passageId: __t.u64().name("passage_id"),
-  sessionId: __t.string().name("session_id"),
   label: __t.string(),
-  color: __t.string(),
+  imageUrl: __t.option(__t.string()).name("image_url"),
   anchor: __t.u32(),
   head: __t.u32(),
-  imageUrl: __t.option(__t.string()).name("image_url"),
 });

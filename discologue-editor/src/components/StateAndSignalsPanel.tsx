@@ -31,6 +31,8 @@ import {
 import { Portrait } from "./Portrait";
 
 interface StateAndSignalsPanelProps {
+  /** Whether the person has Write. Without it, they can still set values for their own playtest. */
+  canWrite: boolean;
   stateSchema: ReadonlyArray<StateVariableDef>;
   voices: ReadonlyArray<Voice>;
   kvState: Record<string, KvPrimitive>;
@@ -234,15 +236,17 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
           </button>
         </Show>
 
-        <button
-          type="button"
-          class="shrink-0 rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-vermilion-400"
-          title={`Delete state variable "${def.key}"`}
-          aria-label={`Delete state variable ${def.key}`}
-          onClick={() => props.onRemoveStateVar(def.key)}
-        >
-          <Trash2 class="h-3.5 w-3.5" />
-        </button>
+        <Show when={props.canWrite}>
+          <button
+            type="button"
+            class="shrink-0 rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-vermilion-400"
+            title={`Delete state variable "${def.key}"`}
+            aria-label={`Delete state variable ${def.key}`}
+            onClick={() => props.onRemoveStateVar(def.key)}
+          >
+            <Trash2 class="h-3.5 w-3.5" />
+          </button>
+        </Show>
       </div>
     );
   };
@@ -271,14 +275,16 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
               <RotateCcw class="h-3.5 w-3.5" />
               Reset
             </button>
-            <button
-              type="button"
-              class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/45 bg-intellect-400/15 px-2 py-0.5 font-mono text-sm text-intellect-400 hover:bg-intellect-400/25"
-              onClick={openAddForm}
-            >
-              <Plus class="h-3 w-3" />
-              Var
-            </button>
+            <Show when={props.canWrite}>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/45 bg-intellect-400/15 px-2 py-0.5 font-mono text-sm text-intellect-400 hover:bg-intellect-400/25"
+                onClick={openAddForm}
+              >
+                <Plus class="h-3 w-3" />
+                Var
+              </button>
+            </Show>
           </div>
         </div>
 
@@ -292,7 +298,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
         />
 
         {/* Add Typed & Scoped Variable Form */}
-        <Show when={showAddForm()}>
+        <Show when={props.canWrite && showAddForm()}>
           <div class="space-y-2.5 rounded-[2px] border border-intellect-400/35 bg-ink-850 p-3">
             <div class="flex items-center justify-between">
               <span class="font-mono text-sm font-medium tracking-wider text-intellect-400 uppercase">

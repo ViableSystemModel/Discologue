@@ -9,17 +9,8 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from "spacetimedb";
-import {
-  GameAccessType,
-} from "./types";
 
-
-export default __t.row({
-  gameId: __t.u64().name("game_id"),
-  userId: __t.u64().name("user_id"),
-  authSubject: __t.string().name("auth_subject"),
-  get accessType() {
-    return GameAccessType.name("access_type");
-  },
-  owned: __t.bool(),
-});
+export default {
+  conversationId: __t.u64(),
+  teamId: __t.u64(),
+};

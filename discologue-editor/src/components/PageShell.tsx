@@ -3,7 +3,7 @@ import { BookOpen, FolderPlus, MessageSquarePlus, Users } from "@lucide/solid";
 import { AuthControls } from "./AuthControls";
 
 type PageShellProps = {
-  active?: "editor" | "games" | "teams" | "conversations" | "login" | "signup";
+  active?: "home" | "games" | "teams" | "conversations" | "login" | "signup";
   eyebrow?: string;
   title: string;
   subtitle?: string;
@@ -34,9 +34,9 @@ export function PageShell(props: PageShellProps) {
           <span class="h-4 w-px bg-bone-300/20" />
 
           <nav aria-label="Workspace navigation" class="flex items-center gap-1 overflow-x-auto">
-            <a href="/editor" class={navClass("editor")}>
+            <a href="/" class={navClass("home")}>
               <BookOpen class="h-3.5 w-3.5" />
-              <span class="hidden sm:inline">Editor</span>
+              <span class="hidden sm:inline">Conversations</span>
             </a>
             <a href="/games/new" class={navClass("games")}>
               <FolderPlus class="h-3.5 w-3.5" />

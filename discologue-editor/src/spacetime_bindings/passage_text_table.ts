@@ -11,7 +11,7 @@ import {
 } from "spacetimedb";
 
 export default __t.row({
-  updateId: __t.u64().primaryKey().name("update_id"),
+  updateId: __t.u64().name("update_id"),
   passageId: __t.u64().name("passage_id"),
   update: __t.byteArray(),
 });

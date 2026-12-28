@@ -109,6 +109,16 @@ function cmd-cargo-server {
   cd ..
 }
 
+declare "check-server" "test the server's access rules (needs no running database)"
+function cmd-check-server {
+  AUTH_ISSUER_URL="https://sign-in.invalid" cargo test --manifest-path ./discologue-server/Cargo.toml $@
+}
+
+declare "check-live" "check that two people can edit together, on a throwaway local server"
+function cmd-check-live {
+  pnpm --dir ./discologue-editor exec vitest run --config vitest.live.config.ts $@
+}
+
 declare "--help" "display this helper text"
 
 if [[ $(type -t "cmd-$1") == function ]]; then

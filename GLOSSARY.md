@@ -8,13 +8,20 @@ Discologue is a dialogue scene editor for developing Disco-like games in Godot. 
 Anyone who uses Discologue to create or work on a game, including solo developers and members of a **Team**.
 
 **Team**:
-A collaboration and access-control unit in Discologue. A single video game may be developed by multiple teams, each organizing its own work and release cadence. Account limits and access control are planned product behavior.
+A group of **Developers** working on exactly one **Game**. A Game may be developed by multiple Teams, each organizing its own work and release cadence. A Team owns **Conversations**, and joining a Team is the only way a Developer gains **Access** to them. Each member has either Read or Write; a Team's owners also manage its members, and always have Write. Account limits are planned product behavior.
 
 **Game**:
-A video game project developed with Godot. A game may have multiple **Teams** in Discologue.
+A video game project developed with Godot. A Game has one or more **Teams** in Discologue and one owner, who creates its Teams. Owning a Game doesn't by itself give **Access** to its **Conversations**, but the owner may join any of its Teams.
+
+**Access**:
+What a **Developer** may do in a **Conversation**, gained by belonging to a **Team** that owns it or that it is **Shared** with: Read or Write. Write includes Read. A Developer who can reach a Conversation through several Teams has the highest Access any of them gives. Read allows following others' work live; anything other Developers would see, including one's own cursor, requires Write.
+_Avoid_: permission
+
+**Shared**:
+Said of a **Conversation** that its owning **Team** has opened to another Team in the same **Game**, as Read or Write. A member of that other Team gets the lower of their own level on the Team and the level it was Shared at. Only the owning Team can share a Conversation.
 
 **Conversation**:
-A dialogue scene made up of connected **Passages**. Each time the engine receives a Passage, the Conversation pauses until the engine resumes it, leaving pacing and continuation behavior to the game.
+A dialogue scene made up of connected **Passages**. A Conversation is owned by exactly one **Team** and may be **Shared** with others in the same **Game**. Each time the engine receives a Passage, the Conversation pauses until the engine resumes it, leaving pacing and continuation behavior to the game.
 
 **Voice**:
 The source or identity associated with a **Passage** line, such as a character, narrator, or skill. A Voice may have a color used to identify it in the editor; game-specific skill mechanics are defined by each game.

@@ -12,11 +12,6 @@ import {
 
 export default {
   passageId: __t.u64(),
-  sessionId: __t.string(),
-  label: __t.string(),
-  imageUrl: __t.option(__t.string()),
-  color: __t.string(),
   anchor: __t.u32(),
   head: __t.u32(),
-  active: __t.bool(),
 };

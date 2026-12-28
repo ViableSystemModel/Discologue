@@ -6,29 +6,37 @@
 import { type Infer as __Infer } from "spacetimedb";
 
 // Import all reducer arg schemas
-import AcceptGameInviteReducer from "../accept_game_invite_reducer";
+import AcceptTeamInviteReducer from "../accept_team_invite_reducer";
 import AppendPassageTextUpdateReducer from "../append_passage_text_update_reducer";
 import CreateConversationReducer from "../create_conversation_reducer";
 import CreateGameReducer from "../create_game_reducer";
-import CreateGameInviteReducer from "../create_game_invite_reducer";
 import CreateTeamReducer from "../create_team_reducer";
+import CreateTeamInviteReducer from "../create_team_invite_reducer";
 import DeletePassageReducer from "../delete_passage_reducer";
-import InitializePassageTextReducer from "../initialize_passage_text_reducer";
+import JoinTeamReducer from "../join_team_reducer";
 import PublishPassageCursorReducer from "../publish_passage_cursor_reducer";
+import RemoveTeamMemberReducer from "../remove_team_member_reducer";
 import RestorePassageReducer from "../restore_passage_reducer";
-import RevokeGameInviteReducer from "../revoke_game_invite_reducer";
-import UpdateGameMemberAccessReducer from "../update_game_member_access_reducer";
+import RevokeTeamInviteReducer from "../revoke_team_invite_reducer";
+import SetProfileReducer from "../set_profile_reducer";
+import SetTeamMemberRoleReducer from "../set_team_member_role_reducer";
+import ShareConversationReducer from "../share_conversation_reducer";
+import UnshareConversationReducer from "../unshare_conversation_reducer";
 
-export type AcceptGameInviteParams = __Infer<typeof AcceptGameInviteReducer>;
+export type AcceptTeamInviteParams = __Infer<typeof AcceptTeamInviteReducer>;
 export type AppendPassageTextUpdateParams = __Infer<typeof AppendPassageTextUpdateReducer>;
 export type CreateConversationParams = __Infer<typeof CreateConversationReducer>;
 export type CreateGameParams = __Infer<typeof CreateGameReducer>;
-export type CreateGameInviteParams = __Infer<typeof CreateGameInviteReducer>;
 export type CreateTeamParams = __Infer<typeof CreateTeamReducer>;
+export type CreateTeamInviteParams = __Infer<typeof CreateTeamInviteReducer>;
 export type DeletePassageParams = __Infer<typeof DeletePassageReducer>;
-export type InitializePassageTextParams = __Infer<typeof InitializePassageTextReducer>;
+export type JoinTeamParams = __Infer<typeof JoinTeamReducer>;
 export type PublishPassageCursorParams = __Infer<typeof PublishPassageCursorReducer>;
+export type RemoveTeamMemberParams = __Infer<typeof RemoveTeamMemberReducer>;
 export type RestorePassageParams = __Infer<typeof RestorePassageReducer>;
-export type RevokeGameInviteParams = __Infer<typeof RevokeGameInviteReducer>;
-export type UpdateGameMemberAccessParams = __Infer<typeof UpdateGameMemberAccessReducer>;
+export type RevokeTeamInviteParams = __Infer<typeof RevokeTeamInviteReducer>;
+export type SetProfileParams = __Infer<typeof SetProfileReducer>;
+export type SetTeamMemberRoleParams = __Infer<typeof SetTeamMemberRoleReducer>;
+export type ShareConversationParams = __Infer<typeof ShareConversationReducer>;
+export type UnshareConversationParams = __Infer<typeof UnshareConversationReducer>;
 

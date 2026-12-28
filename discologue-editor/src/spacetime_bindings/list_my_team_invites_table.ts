@@ -9,15 +9,21 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from "spacetimedb";
+import {
+  Access,
+  TeamInviteStatus,
+} from "./types";
+
 
 export default __t.row({
-  eventId: __t.u64().primaryKey().name("event_id"),
-  passageId: __t.u64().name("passage_id"),
-  sessionId: __t.string().name("session_id"),
-  label: __t.string(),
-  color: __t.string(),
-  anchor: __t.u32(),
-  head: __t.u32(),
-  active: __t.bool(),
-  imageUrl: __t.option(__t.string()).name("image_url"),
+  inviteId: __t.u64().name("invite_id"),
+  teamId: __t.u64().name("team_id"),
+  token: __t.string(),
+  get access() {
+    return Access;
+  },
+  recipientLabel: __t.option(__t.string()).name("recipient_label"),
+  get status() {
+    return TeamInviteStatus;
+  },
 });

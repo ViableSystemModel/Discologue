@@ -3,6 +3,7 @@ import { useParams } from "@solidjs/router";
 import { Show as ClerkShow } from "clerk-solidjs";
 import { ArrowUpRight, CheckCircle2, UserPlus } from "@lucide/solid";
 import { PageShell } from "~/components/PageShell";
+import { ErrorNote } from "~/components/StatusNote";
 import { Button } from "~/components/ui/button";
 import { useWorkspace } from "~/lib/workspace";
 
@@ -19,7 +20,7 @@ export default function AcceptInvitePage() {
     setSubmitting(true);
     setError("");
     try {
-      await workspace.acceptGameInvite(params.token);
+      await workspace.run((server) => server.acceptTeamInvite({ token: params.token }));
       setAccepted(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -30,15 +31,15 @@ export default function AcceptInvitePage() {
 
   return (
     <PageShell
-      active="games"
+      active="teams"
       eyebrow="Invitation"
-      title="Join a game"
-      subtitle="Accept this invite link to gain access to the game and its conversations."
+      title="Join a Team"
+      subtitle="Accept this invite link to get access to the Team’s conversations."
     >
       <ClerkShow when="signed-out">
         <div class="flex flex-col gap-4 rounded-[2px] border border-brass-400/35 bg-ink-900/90 p-6">
           <p class="text-sm text-bone-200">
-            Log in or create an account to accept this game invitation.
+            Log in or create an account to accept this invitation.
           </p>
           <div class="flex flex-wrap gap-2">
             <a
@@ -67,14 +68,14 @@ export default function AcceptInvitePage() {
                 <p class="font-serif text-xl text-bone-100">Invitation accepted</p>
               </div>
               <p class="text-sm text-bone-300">
-                You now have access to this game. Open your games list to jump into its conversations.
+                You’re on the Team, and can open all of its conversations.
               </p>
               <div class="flex flex-wrap gap-2">
                 <a
-                  href="/games/new"
+                  href="/teams/new"
                   class="inline-flex h-9 items-center gap-1.5 rounded-[2px] border border-brass-400/65 bg-brass-500/20 px-4 font-mono text-xs font-medium text-brass-400 transition hover:bg-brass-500/30"
                 >
-                  View your games
+                  View your teams
                   <ArrowUpRight class="h-3.5 w-3.5" />
                 </a>
                 <a
@@ -89,20 +90,12 @@ export default function AcceptInvitePage() {
         >
           <div class="flex flex-col gap-4 rounded-[2px] border border-bone-300/18 bg-ink-900/90 p-6 shadow-xl">
             <p class="text-sm text-bone-200">
-              You’ve been invited to collaborate on a Discologue game.
+              You’ve been invited to join a Team on Discologue.
             </p>
 
-            <Show when={workspace.error()}>
-              <p class="rounded-[2px] border border-vermilion-400/45 bg-vermilion-500/15 px-3 py-2 font-mono text-xs text-vermilion-400" role="alert">
-                {workspace.error()}
-              </p>
-            </Show>
+            <ErrorNote message={workspace.error()} />
 
-            <Show when={error()}>
-              <p class="rounded-[2px] border border-vermilion-400/45 bg-vermilion-500/15 px-3 py-2 font-mono text-xs text-vermilion-400" role="alert">
-                {error()}
-              </p>
-            </Show>
+            <ErrorNote message={error()} />
 
             <div class="flex items-center justify-between gap-3 pt-1">
               <span class="font-mono text-xs text-bone-400">

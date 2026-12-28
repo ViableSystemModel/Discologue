@@ -11,18 +11,28 @@ import {
 } from "spacetimedb";
 import {
   UserEditEvent,
+  ConditionGroup,
+  StateMutation,
+  SignalTrigger,
 } from "./types";
 
 
 export default __t.row({
-  passageId: __t.u64().primaryKey().name("passage_id"),
-  conversationId: __t.u64().name("conversation_id"),
-  title: __t.string(),
-  voiceId: __t.string().name("voice_id"),
+  passageOptionId: __t.u64().name("passage_option_id"),
+  passageId: __t.u64().name("passage_id"),
   text: __t.string(),
-  skillCheck: __t.option(__t.string()).name("skill_check"),
-  positionX: __t.f64().name("position_x"),
-  positionY: __t.f64().name("position_y"),
+  get condition() {
+    return __t.option(ConditionGroup);
+  },
+  get mutations() {
+    return __t.array(StateMutation);
+  },
+  get signals() {
+    return __t.array(SignalTrigger);
+  },
+  toneTag: __t.option(__t.string()).name("tone_tag"),
+  repeatable: __t.bool(),
+  targetPassageId: __t.option(__t.u64()).name("target_passage_id"),
   get created() {
     return UserEditEvent;
   },

@@ -17,40 +17,28 @@ export default function LandingPage() {
     setRecents(readRecentConversations());
   });
 
-  const gamesById = createMemo(() => {
-    const map = new Map<string, ReturnType<typeof workspace.games>[number]>();
-    for (const game of workspace.games()) {
-      map.set(String(game.gameId), game);
-    }
-    return map;
-  });
+  const myTeams = createMemo(() => workspace.teams().filter((team) => team.role !== undefined || team.canManage));
 
-  const teamsById = createMemo(() => {
-    const map = new Map<string, ReturnType<typeof workspace.teams>[number]>();
-    for (const team of workspace.teams()) {
-      map.set(String(team.teamId), team);
-    }
-    return map;
-  });
-
-  const hydratedRecents = createMemo(() =>
-    recents().map((item) => {
-      const liveGame = gamesById().get(item.gameId);
-      const liveConv = liveGame?.conversations.find(
-        (c) => String(c.conversationId) === item.conversationId,
-      );
-      const liveTeam = item.teamId ? teamsById().get(item.teamId) : undefined;
-      return {
+  /** With their current names, and without any that can't be opened any more. */
+  const hydratedRecents = createMemo(() => {
+    if (!workspace.ready()) return recents().map((item) => ({ ...item, gameName: item.gameName ?? "Game" }));
+    return recents().flatMap((item) => {
+      const live = workspace.conversations().find((c) => String(c.conversationId) === item.conversationId);
+      if (!live) return [];
+      return [{
         ...item,
-        name: liveConv?.name ?? item.name,
-        gameName: liveGame?.name ?? item.gameName ?? `Game #${item.gameId}`,
-        teamName: liveTeam?.name ?? item.teamName,
-      };
-    }),
-  );
+        name: live.name,
+        gameId: String(live.gameId),
+        gameName: workspace.games().find((game) => game.gameId === live.gameId)?.name ?? "Game",
+        teamId: String(live.teamId),
+        teamName: workspace.teams().find((team) => team.teamId === live.teamId)?.name,
+      }];
+    });
+  });
 
   return (
     <PageShell
+      active="home"
       eyebrow="Workspace"
       title="Recent conversations"
       subtitle="Jump back into scenes you’ve opened recently, or browse their game and team."
@@ -84,12 +72,6 @@ export default function LandingPage() {
           <h2 class="font-mono text-xs tracking-[0.14em] text-bone-300 uppercase">
             Recently accessed ({hydratedRecents().length})
           </h2>
-          <a
-            href="/editor"
-            class="font-mono text-xs text-brass-400 transition hover:underline"
-          >
-            Open default editor
-          </a>
         </div>
 
         <Show
@@ -100,13 +82,6 @@ export default function LandingPage() {
                 No conversations opened yet.
               </p>
               <div class="flex flex-wrap justify-center gap-2">
-                <a
-                  href="/editor"
-                  class="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-brass-400/60 bg-brass-500/20 px-3 font-mono text-xs text-brass-400 transition hover:bg-brass-500/30"
-                >
-                  Open editor
-                  <ArrowUpRight class="h-3.5 w-3.5" />
-                </a>
                 <a
                   href="/conversations/new"
                   class="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-3 font-mono text-xs text-bone-100 transition hover:border-brass-400/60"
@@ -142,22 +117,13 @@ export default function LandingPage() {
                         <Gamepad2 class="h-3 w-3 text-brass-400" />
                         {item.gameName}
                       </a>
-                      <a
-                        href={
-                          item.teamId
-                            ? `/teams/${encodeURIComponent(item.teamId)}`
-                            : "/teams/new"
-                        }
+                      <Show when={item.teamName}><a
+                        href={`/teams/${encodeURIComponent(item.teamId!)}`}
                         class="inline-flex items-center gap-1.5 rounded-[2px] border border-bone-300/18 bg-ink-900 px-2 py-0.5 font-mono text-xs text-bone-200 transition hover:border-brass-400/55 hover:text-brass-400"
-                        title={
-                          item.teamId
-                            ? `View team ${item.teamName ?? item.teamId}`
-                            : "No team linked to this game yet — view or create teams"
-                        }
                       >
                         <Users class="h-3 w-3 text-intellect-400" />
-                        {item.teamName ?? "Teams"}
-                      </a>
+                        {item.teamName}
+                      </a></Show>
                     </div>
                   </div>
 
@@ -200,7 +166,7 @@ export default function LandingPage() {
                       >
                         <span class="truncate">{game.name}</span>
                         <span class="shrink-0 font-mono text-xs text-bone-400">
-                          {game.conversations.length}
+                          {workspace.conversations().filter((c) => c.gameId === game.gameId).length}
                         </span>
                       </a>
                     </li>
@@ -213,18 +179,18 @@ export default function LandingPage() {
           <section class="flex flex-col gap-3 rounded-[2px] border border-bone-300/18 bg-ink-900/70 p-5">
             <div class="flex items-center justify-between">
               <h2 class="font-mono text-xs tracking-[0.14em] text-bone-300 uppercase">
-                Your teams ({workspace.teams().length})
+                Your teams ({myTeams().length})
               </h2>
               <a href="/teams/new" class="font-mono text-xs text-brass-400 hover:underline">
                 New
               </a>
             </div>
             <Show
-              when={workspace.teams().length > 0}
+              when={myTeams().length > 0}
               fallback={<p class="text-sm text-bone-400">No teams yet.</p>}
             >
               <ul class="flex flex-col gap-1.5">
-                <For each={workspace.teams()}>
+                <For each={myTeams()}>
                   {(team) => (
                     <li>
                       <a
@@ -233,7 +199,7 @@ export default function LandingPage() {
                       >
                         <span class="truncate">{team.name}</span>
                         <span class="shrink-0 font-mono text-xs text-brass-400">
-                          {team.role}
+                          {workspace.games().find((game) => game.gameId === team.gameId)?.name}
                         </span>
                       </a>
                     </li>

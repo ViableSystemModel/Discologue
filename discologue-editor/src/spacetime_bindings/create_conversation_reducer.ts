@@ -11,6 +11,6 @@ import {
 } from "spacetimedb";
 
 export default {
-  gameId: __t.u64(),
+  teamId: __t.u64(),
   name: __t.string(),
 };

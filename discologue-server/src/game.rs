@@ -1,6 +1,13 @@
-use spacetimedb::{CtxDbRead, CtxDbWrite, Table, Timestamp, table};
+use std::collections::BTreeSet;
+
+use spacetimedb::{CtxDbRead, ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
+
+use crate::helpers::required_name;
+use crate::team::{TeamReadable, TeamWriteable};
+use crate::user::UserReadable;
 use crate::user_edit_event::UserEditEvent;
-use crate::game_access::{GameAccess, GameAccessType, GameAccessWriteable};
+
+const FIRST_TEAM_NAME: &str = "Main Team";
 
 #[derive(Clone)]
 #[table(accessor = game)]
@@ -11,6 +18,7 @@ pub struct Game {
 
     pub name: String,
 
+    /// Creates the Game's Teams. Doesn't by itself give Access to its Conversations.
     #[index(btree)]
     pub owner_user_id: u64,
 
@@ -21,74 +29,67 @@ pub struct Game {
     pub deleted: Option<UserEditEvent>,
 }
 
-pub trait GameReadable: CtxDbRead {
-    fn find_game(
-        self: &Self,
-        game_id: u64,
-    ) -> Option<Game>;
+#[derive(SpacetimeType, Debug)]
+pub struct MyGame {
+    pub game_id: u64,
+    pub name: String,
+    pub owned: bool,
 }
 
-pub trait GameWriteable: CtxDbWrite {
-    fn create_game(
-        self: &Self,
-        name: String,
-        owner_user_id: u64,
-        created_at: Timestamp,
-    ) -> Game;
+pub trait GameReadable: CtxDbRead {
+    fn find_game(&self, game_id: u64) -> Option<Game>;
 
-    fn add_game_ownership(
-        self: &Self,
-        game: &Game,
-        user_id: u64,
-        type_: GameAccessType,
-        created_at: Timestamp,
-    ) -> Result<GameAccess, String>;
+    /// The Games someone owns or has a Team in.
+    fn games_for_user(&self, user_id: u64) -> Vec<Game>;
 }
 
 impl<Db: CtxDbRead> GameReadable for Db {
-    fn find_game(
-        self: &Self,
-        game_id: u64,
-    ) -> Option<Game> {
+    fn find_game(&self, game_id: u64) -> Option<Game> {
         self.db_read_only()
             .game()
             .game_id()
             .find(game_id)
             .filter(|game| game.deleted.is_none())
     }
+
+    fn games_for_user(&self, user_id: u64) -> Vec<Game> {
+        let owned = self.db_read_only().game().owner_user_id().filter(user_id).map(|game| game.game_id);
+        let joined = self.memberships(user_id).into_iter().map(|(team, _)| team.game_id);
+        owned
+            .chain(joined)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter_map(|game_id| self.find_game(game_id))
+            .collect()
+    }
 }
 
-impl<Db: CtxDbWrite> GameWriteable for Db {
-    fn create_game(
-        self: &Self,
-        name: String,
-        owner_user_id: u64,
-        created_at: Timestamp,
-    ) -> Game {
-        self.db().game().insert(Game {
-            game_id: 0,
-            name: name,
-            owner_user_id: owner_user_id,
-            created: UserEditEvent {
-                by: owner_user_id,
-                at: created_at,
-            },
-            updated: None,
-            deleted: None,
-        })
-    }
+/// Creates a Game along with its first Team, so its owner can start writing straight away.
+#[reducer]
+pub fn create_game(ctx: &ReducerContext, name: String) -> Result<(), String> {
+    let name = required_name("Game", &name)?;
+    let created = UserEditEvent::now(ctx)?;
+    let game = ctx.db.game().insert(Game {
+        game_id: 0,
+        name,
+        owner_user_id: created.by,
+        created: created.clone(),
+        updated: None,
+        deleted: None,
+    });
+    ctx.add_team(game.game_id, FIRST_TEAM_NAME.to_string(), created);
+    Ok(())
+}
 
-    fn add_game_ownership(
-        self: &Self,
-        game: &Game,
-        user_id: u64,
-        type_: GameAccessType,
-        created_at: Timestamp,
-    ) -> Result<GameAccess, String> {
-        if game.owner_user_id != user_id {
-            Err(format!("Attempted to add ownership to user {}, but game owner was already set as {}", user_id, game.owner_user_id))
-        } else {
-            Ok(self.upsert_game_access(game.game_id, user_id, type_, created_at))
-        }
-    }
+#[view(accessor = list_my_games, public)]
+pub fn list_my_games(ctx: &ViewContext) -> Vec<MyGame> {
+    let Ok(user) = ctx.require_authed_user(ctx.sender()) else { return vec![] };
+    ctx.games_for_user(user.user_id)
+        .into_iter()
+        .map(|game| MyGame {
+            owned: game.owner_user_id == user.user_id,
+            game_id: game.game_id,
+            name: game.name,
+        })
+        .collect()
 }

@@ -11,13 +11,13 @@ import {
 } from "spacetimedb";
 
 import {
-  GameAccessType,
+  TeamRole,
 } from "./types";
 
 export default {
-  gameId: __t.u64(),
-  get accessType() {
-    return GameAccessType;
+  teamId: __t.u64(),
+  memberUserId: __t.u64(),
+  get role() {
+    return TeamRole;
   },
-  recipientLabel: __t.option(__t.string()),
 };

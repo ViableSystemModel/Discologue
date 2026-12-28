@@ -1,7 +1,12 @@
-use spacetimedb::{CtxDbRead, CtxDbWrite, Identity, Table, Timestamp, table};
+use spacetimedb::{CtxDbRead, CtxDbWrite, Identity, ReducerContext, Table, Timestamp, reducer, table};
 
+use crate::helpers::optional_text;
 use crate::user_identity::{UserIdentityReadable};
 
+const MAX_DISPLAY_NAME_CHARS: usize = 80;
+const MAX_IMAGE_URL_CHARS: usize = 2048;
+
+#[derive(Clone)]
 #[table(accessor = user)]
 pub struct User {
     #[primary_key]
@@ -12,6 +17,18 @@ pub struct User {
 
     #[unique]
     pub auth_subject: String,
+
+    /// Chosen by the person, through their sign-in account.
+    pub display_name: Option<String>,
+
+    pub image_url: Option<String>,
+}
+
+impl User {
+    /// The name other Developers see.
+    pub fn label(&self) -> String {
+        self.display_name.clone().unwrap_or_else(|| format!("Developer #{}", self.user_id))
+    }
 }
 
 pub enum UserFindBy {
@@ -67,7 +84,7 @@ impl<Db: CtxDbRead> UserReadable for Db {
         sender: Identity,
     ) -> Result<User, String> {
         match self.find_user(UserFindBy::Identity(sender)) {
-            None => Err(format!("User not found for identity {}", sender)),
+            None => Err("Sign in to do this".to_string()),
             Some(user) => Ok(user),
         }
     }
@@ -84,7 +101,27 @@ impl<Db: CtxDbWrite> UserWriteable for Db {
                 user_id: 0,
                 registered_at: registered_at,
                 auth_subject: auth_subject.clone(),
+                display_name: None,
+                image_url: None,
             }))
     }
 }
 
+/// Sets the caller's own name and picture, as other Developers see them.
+#[reducer]
+pub fn set_profile(
+    ctx: &ReducerContext,
+    display_name: Option<String>,
+    image_url: Option<String>,
+) -> Result<(), String> {
+    let user = ctx.require_authed_user(ctx.sender())?;
+    let display_name = optional_text(display_name.as_deref())
+        .map(|name| name.chars().take(MAX_DISPLAY_NAME_CHARS).collect::<String>());
+    let image_url = optional_text(image_url.as_deref())
+        .filter(|url| url.starts_with("https://") && url.len() <= MAX_IMAGE_URL_CHARS);
+    if user.display_name == display_name && user.image_url == image_url {
+        return Ok(());
+    }
+    ctx.db.user().user_id().update(User { display_name, image_url, ..user });
+    Ok(())
+}

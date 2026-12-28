@@ -1,5 +1,5 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
-import type { RemoteCursor } from "~/backend";
+import type { RemoteCursor } from "~/backend/conversation";
 
 interface PresenceAvatarsProps {
   cursors: RemoteCursor[];
