@@ -1,6 +1,3 @@
 {
-  "buildCommand": "pnpm run build",
-  "outputDirectory": "discologue-editor/dist/client",
-  "installCommand": "pnpm install",
-  "framework": null
+  "outputDirectory": "dist"
 }
