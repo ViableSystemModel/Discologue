@@ -1,9 +1,0 @@
-{
-  "buildCommand": "pnpm run build",
-  "outputDirectory": "dist/server",
-  "installCommand": "pnpm install",
-  "framework": null,
-  "rewrites": [
-    { "source": "/(.*)", "destination": "/server.js" }
-  ]
-}
