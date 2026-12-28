@@ -1,18 +1,20 @@
-import { defineConfig } from "vite";
-import { nitro } from "nitro/vite";
-import { solidStart } from "@solidjs/start/config";
-import type { PluginOption } from "vite";
-import solidStyled from "unplugin-solid-styled";
+import { defineConfig } from "vitest/config";
+import { fileURLToPath, URL } from "node:url";
+import solid from "@solidjs/vite-plugin";
+import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
+  test: {
+    include: ["src/**/*.test.ts"],
+  },
+  resolve: {
+    tsconfigPaths: true,
+    alias: {
+      "~": fileURLToPath(new URL("./src", import.meta.url)),
+    },
+  },
   plugins: [
-    solidStart(),
-    solidStyled.vite({
-      filter: {
-        include: "src/**/*.tsx",
-        exclude: "node_modules/**/*.{ts,js}"
-      }
-    }) satisfies PluginOption,
-    nitro()
-  ]
+    tailwindcss(),
+    solid({ start: true, ssr: true }),
+  ],
 });

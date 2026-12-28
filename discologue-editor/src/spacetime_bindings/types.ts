@@ -10,6 +10,47 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
+// The tagged union or sum type for the algebraic type `CompareOperator`.
+export const CompareOperator = __t.enum("CompareOperator", {
+  Eq: __t.unit(),
+  Neq: __t.unit(),
+  Gte: __t.unit(),
+  Gt: __t.unit(),
+  Lte: __t.unit(),
+  Lt: __t.unit(),
+});
+export type CompareOperator = __Infer<typeof CompareOperator>;
+
+export const ConditionComparison = __t.object("ConditionComparison", {
+  id: __t.string(),
+  key: __t.string(),
+  get operator() {
+    return CompareOperator;
+  },
+  get value() {
+    return StatePrimitive;
+  },
+});
+export type ConditionComparison = __Infer<typeof ConditionComparison>;
+
+export const ConditionGroup = __t.object("ConditionGroup", {
+  id: __t.string(),
+  get logic() {
+    return ConditionLogic;
+  },
+  get rules() {
+    return __t.array(ConditionComparison);
+  },
+});
+export type ConditionGroup = __Infer<typeof ConditionGroup>;
+
+// The tagged union or sum type for the algebraic type `ConditionLogic`.
+export const ConditionLogic = __t.enum("ConditionLogic", {
+  And: __t.unit(),
+  Or: __t.unit(),
+});
+export type ConditionLogic = __Infer<typeof ConditionLogic>;
+
 export const Conversation = __t.object("Conversation", {
   conversationId: __t.u64(),
   gameId: __t.u64(),
@@ -30,7 +71,7 @@ export type Conversation = __Infer<typeof Conversation>;
 export const Game = __t.object("Game", {
   gameId: __t.u64(),
   name: __t.string(),
-  owner: __t.u64(),
+  ownerUserId: __t.u64(),
   get created() {
     return UserEditEvent;
   },
@@ -47,7 +88,7 @@ export const GameAccess = __t.object("GameAccess", {
   gameAccessId: __t.u64(),
   gameId: __t.u64(),
   userId: __t.u64(),
-  get type() {
+  get accessType() {
     return GameAccessType;
   },
   get created() {
@@ -61,17 +102,145 @@ export type GameAccess = __Infer<typeof GameAccess>;
 
 // The tagged union or sum type for the algebraic type `GameAccessType`.
 export const GameAccessType = __t.enum("GameAccessType", {
-  Read: __t.unit(),
   Write: __t.unit(),
+  Read: __t.unit(),
   Revoked: __t.unit(),
 });
 export type GameAccessType = __Infer<typeof GameAccessType>;
 
-export const Passage = __t.object("Passage", {
+export const GameInvite = __t.object("GameInvite", {
+  inviteId: __t.u64(),
+  gameId: __t.u64(),
+  token: __t.string(),
+  get accessType() {
+    return GameAccessType;
+  },
+  recipientLabel: __t.option(__t.string()),
+  get status() {
+    return GameInviteStatus;
+  },
+  get created() {
+    return UserEditEvent;
+  },
+  acceptedBy: __t.option(__t.u64()),
+  acceptedAt: __t.option(__t.timestamp()),
+  get revoked() {
+    return __t.option(UserEditEvent);
+  },
+});
+export type GameInvite = __Infer<typeof GameInvite>;
+
+// The tagged union or sum type for the algebraic type `GameInviteStatus`.
+export const GameInviteStatus = __t.enum("GameInviteStatus", {
+  Pending: __t.unit(),
+  Accepted: __t.unit(),
+  Revoked: __t.unit(),
+});
+export type GameInviteStatus = __Infer<typeof GameInviteStatus>;
+
+// The tagged union or sum type for the algebraic type `MutationOperation`.
+export const MutationOperation = __t.enum("MutationOperation", {
+  Set: __t.unit(),
+  Increment: __t.unit(),
+  Toggle: __t.unit(),
+});
+export type MutationOperation = __Infer<typeof MutationOperation>;
+
+export const MyConversation = __t.object("MyConversation", {
+  conversationId: __t.u64(),
+  gameId: __t.u64(),
+  name: __t.string(),
+  entryPoint: __t.option(__t.u64()),
+  get passages() {
+    return __t.array(MyPassage);
+  },
+});
+export type MyConversation = __Infer<typeof MyConversation>;
+
+export const MyGame = __t.object("MyGame", {
+  gameId: __t.u64(),
+  name: __t.string(),
+  owned: __t.bool(),
+  canRead: __t.bool(),
+  canWrite: __t.bool(),
+  get conversations() {
+    return __t.array(MyConversation);
+  },
+});
+export type MyGame = __Infer<typeof MyGame>;
+
+export const MyGameInvite = __t.object("MyGameInvite", {
+  inviteId: __t.u64(),
+  gameId: __t.u64(),
+  gameName: __t.string(),
+  token: __t.string(),
+  get accessType() {
+    return GameAccessType;
+  },
+  recipientLabel: __t.option(__t.string()),
+  get status() {
+    return GameInviteStatus;
+  },
+  createdByUserId: __t.u64(),
+  acceptedByUserId: __t.option(__t.u64()),
+});
+export type MyGameInvite = __Infer<typeof MyGameInvite>;
+
+export const MyGameMember = __t.object("MyGameMember", {
+  gameId: __t.u64(),
+  userId: __t.u64(),
+  authSubject: __t.string(),
+  get accessType() {
+    return GameAccessType;
+  },
+  owned: __t.bool(),
+});
+export type MyGameMember = __Infer<typeof MyGameMember>;
+
+export const MyPassage = __t.object("MyPassage", {
   passageId: __t.u64(),
   conversationId: __t.u64(),
   name: __t.string(),
   content: __t.string(),
+});
+export type MyPassage = __Infer<typeof MyPassage>;
+
+export const MyTeam = __t.object("MyTeam", {
+  teamId: __t.u64(),
+  name: __t.string(),
+  owned: __t.bool(),
+  get role() {
+    return TeamRole;
+  },
+});
+export type MyTeam = __Infer<typeof MyTeam>;
+
+export const OpenTab = __t.object("OpenTab", {
+  openTabId: __t.u64(),
+  userId: __t.u64(),
+  get entityType() {
+    return OpenTabEntityType;
+  },
+  entityId: __t.u64(),
+});
+export type OpenTab = __Infer<typeof OpenTab>;
+
+// The tagged union or sum type for the algebraic type `OpenTabEntityType`.
+export const OpenTabEntityType = __t.enum("OpenTabEntityType", {
+  Game: __t.unit(),
+  Conversation: __t.unit(),
+});
+export type OpenTabEntityType = __Infer<typeof OpenTabEntityType>;
+
+export const Passage = __t.object("Passage", {
+  passageId: __t.u64(),
+  conversationId: __t.u64(),
+  title: __t.string(),
+  voiceId: __t.string(),
+  text: __t.string(),
+  skillCheck: __t.option(__t.string()),
+  positionX: __t.f64(),
+  positionY: __t.f64(),
   get created() {
     return UserEditEvent;
   },
@@ -84,10 +253,45 @@ export const Passage = __t.object("Passage", {
 });
 export type Passage = __Infer<typeof Passage>;
 
+export const PassageCursorEvent = __t.object("PassageCursorEvent", {
+  eventId: __t.u64(),
+  passageId: __t.u64(),
+  sessionId: __t.string(),
+  label: __t.string(),
+  color: __t.string(),
+  anchor: __t.u32(),
+  head: __t.u32(),
+  active: __t.bool(),
+  imageUrl: __t.option(__t.string()),
+});
+export type PassageCursorEvent = __Infer<typeof PassageCursorEvent>;
+
+export const PassageCursorPresence = __t.object("PassageCursorPresence", {
+  connectionId: __t.connectionId(),
+  passageId: __t.u64(),
+  sessionId: __t.string(),
+  label: __t.string(),
+  color: __t.string(),
+  anchor: __t.u32(),
+  head: __t.u32(),
+  imageUrl: __t.option(__t.string()),
+});
+export type PassageCursorPresence = __Infer<typeof PassageCursorPresence>;
+
 export const PassageOption = __t.object("PassageOption", {
   passageOptionId: __t.u64(),
   passageId: __t.u64(),
-  content: __t.string(),
+  text: __t.string(),
+  get condition() {
+    return __t.option(ConditionGroup);
+  },
+  get mutations() {
+    return __t.array(StateMutation);
+  },
+  get signals() {
+    return __t.array(SignalTrigger);
+  },
+  toneTag: __t.option(__t.string()),
   repeatable: __t.bool(),
   targetPassageId: __t.option(__t.u64()),
   get created() {
@@ -101,6 +305,96 @@ export const PassageOption = __t.object("PassageOption", {
   },
 });
 export type PassageOption = __Infer<typeof PassageOption>;
+
+export const PassageTextUpdate = __t.object("PassageTextUpdate", {
+  updateId: __t.u64(),
+  passageId: __t.u64(),
+  update: __t.byteArray(),
+});
+export type PassageTextUpdate = __Infer<typeof PassageTextUpdate>;
+
+export const SignalField = __t.object("SignalField", {
+  key: __t.string(),
+  get value() {
+    return StatePrimitive;
+  },
+});
+export type SignalField = __Infer<typeof SignalField>;
+
+export const SignalPayload = __t.object("SignalPayload", {
+  get fields() {
+    return __t.array(SignalField);
+  },
+});
+export type SignalPayload = __Infer<typeof SignalPayload>;
+
+export const SignalTrigger = __t.object("SignalTrigger", {
+  id: __t.string(),
+  name: __t.string(),
+  get payload() {
+    return SignalPayload;
+  },
+});
+export type SignalTrigger = __Infer<typeof SignalTrigger>;
+
+export const StateMutation = __t.object("StateMutation", {
+  id: __t.string(),
+  key: __t.string(),
+  get operation() {
+    return MutationOperation;
+  },
+  get value() {
+    return __t.option(StatePrimitive);
+  },
+});
+export type StateMutation = __Infer<typeof StateMutation>;
+
+// The tagged union or sum type for the algebraic type `StatePrimitive`.
+export const StatePrimitive = __t.enum("StatePrimitive", {
+  Boolean: __t.bool(),
+  Number: __t.f64(),
+  Text: __t.string(),
+});
+export type StatePrimitive = __Infer<typeof StatePrimitive>;
+
+export const Team = __t.object("Team", {
+  teamId: __t.u64(),
+  name: __t.string(),
+  ownerUserId: __t.u64(),
+  get created() {
+    return UserEditEvent;
+  },
+  get updated() {
+    return __t.option(UserEditEvent);
+  },
+  get deleted() {
+    return __t.option(UserEditEvent);
+  },
+});
+export type Team = __Infer<typeof Team>;
+
+export const TeamMember = __t.object("TeamMember", {
+  teamMemberId: __t.u64(),
+  teamId: __t.u64(),
+  userId: __t.u64(),
+  get role() {
+    return TeamRole;
+  },
+  get created() {
+    return UserEditEvent;
+  },
+  get updated() {
+    return __t.option(UserEditEvent);
+  },
+});
+export type TeamMember = __Infer<typeof TeamMember>;
+
+// The tagged union or sum type for the algebraic type `TeamRole`.
+export const TeamRole = __t.enum("TeamRole", {
+  Owner: __t.unit(),
+  Member: __t.unit(),
+});
+export type TeamRole = __Infer<typeof TeamRole>;
 
 export const User = __t.object("User", {
   userId: __t.u64(),

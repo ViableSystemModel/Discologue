@@ -9,22 +9,14 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from "spacetimedb";
-import {
-  UserEditEvent,
-} from "./types";
 
-
-export default __t.row({
-  gameId: __t.u64().name("game_id"),
-  name: __t.string(),
-  owner: __t.u64(),
-  get created() {
-    return UserEditEvent;
-  },
-  get updated() {
-    return __t.option(UserEditEvent);
-  },
-  get deleted() {
-    return __t.option(UserEditEvent);
-  },
-});
+export default {
+  passageId: __t.u64(),
+  sessionId: __t.string(),
+  label: __t.string(),
+  imageUrl: __t.option(__t.string()),
+  color: __t.string(),
+  anchor: __t.u32(),
+  head: __t.u32(),
+  active: __t.bool(),
+};

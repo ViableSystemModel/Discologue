@@ -6,7 +6,29 @@
 import { type Infer as __Infer } from "spacetimedb";
 
 // Import all reducer arg schemas
+import AcceptGameInviteReducer from "../accept_game_invite_reducer";
+import AppendPassageTextUpdateReducer from "../append_passage_text_update_reducer";
+import CreateConversationReducer from "../create_conversation_reducer";
 import CreateGameReducer from "../create_game_reducer";
+import CreateGameInviteReducer from "../create_game_invite_reducer";
+import CreateTeamReducer from "../create_team_reducer";
+import DeletePassageReducer from "../delete_passage_reducer";
+import InitializePassageTextReducer from "../initialize_passage_text_reducer";
+import PublishPassageCursorReducer from "../publish_passage_cursor_reducer";
+import RestorePassageReducer from "../restore_passage_reducer";
+import RevokeGameInviteReducer from "../revoke_game_invite_reducer";
+import UpdateGameMemberAccessReducer from "../update_game_member_access_reducer";
 
+export type AcceptGameInviteParams = __Infer<typeof AcceptGameInviteReducer>;
+export type AppendPassageTextUpdateParams = __Infer<typeof AppendPassageTextUpdateReducer>;
+export type CreateConversationParams = __Infer<typeof CreateConversationReducer>;
 export type CreateGameParams = __Infer<typeof CreateGameReducer>;
+export type CreateGameInviteParams = __Infer<typeof CreateGameInviteReducer>;
+export type CreateTeamParams = __Infer<typeof CreateTeamReducer>;
+export type DeletePassageParams = __Infer<typeof DeletePassageReducer>;
+export type InitializePassageTextParams = __Infer<typeof InitializePassageTextReducer>;
+export type PublishPassageCursorParams = __Infer<typeof PublishPassageCursorReducer>;
+export type RestorePassageParams = __Infer<typeof RestorePassageReducer>;
+export type RevokeGameInviteParams = __Infer<typeof RevokeGameInviteReducer>;
+export type UpdateGameMemberAccessParams = __Infer<typeof UpdateGameMemberAccessReducer>;
 

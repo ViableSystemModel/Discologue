@@ -27,4 +27,4 @@ Cargo.lock
 rustc-ice-*.txt
 
 .env
-.env.local
+.env.*

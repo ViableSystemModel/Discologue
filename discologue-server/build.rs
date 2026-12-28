@@ -21,5 +21,5 @@ fn main() {
         "AUTH_ISSUER_URL must not contain a query or fragment"
     );
 
-    println!("cargo:rustc-env=AUTH_ISSUER_URL={issuer}");
+    println!("cargo:rustc-env=AUTH_ISSUER_URL={}", issuer);
 }

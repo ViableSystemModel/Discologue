@@ -2,7 +2,9 @@
 
 set -euo pipefail
 
-local_spacetime_address="0.0.0.0:3001"
+local_spacetime_listen_address="0.0.0.0:3001"
+local_spacetime_url="http://127.0.0.1:3001"
+local_spacetime_server="discologue"
 args=("${@}")
 action="${args[0]}"
 args=("${args[@]:1}")
@@ -28,19 +30,24 @@ fi
 
 declare "spacetime-init" "initialize spacetimedb local database"
 function cmd-spacetime-init {
-  spacetime server add discologue --url "http://$local_spacetime_address"
+  # Keep setup repeatable: update this project's saved server entry if it exists.
+  if spacetime server list | awk -v name="$local_spacetime_server" 'NR > 1 && $NF == name { found = 1 } END { exit !found }'; then
+    spacetime server edit "$local_spacetime_server" --url "$local_spacetime_url" --no-fingerprint -y
+  else
+    spacetime server add "$local_spacetime_server" --url "$local_spacetime_url" --no-fingerprint
+  fi
 }
 
 declare "spacetime-start" "start spacetimedb on the appropriate port"
 function cmd-spacetime-start {
-  spacetime start -l $local_spacetime_address
+  spacetime start --listen-addr "$local_spacetime_listen_address"
 }
 
 declare "spacetime-generate" "generate spacetime bindings for both client and editor"
 function cmd-spacetime-generate {
-  if [[ -f ./discologue-server/.env ]]; then
+  if [[ -f ./discologue-server/.env.local ]]; then
     set -a
-    source ./discologue-server/.env
+    source ./discologue-server/.env.local
     set +a
   fi
   spacetime generate \
@@ -58,13 +65,13 @@ function cmd-spacetime-generate {
 
 declare "spacetime-push-local" "create or update a local database"
 function cmd-spacetime-push-local {
-  if [[ -f ./discologue-server/.env ]]; then
+  if [[ -f ./discologue-server/.env.local ]]; then
     set -a
-    source ./discologue-server/.env
+    source ./discologue-server/.env.local
     set +a
   fi
   spacetime publish \
-    --server "http://$local_spacetime_address" discologue \
+    --server "$local_spacetime_url" discologue \
     --delete-data \
     -y \
     --module-path ./discologue-server 
@@ -72,21 +79,22 @@ function cmd-spacetime-push-local {
 
 declare "spacetime-push-cloud" "create or update a cloud database"
 function cmd-spacetime-push-cloud {
-  if [[ -f ./discologue-server/.env ]]; then
+  if [[ -f ./discologue-server/.env.cloud ]]; then
     set -a
-    source ./discologue-server/.env
+    source ./discologue-server/.env.cloud
     set +a
   fi
   spacetime publish discologue \
     --server maincloud \
     -y \
-    --module-path ./discologue-server
+    --module-path ./discologue-server \
+    $@
 }
 
 declare "spacetime-logs" "display spacetime logs"
 function cmd-spacetime-logs {
   spacetime logs \
-    --server "http://$local_spacetime_address" discologue
+    --server "$local_spacetime_url" discologue
 }
 
 declare "pnpm" "use pnpm within the discologue-editor directory"

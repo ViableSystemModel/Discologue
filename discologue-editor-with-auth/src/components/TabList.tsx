@@ -1,0 +1,121 @@
+import { Tabs } from "@kobalte/core/tabs";
+import { css } from "solid-styled";
+
+export function BasicExample() {
+  css`
+    .tabs {
+      width: 100%;
+    }
+
+    .tabs[data-orientation="vertical"] {
+      display: flex;
+    }
+
+    .tabs__list {
+      position: relative;
+      display: flex;
+    }
+
+    .tabs__list[data-orientation="horizontal"] {
+      align-items: center;
+      border-bottom: 1px solid hsl(240 5% 84%);
+    }
+
+    .tabs__list[data-orientation="vertical"] {
+      flex-direction: column;
+      align-items: stretch;
+      border-right: 1px solid hsl(240 5% 84%);
+    }
+
+    .tabs__indicator {
+      position: absolute;
+      background-color: hsl(200 98% 39%);
+      transition: all 250ms;
+    }
+
+    .tabs__indicator[data-orientation="horizontal"] {
+      bottom: -1px;
+      height: 2px;
+    }
+
+    .tabs__indicator[data-orientation="vertical"] {
+      right: -1px;
+      width: 2px;
+    }
+
+    .tabs__trigger {
+      display: inline-block;
+      border: none;
+      background: none;
+      padding: 8px 16px;
+      outline: none;
+    }
+
+    .tabs__trigger:hover {
+      background-color: hsl(0 0% 98%);
+      color: hsl(240 5% 34%);
+    }
+
+    .tabs__trigger:focus-visible {
+      background-color: hsl(240 5% 96%);
+    }
+
+    .tabs__trigger[data-disabled],
+    .tabs__trigger[data-disabled]:hover {
+      opacity: 0.5;
+      background-color: transparent;
+    }
+
+    .tabs__content {
+      padding: 16px;
+    }
+
+    [data-theme*="dark"] .tabs__list {
+      border-color: hsl(240 5% 26%);
+    }
+
+    [data-theme*="dark"] .tabs__trigger {
+      color: rgb(255 255 255 / 0.9);
+    }
+
+    [data-theme*="dark"] .tabs__trigger:hover {
+      background-color: hsl(240 4% 16%);
+    }
+
+    [data-theme*="dark"] .tabs__trigger:focus-visible {
+      background-color: hsl(240 4% 16%);
+    }
+  `
+
+  return (
+    <Tabs aria-label="Main navigation">
+      <Tabs.List>
+        <Tabs.Trigger value="profile">
+          Profile
+        </Tabs.Trigger>
+        <Tabs.Trigger value="dashboard">
+          Dashboard
+        </Tabs.Trigger>
+        <Tabs.Trigger value="settings">
+          Settings
+        </Tabs.Trigger>
+        <Tabs.Trigger value="contact">
+          Contact
+        </Tabs.Trigger>
+        <Tabs.Indicator/>
+      </Tabs.List>
+      <Tabs.Content value="profile">
+        Profile details
+      </Tabs.Content>
+      <Tabs.Content value="dashboard">
+        Dashboard details
+      </Tabs.Content>
+      <Tabs.Content value="settings">
+        Settings details
+      </Tabs.Content>
+      <Tabs.Content value="contact">
+        Contact details
+      </Tabs.Content>
+    </Tabs>
+  );
+}
