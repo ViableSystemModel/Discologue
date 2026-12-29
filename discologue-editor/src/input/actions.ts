@@ -1,0 +1,39 @@
+/**
+ * Everything a person can do in the editor with a key, click or gesture. What triggers each one is
+ * up to the bindings, so nothing else should look at keys, buttons or fingers.
+ *
+ * `takes` is the kind of input it needs: a single press, something held and moved, a scroll, or two
+ * fingers. `button` is for actions that also have a button on the screen.
+ */
+export const ACTIONS = {
+  undo: { label: "Undo", takes: "press", button: true },
+  redo: { label: "Redo", takes: "press", button: true },
+  cancel: { label: "Cancel what's being dragged", takes: "press" },
+
+  moveView: { label: "Move the view", takes: "drag" },
+  scrollView: { label: "Scroll the view", takes: "scroll" },
+  scrollZoom: { label: "Zoom", takes: "scroll" },
+  pinchView: { label: "Zoom and move the view", takes: "pinch" },
+  zoomIn: { label: "Zoom in", takes: "press", button: true },
+  zoomOut: { label: "Zoom out", takes: "press", button: true },
+  fitView: { label: "Fit everything in view", takes: "press", button: true },
+  focusCard: { label: "Zoom to a Passage", takes: "press" },
+
+  selectCard: { label: "Select a Passage", takes: "press" },
+  toggleCard: { label: "Add a Passage to the selection, or take it out", takes: "press" },
+  pickCards: { label: "Start picking several Passages", takes: "press" },
+  selectLine: { label: "Select a link", takes: "press" },
+  clearSelection: { label: "Select nothing", takes: "press", button: true },
+  selectBox: { label: "Select what's in a box", takes: "drag" },
+  addSelectBox: { label: "Add what's in a box to the selection", takes: "drag" },
+
+  moveCards: { label: "Move Passages", takes: "drag" },
+  drawLink: { label: "Link a Response Option", takes: "drag" },
+  createHere: { label: "Add a Passage here", takes: "press" },
+  addPassage: { label: "Add a Passage", takes: "press", button: true },
+  deleteSelected: { label: "Delete what's selected", takes: "press", button: true },
+  autoLayout: { label: "Arrange Passages left to right", takes: "press", button: true },
+} as const satisfies Record<string, { label: string; takes: Takes; button?: true }>;
+
+export type Takes = "press" | "drag" | "scroll" | "pinch";
+export type Action = keyof typeof ACTIONS;

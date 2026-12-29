@@ -192,11 +192,23 @@ body {
   .workspace-sidebar.mobile-inspector-open [role="tablist"] {
     padding-right: 2.75rem;
   }
+  /* Large enough for a finger, and all of them on the screen. */
+  .canvas-controls {
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 0.5rem;
+    justify-content: space-between;
+  }
+  .canvas-controls button {
+    min-width: 2.5rem;
+    min-height: 2.75rem;
+    justify-content: center;
+  }
   .mobile-inspector-toggle {
     position: absolute;
     z-index: 21;
-    right: 0.75rem;
-    bottom: 0.75rem;
+    right: 0.5rem;
+    bottom: 4.5rem;
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;

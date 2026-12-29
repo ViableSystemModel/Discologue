@@ -485,8 +485,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </span>
               </div>
               <div class="relative">
-                <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[2px]">
-                  <div ref={proseTextLayer} class="absolute inset-[1px] overflow-hidden px-3 py-2 font-serif text-[19px] leading-[1.55] md:text-[19px] whitespace-pre-wrap break-words text-bone-100" style={{ transform: `translateY(-${textScrollTop()}px)` }}>
+                <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[2px] [scrollbar-gutter:stable]">
+                  <div ref={proseTextLayer} class="absolute inset-[1px] px-3 py-2 font-serif text-[19px] leading-[1.55] md:text-[19px] whitespace-pre-wrap break-words text-bone-100" style={{ transform: `translateY(-${textScrollTop()}px)` }}>
                     <span class="relative z-10" data-prose-text>{nodeAccessor().text}</span>
                     <For each={createMemo(() => trackedProseDecorations())()} keyed={(decoration) => decoration.key}>
                       {(decoration) => {
@@ -532,7 +532,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                     // The heartbeat continues until the editor unmounts or another passage takes over.
                   }}
                   id="inspector-passage-text" placeholder="Write the voice's line or internal monologue…"
-                  class="relative z-10 w-full resize-y rounded-[2px] border border-bone-300/18 bg-transparent px-3 py-2 font-serif text-[19px] leading-[1.55] md:text-[19px] text-transparent caret-bone-100 selection:bg-transparent selection:text-transparent outline-none transition placeholder:text-bone-400 focus:border-brass-400/70"
+                  class="relative z-10 w-full resize-y overflow-y-auto [scrollbar-gutter:stable] rounded-[2px] border border-bone-300/18 bg-transparent px-3 py-2 font-serif text-[19px] leading-[1.55] md:text-[19px] text-transparent caret-bone-100 selection:bg-transparent selection:text-transparent outline-none transition placeholder:text-bone-400 focus:border-brass-400/70"
                 >
                 </Textarea>
               </div>

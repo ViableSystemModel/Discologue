@@ -31,16 +31,15 @@ import {
   formatMutationSummary,
 } from "~/domain/schema";
 import { NODE_WIDTH } from "~/domain/layout";
+import type { Canvas, CanvasState } from "~/canvas/canvas";
+import { linkCurve } from "~/canvas/view";
+import type { Action } from "~/input/actions";
+import { type Bindings, describeInput } from "~/input/bindings";
+import type { EditorInput, Held, Point, Target } from "~/input/input";
 import { Portrait } from "./Portrait";
 import { Input } from "~/components/ui/input";
 import { PresenceAvatars } from "./PresenceAvatars";
 import type { Presence } from "~/backend/conversation";
-
-export interface Viewport {
-  x: number;
-  y: number;
-  zoom: number;
-}
 
 interface GraphCanvasProps {
   /** Whether the person has Write. Without it, they can still look around and select. */
@@ -48,106 +47,71 @@ interface GraphCanvasProps {
   graph: ConversationGraph;
   /** Others editing each Passage. */
   presence: Record<string, Presence[]>;
-  selectedNodeId: string | null;
-  selectedNodeIds: string[];
   playtestActive: boolean;
   playtestNodeId: string | null;
   lastTraversedEdge: { nodeId: string; optionId: string } | null;
   diagnosticNodeIds: Set<string>;
-  viewport: Viewport;
-  onViewportChange: (vp: Viewport) => void;
-  onSelectNode: (nodeId: string | null) => void;
-  onSelectNodes: (nodeIds: string[]) => void;
-  onTapNode: (nodeId: string) => void;
-  onMoveNodes: (positions: Map<string, Position>) => void;
-  onConnect: (sourceNodeId: string, optionId: string, targetNodeId: string) => void;
+  /** Told what's drawn and how large it is. */
+  canvas: Canvas;
+  state: CanvasState;
+  /** Told what people do with pointers. Keys come from the whole page. */
+  input: EditorInput;
+  bindings: Bindings;
+  /** For the buttons. */
+  onAction: (action: Action) => void;
   onDisconnect: (sourceNodeId: string, optionId: string) => void;
-  onCreateNodeAt: (pos: Position) => void;
-  onAutoLayout: () => void;
-  onFitView: () => void;
-  onAddNode: () => void;
 }
 
-interface LinkingState {
-  sourceNodeId: string;
-  optionId: string;
-  startWorld: Position;
-  currentWorld: Position;
-  color: string;
-  hoverTargetNodeId: string | null;
+/** Where things are on a drawn Passage, from its top-left corner. */
+interface Drawn {
+  height: number;
+  /** The dot that links arrive at. */
+  inY: number;
+  /** The dots of its Response Options, by their ids. */
+  outY: Record<string, number>;
 }
 
-function buildCubicBezierPath(start: Position, end: Position): {
-  path: string;
-  mid: Position;
-} {
-  const dx = end.x - start.x;
-  const dist = Math.hypot(dx, end.y - start.y);
-  // Loopback curve when target sits behind or close to source
-  const handleOffset =
-    dx >= 40
-      ? Math.max(76, Math.min(220, dx * 0.48))
-      : Math.max(120, Math.min(260, dist * 0.55));
-  const c1x = start.x + handleOffset;
-  const c1y = start.y;
-  const c2x = end.x - handleOffset;
-  const c2y = end.y;
-  const path = `M ${start.x} ${start.y} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${end.x} ${end.y}`;
-  // Cubic bezier midpoint at t = 0.5
-  const midX = 0.125 * start.x + 0.375 * c1x + 0.375 * c2x + 0.125 * end.x;
-  const midY = 0.125 * start.y + 0.375 * c1y + 0.375 * c2y + 0.125 * end.y;
-  return { path, mid: { x: midX, y: midY } };
+/** What a pointer or the keyboard's focus is on. Nothing when it's a control of its own. */
+export function targetOf(element: EventTarget | null): Target | undefined {
+  if (!(element instanceof Element)) return undefined;
+  const { nodeId: cardId } = element.closest<HTMLElement>("[data-node-id]")?.dataset ?? {};
+  const dot = element.closest<HTMLElement>("[data-dot]");
+  if (dot) return { on: "dot", cardId, optionId: dot.dataset.dot };
+  if (element.closest("button, a, input, [data-control]")) return undefined;
+  if (cardId !== undefined) return { on: "card", cardId };
+  const line = element.closest<SVGElement>("[data-line]")?.dataset;
+  if (line) return { on: "line", cardId: line.line, optionId: line.option };
+  return { on: "background" };
 }
+
+export const heldKeys = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): Held =>
+  ({ mod: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey });
 
 export function GraphCanvas(props: GraphCanvasProps) {
   let containerRef: HTMLDivElement | undefined;
-  let worldRef: HTMLDivElement | undefined;
-
   const nodeRefs = new Map<string, HTMLDivElement>();
-  const outPortRefs = new Map<string, HTMLButtonElement>();
-  const inPortRefs = new Map<string, HTMLDivElement>();
-  const edgePathRefs = new Map<string, SVGPathElement[]>();
-  const edgeCircleRefs = new Map<string, SVGCircleElement>();
-  const edgeButtonRefs = new Map<string, SVGGElement>();
-
-  // Measured offsets relative to each node's top-left corner (unscaled world coordinates)
-  const [portOffsets, setPortOffsets] = createSignal<{
-    inY: Record<string, number>;
-    outY: Record<string, number>;
-    outX: Record<string, number>;
-  }>({ inY: {}, outY: {}, outX: {} });
-
+  const [drawn, setDrawn] = createSignal<ReadonlyMap<string, Drawn>>(new Map());
   const [hoveredEdgeKey, setHoveredEdgeKey] = createSignal<string | null>(null);
-  const [linking, setLinking] = createSignal<LinkingState | null>(null);
   const [editingZoom, setEditingZoom] = createSignal(false);
   const [zoomInput, setZoomInput] = createSignal("");
-  const [isPanning, setIsPanning] = createSignal(false);
-  const [draggingNodeId, setDraggingNodeId] = createSignal<string | null>(null);
-  const [isFocusingNode, setIsFocusingNode] = createSignal(false);
-  let focusAnimationTimer: number | undefined;
 
-  let panStart: {
-    clientX: number;
-    clientY: number;
-    vpX: number;
-    vpY: number;
-    moved: boolean;
-    deselectOnClick: boolean;
-  } | null = null;
-  let nodeDragStart: {
-    nodeId: string;
-    startClientX: number;
-    startClientY: number;
-    startPos: Position;
-    startPositions: Map<string, Position>;
-    moved: boolean;
-  } | null = null;
-  let selectionDrag: { x: number; y: number; currentX: number; currentY: number; base: Set<string> } | null = null;
-  const [selectionBox, setSelectionBox] = createSignal<{ left: number; top: number; width: number; height: number } | null>(null);
-
-  onCleanup(() => {
-    if (focusAnimationTimer !== undefined) window.clearTimeout(focusAnimationTimer);
+  const view = createMemo(() => props.state.view);
+  const drag = createMemo(() => props.state.drag);
+  const dragKind = createMemo(() => drag()?.kind);
+  const selection = createMemo(() => props.state.selection);
+  const selectedLine = createMemo(() => props.state.line);
+  const selected = createMemo(() => new Set(selection()));
+  /** Where dragged Passages are for now. */
+  const dragged = createMemo(() => { const current = drag(); return current?.kind === "cards" ? current.positions : undefined; });
+  const linking = createMemo(() => { const current = drag(); return current?.kind === "link" ? current : undefined; });
+  const selectionBox = createMemo(() => {
+    const current = drag();
+    if (current?.kind !== "box") return undefined;
+    const { x, y, zoom } = view();
+    const { box } = current;
+    return { left: x + box.x * zoom, top: y + box.y * zoom, width: box.width * zoom, height: box.height * zoom };
   });
+  const positionOf = (node: PassageNode) => dragged()?.get(node.id) ?? node.position;
 
   const voiceMap = createMemo(() => {
     const map = new Map<string, Voice>();
@@ -167,68 +131,81 @@ export function GraphCanvas(props: GraphCanvasProps) {
     [...props.graph.nodes, ...props.graph.deletedPassages].map((passage) => [passage.id, passage.title || "Untitled Passage"]),
   ));
 
-  const measurePorts = () => {
-    const zoom = props.viewport.zoom || 1;
-    const inY: Record<string, number> = {};
-    const outY: Record<string, number> = {};
-    const outX: Record<string, number> = {};
-
+  // Offsets don't depend on the zoom, nor on where a card is being dragged to.
+  const measure = () => {
+    const next = new Map<string, Drawn>();
     for (const node of props.graph.nodes) {
-      const nodeEl = nodeRefs.get(node.id);
-      if (!nodeEl) continue;
-      const nodeRect = nodeEl.getBoundingClientRect();
-
-      const inEl = inPortRefs.get(node.id);
-      if (inEl) {
-        const r = inEl.getBoundingClientRect();
-        inY[node.id] = (r.top + r.height / 2 - nodeRect.top) / zoom;
+      const element = nodeRefs.get(node.id);
+      if (!element?.isConnected) continue;
+      const arriving = element.querySelector<HTMLElement>("[data-port=in]");
+      const outY: Record<string, number> = {};
+      for (const row of element.querySelectorAll<HTMLElement>("[data-option]")) {
+        outY[row.dataset.option!] = row.offsetTop + row.offsetHeight / 2;
       }
-
-      for (const opt of node.options) {
-        const outEl = outPortRefs.get(`${node.id}::${opt.id}`);
-        if (outEl) {
-          const r = outEl.getBoundingClientRect();
-          outY[`${node.id}::${opt.id}`] = (r.top + r.height / 2 - nodeRect.top) / zoom;
-          outX[`${node.id}::${opt.id}`] = (r.left + r.width / 2 - nodeRect.left) / zoom;
-        }
-      }
+      next.set(node.id, {
+        height: element.offsetHeight, inY: arriving ? arriving.offsetTop + arriving.offsetHeight / 2 : 42, outY,
+      });
     }
+    if (JSON.stringify([...next]) !== JSON.stringify([...drawn()])) setDrawn(next);
+  };
+  let measuring: number | undefined;
+  const measureSoon = () => {
+    if (measuring !== undefined) return;
+    measuring = requestAnimationFrame(() => {
+      measuring = undefined;
+      measure();
+    });
+  };
+  const resized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measureSoon);
+  onCleanup(() => {
+    resized?.disconnect();
+    if (measuring !== undefined) cancelAnimationFrame(measuring);
+  });
+  const keepNode = (id: string, element: HTMLDivElement) => {
+    nodeRefs.set(id, element);
+    resized?.observe(element);
+  };
+  // A change can move the dots without changing the size of the card, such as another order.
+  createEffect(() => props.graph.nodes, measureSoon);
+  createEffect(() => [props.graph.nodes, drawn()] as const, ([nodes, sizes]) => {
+    props.canvas.show(nodes.map(({ id, position }) => ({ id, position, height: sizes.get(id)?.height })));
+  });
 
-    setPortOffsets({ inY, outY, outX });
+  const pointIn = (e: { clientX: number; clientY: number }): Point => {
+    const { left, top } = containerRef!.getBoundingClientRect();
+    return { x: e.clientX - left, y: e.clientY - top };
   };
 
-  createEffect(() => {
-    // Re-measure whenever graph structure, option count, text, or zoom changes
-    const _sig = props.graph.nodes.map(
-      (n) => `${n.id}:${n.title}:${n.text.length}:${n.skillCheck ?? ""}:${n.options.map((o) => `${o.id}:${o.text.length}:${o.condition ? 1 : 0}:${o.mutations.length}:${o.signals.length}`).join(",")}`
-    ).join("|");
-    void _sig;
-    void props.viewport.zoom;
-    return () => requestAnimationFrame(measurePorts);
-  }, () => undefined);
-
   onSettled(() => {
-    const resizeObs = new ResizeObserver(() => measurePorts());
-    if (containerRef) resizeObs.observe(containerRef);
-    const timer = window.setTimeout(measurePorts, 120);
+    const container = containerRef!;
+    const sizeUp = () => props.canvas.resize({ width: container.clientWidth, height: container.clientHeight });
+    const observer = new ResizeObserver(sizeUp);
+    observer.observe(container);
+    sizeUp();
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      // Some browsers count in lines, of which a notch of the wheel is three.
+      const unit = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 33;
+      props.input.scroll(pointIn(e), { x: e.deltaX * unit, y: e.deltaY * unit }, heldKeys(e));
+    };
+    container.addEventListener("wheel", onWheel, { passive: false });
     return () => {
-      resizeObs.disconnect();
-      window.clearTimeout(timer);
+      observer.disconnect();
+      container.removeEventListener("wheel", onWheel);
     };
   });
 
-  const clientToWorld = (clientX: number, clientY: number): Position => {
-    const rect = containerRef?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return {
-      x: (clientX - rect.left - props.viewport.x) / props.viewport.zoom,
-      y: (clientY - rect.top - props.viewport.y) / props.viewport.zoom,
-    };
+  const handlePointerDown = (e: PointerEvent) => {
+    const on = targetOf(e.target);
+    if (!on) return;
+    // Follows it from here on, also outside the canvas or when what it's on goes away.
+    try { containerRef?.setPointerCapture(e.pointerId); } catch { /* It's gone already. */ }
+    props.input.down({ id: e.pointerId, touch: e.pointerType === "touch", button: e.button, at: pointIn(e), held: heldKeys(e) }, on);
   };
 
   // Compute all active splines
   const edges = createMemo(() => {
-    const offsets = portOffsets();
+    const sizes = drawn();
     const list: Array<{
       key: string;
       sourceNodeId: string;
@@ -247,7 +224,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
     const nodes = nodeMap();
     const voices = voiceMap();
-    const selectedId = props.selectedNodeId;
+    const picked = selected();
+    const single = picked.size === 1 ? selection()[0] : undefined;
+    const line = selectedLine();
     const hovered = hoveredEdgeKey();
     const traversed = props.lastTraversedEdge;
 
@@ -261,20 +240,15 @@ export function GraphCanvas(props: GraphCanvasProps) {
         if (!target) return;
 
         const portKey = `${node.id}::${option.id}`;
-        const startX = node.position.x + (offsets.outX[portKey] ?? NODE_WIDTH);
-        const startY =
-          node.position.y + (offsets.outY[portKey] ?? 172 + idx * 42);
-        const endX = target.position.x;
-        const endY = target.position.y + (offsets.inY[target.id] ?? 42);
-
-        const start = { x: startX, y: startY };
-        const end = { x: endX, y: endY };
-        const { path, mid } = buildCubicBezierPath(start, end);
+        const [from, to] = [positionOf(node), positionOf(target)];
+        const start = { x: from.x + NODE_WIDTH, y: from.y + (sizes.get(node.id)?.outY[option.id] ?? 172 + idx * 42) };
+        const end = { x: to.x, y: to.y + (sizes.get(target.id)?.inY ?? 42) };
+        const { path, mid } = linkCurve(start, end);
 
         const isActiveTraversed =
           traversed?.nodeId === node.id && traversed?.optionId === option.id;
         const isSelected =
-          selectedId === node.id || selectedId === target.id;
+          single === node.id || single === target.id;
 
         list.push({
           key: portKey,
@@ -288,7 +262,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           color: baseColor,
           isSelected,
           isActiveTraversed,
-          isHovered: hovered === portKey,
+          isHovered: hovered === portKey || (line?.cardId === node.id && line.optionId === option.id),
           option,
         });
       });
@@ -297,365 +271,61 @@ export function GraphCanvas(props: GraphCanvasProps) {
     return list;
   });
 
-  const handleCanvasPointerDown = (e: PointerEvent) => {
-    // Left-drag on empty canvas selects; right or middle drag pans.
-    const target = e.target as HTMLElement;
-    const isBackground =
-      target === containerRef ||
-      target === worldRef ||
-      target.dataset.canvasBg === "true";
-
-    if (e.button === 2 || e.button === 1) {
-      e.preventDefault();
-      setIsPanning(true);
-      panStart = {
-        clientX: e.clientX,
-        clientY: e.clientY,
-        vpX: props.viewport.x,
-        vpY: props.viewport.y,
-        moved: false,
-        deselectOnClick: false,
-      };
-          try { containerRef?.setPointerCapture(e.pointerId); } catch {}
-    }
-    if (e.button === 0 && isBackground) {
-      const world = clientToWorld(e.clientX, e.clientY);
-      selectionDrag = { x: world.x, y: world.y, currentX: world.x, currentY: world.y, base: new Set() };
-      setSelectionBox({ left: e.clientX, top: e.clientY, width: 0, height: 0 });
-      try { containerRef?.setPointerCapture(e.pointerId); } catch {}
-    }
-  };
-
-  const handleCanvasPointerMove = (e: PointerEvent) => {
-    if (selectionDrag) {
-      const world = clientToWorld(e.clientX, e.clientY);
-      selectionDrag.currentX = world.x; selectionDrag.currentY = world.y;
-      const x1 = Math.min(selectionDrag.x, world.x), x2 = Math.max(selectionDrag.x, world.x);
-      const y1 = Math.min(selectionDrag.y, world.y), y2 = Math.max(selectionDrag.y, world.y);
-      const ids = props.graph.nodes.filter(n => {
-        const renderedHeight = (nodeRefs.get(n.id)?.getBoundingClientRect().height ?? 250 * props.viewport.zoom) / props.viewport.zoom;
-        return n.position.x < x2 && n.position.x + NODE_WIDTH > x1 &&
-          n.position.y < y2 && n.position.y + renderedHeight > y1;
-      }).map(n => n.id);
-      props.onSelectNodes([...new Set([...selectionDrag.base, ...ids])]);
-      setSelectionBox({ left: Math.min(e.clientX, (containerRef?.getBoundingClientRect().left ?? 0) + props.viewport.x + selectionDrag.x * props.viewport.zoom), top: Math.min(e.clientY, (containerRef?.getBoundingClientRect().top ?? 0) + props.viewport.y + selectionDrag.y * props.viewport.zoom), width: Math.abs(world.x-selectionDrag.x)*props.viewport.zoom, height: Math.abs(world.y-selectionDrag.y)*props.viewport.zoom });
-      return;
-    }
-    if (isPanning() && panStart) {
-      if (Math.hypot(e.clientX - panStart.clientX, e.clientY - panStart.clientY) > 2) {
-        panStart.moved = true;
-      }
-      props.onViewportChange({
-        ...props.viewport,
-        x: panStart.vpX + (e.clientX - panStart.clientX),
-        y: panStart.vpY + (e.clientY - panStart.clientY),
-      });
-      return;
-    }
-
-    if (nodeDragStart) {
-      const dx = (e.clientX - nodeDragStart.startClientX) / props.viewport.zoom;
-      const dy = (e.clientY - nodeDragStart.startClientY) / props.viewport.zoom;
-      if (!props.canWrite) return;
-      if (Math.hypot(dx, dy) > 2) nodeDragStart.moved = true;
-      for (const id of nodeDragStart.startPositions.keys()) {
-        nodeRefs.get(id)?.style.setProperty("transform", `translate(${dx}px, ${dy}px)`);
-      }
-      for (const edge of edges()) {
-        const sourceMoved = nodeDragStart.startPositions.has(edge.sourceNodeId);
-        const targetMoved = nodeDragStart.startPositions.has(edge.targetNodeId);
-        const sx = edge.start.x + (sourceMoved ? dx : 0), sy = edge.start.y + (sourceMoved ? dy : 0);
-        const ex = edge.end.x + (targetMoved ? dx : 0), ey = edge.end.y + (targetMoved ? dy : 0);
-        const curve = buildCubicBezierPath({ x: sx, y: sy }, { x: ex, y: ey });
-        for (const path of edgePathRefs.get(edge.key) ?? []) path?.setAttribute("d", curve.path);
-        const circle = edgeCircleRefs.get(edge.key);
-        if (circle) { circle.setAttribute("cx", String(ex - 1)); circle.setAttribute("cy", String(ey)); }
-        edgeButtonRefs.get(edge.key)?.setAttribute("transform", `translate(${curve.mid.x}, ${curve.mid.y})`);
-      }
-      return;
-    }
-
-    const activeLink = linking();
-    if (activeLink) {
-      const world = clientToWorld(e.clientX, e.clientY);
-      // Detect hovered target node using DOM hit-testing
-      const els = document.elementsFromPoint(e.clientX, e.clientY);
-      let foundTarget: string | null = null;
-      for (const el of els) {
-        const nodeId = (el as HTMLElement).dataset?.nodeId;
-        if (nodeId && nodeId !== activeLink.sourceNodeId) {
-          foundTarget = nodeId;
-          break;
-        }
-      }
-      setLinking({
-        ...activeLink,
-        currentWorld: world,
-        hoverTargetNodeId: foundTarget,
-      });
-    }
-  };
-
-  const handleCanvasPointerUp = (e: PointerEvent) => {
-    if (selectionDrag) {
-      if (Math.hypot(selectionDrag.currentX - selectionDrag.x, selectionDrag.currentY - selectionDrag.y) <= 2) {
-        props.onSelectNodes([]);
-      }
-      selectionDrag = null;
-      setSelectionBox(null);
-      if (containerRef?.hasPointerCapture(e.pointerId)) containerRef.releasePointerCapture(e.pointerId);
-      return;
-    }
-    if (isPanning()) {
-      if (e.type === "pointerup" && panStart?.deselectOnClick && !panStart.moved) {
-        props.onSelectNode(null);
-      }
-      setIsPanning(false);
-      panStart = null;
-      if (containerRef?.hasPointerCapture(e.pointerId)) {
-        containerRef.releasePointerCapture(e.pointerId);
-      }
-    }
-
-    if (nodeDragStart) {
-      if (nodeDragStart.moved) {
-        const dx = (e.clientX - nodeDragStart.startClientX) / props.viewport.zoom;
-        const dy = (e.clientY - nodeDragStart.startClientY) / props.viewport.zoom;
-        const positions = new Map<string, Position>();
-        for (const [id, pos] of nodeDragStart.startPositions) positions.set(id, { x: Math.round(pos.x + dx), y: Math.round(pos.y + dy) });
-        for (const id of nodeDragStart.startPositions.keys()) nodeRefs.get(id)?.style.removeProperty("transform");
-        // Graph state now owns the new positions; let Solid restore canonical spline geometry.
-        props.onMoveNodes(positions);
-      } else {
-        props.onTapNode(nodeDragStart.nodeId);
-      }
-      nodeDragStart = null;
-      setDraggingNodeId(null);
-    }
-
-    const activeLink = linking();
-    if (activeLink) {
-      if (activeLink.hoverTargetNodeId) {
-        props.onConnect(
-          activeLink.sourceNodeId,
-          activeLink.optionId,
-          activeLink.hoverTargetNodeId
-        );
-      }
-      setLinking(null);
-      if (containerRef?.hasPointerCapture(e.pointerId)) {
-        containerRef.releasePointerCapture(e.pointerId);
-      }
-    }
-  };
-
-  const handleWheel = (e: WheelEvent) => {
-    e.preventDefault();
-    if (e.shiftKey || e.ctrlKey) {
-      props.onViewportChange({
-        ...props.viewport,
-        x: props.viewport.x - (e.shiftKey ? (e.deltaY || e.deltaX) : e.deltaX),
-        y: props.viewport.y - (e.ctrlKey ? e.deltaY : 0),
-      });
-      return;
-    }
-    const rect = containerRef?.getBoundingClientRect();
-    if (!rect) return;
-
-    const factor = e.deltaY < 0 ? 1.09 : 0.92;
-    const prevZoom = props.viewport.zoom;
-    const nextZoom = Math.min(1.85, Math.max(0.26, prevZoom * factor));
-
-    const pointerX = e.clientX - rect.left;
-    const pointerY = e.clientY - rect.top;
-
-    const worldX = (pointerX - props.viewport.x) / prevZoom;
-    const worldY = (pointerY - props.viewport.y) / prevZoom;
-
-    props.onViewportChange({
-      zoom: nextZoom,
-      x: pointerX - worldX * nextZoom,
-      y: pointerY - worldY * nextZoom,
-    });
-  };
-
-  const handleCanvasDoubleClick = (e: MouseEvent) => {
-    const target = e.target as HTMLElement;
-    // Solid delegates dblclick handlers at the document level. Check the actual
-    // pointer location too, since delegated event targets can be retargeted.
-    const hitNode = Array.from(containerRef?.querySelectorAll<HTMLDivElement>("[data-node-id]") ?? [])
-      .find((nodeElement) => {
-        const rect = nodeElement.getBoundingClientRect();
-        return e.clientX >= rect.left && e.clientX <= rect.right &&
-          e.clientY >= rect.top && e.clientY <= rect.bottom;
-      });
-    if (hitNode) {
-      const node = props.graph.nodes.find((candidate) => candidate.id === hitNode.dataset.nodeId);
-      if (node) focusNode(e, node, hitNode);
-      return;
-    }
-    if (target.closest("[data-node-id]")) return;
-    if (props.canWrite && (target === containerRef || target === worldRef || target.dataset.canvasBg === "true")) {
-      const world = clientToWorld(e.clientX, e.clientY);
-      props.onCreateNodeAt({
-        x: Math.round(world.x - NODE_WIDTH / 2),
-        y: Math.round(world.y - 60),
-      });
-    }
-  };
-
-  const focusNode = (e: MouseEvent, node: PassageNode, nodeElement: HTMLDivElement) => {
-    e.stopPropagation();
-    props.onSelectNode(node.id);
-    if (!containerRef) return;
-    const rect = containerRef.getBoundingClientRect();
-    const renderedHeight = nodeElement.getBoundingClientRect().height;
-    if (rect.width === 0 || rect.height === 0 || renderedHeight === 0) return;
-    const zoom = Math.min(1.5, Math.max(0.26, (rect.height * 0.82) / renderedHeight));
-    const worldHeight = renderedHeight / props.viewport.zoom;
-    setIsFocusingNode(true);
-    if (focusAnimationTimer !== undefined) window.clearTimeout(focusAnimationTimer);
-    focusAnimationTimer = window.setTimeout(() => setIsFocusingNode(false), 550);
-    props.onViewportChange({
-      x: rect.width / 2 - (node.position.x + NODE_WIDTH / 2) * zoom,
-      y: rect.height / 2 - (node.position.y + worldHeight / 2) * zoom,
-      zoom,
-    });
-  };
-
-  const beginNodeDrag = (e: PointerEvent, node: PassageNode) => {
-    if (e.button !== 0) return;
-    const target = e.target as HTMLElement;
-    if (target.closest("[data-port]") || target.closest("button")) return;
-
-    e.stopPropagation();
-    if (e.ctrlKey || e.metaKey || e.altKey) {
-      props.onSelectNodes(e.altKey ? props.selectedNodeIds.filter(id => id !== node.id) : [...new Set([...props.selectedNodeIds, node.id])]);
-      return;
-    }
-    const dragIds = props.selectedNodeIds.includes(node.id) ? props.selectedNodeIds : [node.id];
-    if (!props.selectedNodeIds.includes(node.id)) props.onSelectNodes([node.id]);
-    setDraggingNodeId(node.id);
-    nodeDragStart = {
-      nodeId: node.id,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startPos: { ...node.position },
-      startPositions: new Map(dragIds.map(id => { const n = nodeMap().get(id); return [id, n ? { ...n.position } : node.position] as [string, Position]; })),
-      moved: false,
-    };
-        try { containerRef?.setPointerCapture(e.pointerId); } catch {}
-  };
-
-  const beginLinkDrag = (
-    e: PointerEvent,
-    node: PassageNode,
-    option: ResponseOption,
-    color: string
-  ) => {
-    e.stopPropagation();
-    e.preventDefault();
-    if (!props.canWrite) return;
-    const portKey = `${node.id}::${option.id}`;
-    const offsets = portOffsets();
-    const startWorld = {
-      x: node.position.x + (offsets.outX[portKey] ?? NODE_WIDTH),
-      y: node.position.y + (offsets.outY[portKey] ?? 180),
-    };
-    setLinking({
-      sourceNodeId: node.id,
-      optionId: option.id,
-      startWorld,
-      currentWorld: clientToWorld(e.clientX, e.clientY),
-      color,
-      hoverTargetNodeId: null,
-    });
-        try { containerRef?.setPointerCapture(e.pointerId); } catch {}
-  };
-
-  const zoomStep = (delta: number) => {
-    const rect = containerRef?.getBoundingClientRect();
-    const cx = rect ? rect.width / 2 : 400;
-    const cy = rect ? rect.height / 2 : 300;
-    const prevZoom = props.viewport.zoom;
-    const nextZoom = Math.min(1.85, Math.max(0.26, prevZoom + delta));
-    const wx = (cx - props.viewport.x) / prevZoom;
-    const wy = (cy - props.viewport.y) / prevZoom;
-    props.onViewportChange({
-      zoom: nextZoom,
-      x: cx - wx * nextZoom,
-      y: cy - wy * nextZoom,
-    });
-  };
-
-  const setZoomPercent = (value: string) => {
-    const percent = Number(value.replace(/%/g, "").trim());
-    if (!Number.isFinite(percent)) return;
-    const rect = containerRef?.getBoundingClientRect();
-    const cx = rect ? rect.width / 2 : 400;
-    const cy = rect ? rect.height / 2 : 300;
-    const prevZoom = props.viewport.zoom;
-    const nextZoom = Math.min(1.85, Math.max(0.26, percent / 100));
-    props.onViewportChange({
-      zoom: nextZoom,
-      x: cx - ((cx - props.viewport.x) / prevZoom) * nextZoom,
-      y: cy - ((cy - props.viewport.y) / prevZoom) * nextZoom,
-    });
-  };
-
+  /** The line of a link that's being drawn. */
   const previewCurve = createMemo(() => {
-    const l = linking();
-    if (!l) return null;
-    let end = l.currentWorld;
-    if (l.hoverTargetNodeId) {
-      const targetNode = nodeMap().get(l.hoverTargetNodeId);
-      if (targetNode) {
-        end = {
-          x: targetNode.position.x,
-          y: targetNode.position.y + (portOffsets().inY[targetNode.id] ?? 42),
-        };
-      }
-    }
-    return {
-      ...buildCubicBezierPath(l.startWorld, end),
-      color: l.color,
-      snapped: Boolean(l.hoverTargetNodeId),
-    };
+    const link = linking();
+    const node = link && nodeMap().get(link.cardId);
+    if (!link || !node) return null;
+    const start = { x: node.position.x + NODE_WIDTH, y: node.position.y + (drawn().get(node.id)?.outY[link.optionId] ?? 180) };
+    const target = link.target === undefined ? undefined : nodeMap().get(link.target);
+    const end = target ? { x: target.position.x, y: target.position.y + (drawn().get(target.id)?.inY ?? 42) } : link.to;
+    return { ...linkCurve(start, end), color: voiceMap().get(node.voiceId ?? "")?.color ?? "#cfc5b0", snapped: Boolean(target) };
   });
+
+  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+  /** How to do something, for people with a mouse or keyboard. */
+  const waysTo = (action: Action) =>
+    props.bindings[action].filter((input) => !/Tap|Touch|Long|Pinch|Middle/.test(input)).map((input) => describeInput(input, mac)).join(" or ");
+  const applyZoom = () => {
+    const percent = Number(zoomInput().replace(/%/g, "").trim());
+    if (percent) props.canvas.zoomTo(percent / 100);
+  };
+  const titled = (label: string, action: Action) => (waysTo(action) ? `${label} (${waysTo(action)})` : label);
 
   return (
     <div
       ref={containerRef}
       class={`graph-canvas-bg relative h-full w-full flex-1 overflow-hidden select-none ${
-        isPanning() ? "cursor-grabbing" : linking() ? "cursor-crosshair" : "cursor-grab"
+        dragKind() === "view" ? "cursor-grabbing" : dragKind() === "link" ? "cursor-crosshair" : "cursor-default"
       }`}
       style={{
-        "background-position": `0 0, ${props.viewport.x % (28 * props.viewport.zoom)}px ${
-          props.viewport.y % (28 * props.viewport.zoom)
-        }px`,
-        "background-size": `100% 100%, ${28 * props.viewport.zoom}px ${
-          28 * props.viewport.zoom
-        }px`,
+        "background-position": `0 0, ${view().x % (28 * view().zoom)}px ${view().y % (28 * view().zoom)}px`,
+        "background-size": `100% 100%, ${28 * view().zoom}px ${28 * view().zoom}px`,
       }}
-      onPointerDown={handleCanvasPointerDown}
-      onPointerMove={handleCanvasPointerMove}
-      onPointerUp={handleCanvasPointerUp}
-      onPointerCancel={handleCanvasPointerUp}
+      onPointerDown={handlePointerDown}
+      onPointerMove={(e) => props.input.move(e.pointerId, pointIn(e))}
+      onPointerUp={(e) => props.input.up(e.pointerId, pointIn(e))}
+      onPointerCancel={(e) => props.input.lost(e.pointerId)}
+      // Or else the browser starts scrolling by itself.
+      onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
       onContextMenu={(e) => e.preventDefault()}
-      onWheel={handleWheel}
-      onDblClick={handleCanvasDoubleClick}
     >
-      <Show when={selectionBox()}>{(box) => <div class="pointer-events-none absolute z-40 border border-brass-400 bg-brass-400/15" style={{ left: `${box().left - (containerRef?.getBoundingClientRect().left ?? 0)}px`, top: `${box().top - (containerRef?.getBoundingClientRect().top ?? 0)}px`, width: `${box().width}px`, height: `${box().height}px` }} />}</Show>
+      <Show when={selectionBox()}>
+        {(box) => (
+          <div
+            class="pointer-events-none absolute z-40 border border-brass-400 bg-brass-400/15"
+            style={{ left: `${box().left}px`, top: `${box().top}px`, width: `${box().width}px`, height: `${box().height}px` }}
+          />
+        )}
+      </Show>
       {/* Transformed world layer */}
       <div
-        ref={worldRef}
-        data-canvas-bg="true"
+        data-canvas-world
         class={`absolute top-0 left-0 origin-top-left will-change-transform ${
-          isFocusingNode() ? "motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out" : ""
+          props.state.smooth ? "motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-out" : ""
         }`}
         style={{
-          "touch-action": "none",
-          transform: `translate(${props.viewport.x}px, ${props.viewport.y}px) scale(${props.viewport.zoom})`,
+          transform: `translate(${view().x}px, ${view().y}px) scale(${view().zoom})`,
           width: "1px",
           height: "1px",
         }}
@@ -675,90 +345,83 @@ export function GraphCanvas(props: GraphCanvasProps) {
             </filter>
           </defs>
 
-          <For each={edges()}>
+          <For each={edges()} keyed={(edge) => edge.key}>
             {(edge) => {
               const strokeOpacity = () =>
-                edge.isActiveTraversed || edge.isHovered
+                edge().isActiveTraversed || edge().isHovered
                   ? 1
-                  : edge.isSelected
+                  : edge().isSelected
                     ? 0.9
                     : 0.48;
               const strokeWidth = () =>
-                edge.isActiveTraversed ? 3.2 : edge.isHovered ? 3 : edge.isSelected ? 2.4 : 1.9;
+                edge().isActiveTraversed ? 3.2 : edge().isHovered ? 3 : edge().isSelected ? 2.4 : 1.9;
 
               return (
                 <g
-                  onPointerEnter={() => setHoveredEdgeKey(edge.key)}
+                  onPointerEnter={() => setHoveredEdgeKey(edge().key)}
                   onPointerLeave={() =>
-                    setHoveredEdgeKey((cur) => (cur === edge.key ? null : cur))
+                    setHoveredEdgeKey((cur) => (cur === edge().key ? null : cur))
                   }
                 >
                   {/* Soft ambient glow when highlighted */}
-                  <Show when={edge.isActiveTraversed || edge.isHovered || edge.isSelected}>
+                  <Show when={edge().isActiveTraversed || edge().isHovered || edge().isSelected}>
                     <path
-                      ref={(el) => { const paths = edgePathRefs.get(edge.key) ?? []; paths[0] = el; edgePathRefs.set(edge.key, paths); }}
-                      d={edge.path}
+                      d={edge().path}
                       fill="none"
-                      stroke={edge.isActiveTraversed ? "#d6b25e" : edge.color}
+                      stroke={edge().isActiveTraversed ? "#d6b25e" : edge().color}
                       stroke-width={strokeWidth() + 5}
-                      stroke-opacity={edge.isActiveTraversed ? 0.25 : 0.14}
+                      stroke-opacity={edge().isActiveTraversed ? 0.25 : 0.14}
                       stroke-linecap="round"
                     />
                   </Show>
 
                   {/* Visible spline */}
                   <path
-                    ref={(el) => { const paths = edgePathRefs.get(edge.key) ?? []; paths[1] = el; edgePathRefs.set(edge.key, paths); }}
-                    d={edge.path}
+                    d={edge().path}
                     fill="none"
-                    stroke={edge.isActiveTraversed ? "#d6b25e" : edge.color}
+                    stroke={edge().isActiveTraversed ? "#d6b25e" : edge().color}
                     stroke-width={strokeWidth()}
                     stroke-opacity={strokeOpacity()}
                     stroke-linecap="round"
-                    class={edge.isActiveTraversed ? "spline-flow" : ""}
-                    stroke-dasharray={edge.isActiveTraversed ? "9 7" : undefined}
+                    class={edge().isActiveTraversed ? "spline-flow" : ""}
+                    stroke-dasharray={edge().isActiveTraversed ? "9 7" : undefined}
                   />
 
                   {/* Small diamond/arrowhead anchor at target */}
                   <circle
-                    ref={(el) => edgeCircleRefs.set(edge.key, el)}
-                    cx={edge.end.x - 1}
-                    cy={edge.end.y}
-                    r={edge.isActiveTraversed || edge.isHovered ? 5 : 3.5}
-                    fill={edge.isActiveTraversed ? "#d6b25e" : edge.color}
+                    cx={edge().end.x - 1}
+                    cy={edge().end.y}
+                    r={edge().isActiveTraversed || edge().isHovered ? 5 : 3.5}
+                    fill={edge().isActiveTraversed ? "#d6b25e" : edge().color}
                     fill-opacity={strokeOpacity()}
                   />
 
                   {/* Wide invisible hit target for easy hover/detach */}
                   <path
-                    ref={(el) => { const paths = edgePathRefs.get(edge.key) ?? []; paths[2] = el; edgePathRefs.set(edge.key, paths); }}
-                    d={edge.path}
+                    d={edge().path}
                     fill="none"
                     stroke="transparent"
                     stroke-width="18"
                     class="pointer-events-auto cursor-pointer"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      props.onSelectNode(edge.sourceNodeId);
-                    }}
+                    data-line={edge().sourceNodeId}
+                    data-option={edge().optionId}
                   />
 
                   {/* Hover detach button at spline midpoint */}
-                  <Show when={props.canWrite && edge.isHovered}>
+                  <Show when={props.canWrite && edge().isHovered}>
                     <g
-                      ref={(el) => edgeButtonRefs.set(edge.key, el)}
+                      data-control
                       class="pointer-events-auto cursor-pointer"
-                      transform={`translate(${edge.mid.x}, ${edge.mid.y})`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        props.onDisconnect(edge.sourceNodeId, edge.optionId);
+                      transform={`translate(${edge().mid.x}, ${edge().mid.y})`}
+                      onClick={() => {
+                        props.onDisconnect(edge().sourceNodeId, edge().optionId);
                         setHoveredEdgeKey(null);
                       }}
                     >
                       <circle
                         r="11"
                         fill="var(--node-remove-bg)"
-                        stroke={edge.color}
+                        stroke={edge().color}
                         stroke-width="1.5"
                       />
                       <line x1="-3.5" y1="-3.5" x2="3.5" y2="3.5" stroke="var(--node-port-fg)" stroke-width="1.6" stroke-linecap="round" />
@@ -787,8 +450,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
                 <Show when={linking()}>
                   {(l) => (
                     <circle
-                      cx={l().currentWorld.x}
-                      cy={l().currentWorld.y}
+                      cx={l().to.x}
+                      cy={l().to.y}
                       r={curve().snapped ? 6 : 4}
                       fill={curve().color}
                     />
@@ -805,35 +468,28 @@ export function GraphCanvas(props: GraphCanvasProps) {
             const voice = () => voiceMap().get(node().voiceId ?? "");
             const voiceName = () => `${voice()?.name ?? "No Voice"}${voice()?.deleted ? " (deleted)" : ""}`;
             const accent = () => voice()?.color ?? "#cfc5b0";
-            const isSelected = () => props.selectedNodeIds.includes(node().id);
+            const isSelected = () => selected().has(node().id);
             const isStart = () => props.graph.startNodeId === node().id;
             const isPlaytestHere = () =>
               props.playtestActive && props.playtestNodeId === node().id;
             const isLinkTargetHover = () =>
-              linking()?.hoverTargetNodeId === node().id;
+              linking()?.target === node().id;
             const hasWarning = () => props.diagnosticNodeIds.has(node().id);
             const nodePresence = () => props.presence[node().id] ?? [];
 
             return (
               <div
-                ref={(el) => nodeRefs.set(node().id, el)}
+                ref={(el) => keepNode(node().id, el)}
                 data-node-id={node().id}
-                onDblClick={(e) => focusNode(e, node(), e.currentTarget)}
                 role="button"
                 tabindex={0}
                 aria-label={`${node().title || "Untitled passage"} by ${voiceName()}, ${node().options.length} response${node().options.length === 1 ? "" : "s"}`}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    props.onSelectNode(node().id);
-                  }
-                }}
                 class={`paper-grain absolute rounded-sm transition-shadow duration-150 ${
-                  draggingNodeId() === node().id ? "cursor-grabbing z-30" : "cursor-pointer"
+                  dragged()?.has(node().id) ? "cursor-grabbing z-30" : "cursor-pointer"
                 } ${isPlaytestHere() ? "node-playtest-active z-20" : isSelected() ? "z-20" : "z-10"}`}
                 style={{
-                  left: `${node().position.x}px`,
-                  top: `${node().position.y}px`,
+                  left: `${positionOf(node()).x}px`,
+                  top: `${positionOf(node()).y}px`,
                   width: `${NODE_WIDTH}px`,
                   background: isSelected()
                     ? "linear-gradient(180deg, var(--node-selected-top) 0%, var(--node-selected-bottom) 100%)"
@@ -849,7 +505,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
                       ? `0 0 0 1px ${accent()}55, 0 20px 44px -14px var(--node-shadow)`
                       : "0 14px 32px -12px var(--node-shadow)",
                 }}
-                onPointerDown={(e) => beginNodeDrag(e, node())}
               >
                 <div class="pointer-events-none absolute -right-3 -top-4 z-30">
                   <PresenceAvatars people={nodePresence()} size="md" />
@@ -862,7 +517,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
                 {/* Incoming spline input port */}
                 <div
-                  ref={(el) => inPortRefs.set(node().id, el)}
                   data-port="in"
                   class="absolute -left-[8px] top-[34px] h-4 w-4 rounded-full border-2 transition-transform"
                   style={{
@@ -936,19 +590,18 @@ export function GraphCanvas(props: GraphCanvasProps) {
                       </div>
                     }
                   >
-                    {/** Recompute this list when the keyed node's reactive accessor updates. */}
-                    <For each={createMemo(() => node().options)()}>
+                    <For each={node().options} keyed={(option) => option.id}>
                       {(option, idx) => {
-                        const hasLink = () => Boolean(option.targetId);
-                        const targetTitle = () => titles().get(option.targetId ?? "") ?? "a missing Passage";
-                        const targetIsGone = () => hasLink() && !nodeMap().has(option.targetId!);
-                        const portKey = () => `${node().id}::${option.id}`;
-                        const isTraversed = () =>
+                        const hasLink = () => Boolean(option().targetId);
+                        const targetTitle = () => titles().get(option().targetId ?? "") ?? "a missing Passage";
+                        const targetIsGone = () => hasLink() && !nodeMap().has(option().targetId!);
+                                                const isTraversed = () =>
                           props.lastTraversedEdge?.nodeId === node().id &&
-                          props.lastTraversedEdge?.optionId === option.id;
+                          props.lastTraversedEdge?.optionId === option().id;
 
                         return (
                           <div
+                            data-option={option().id}
                             class={`group relative flex items-start gap-2 px-4 py-2 transition-colors ${
                               isTraversed() ? "bg-brass-500/14" : "hover:bg-bone-100/[0.04]"
                             }`}
@@ -961,10 +614,10 @@ export function GraphCanvas(props: GraphCanvasProps) {
                             </span>
                             <div class="min-w-0 flex-1 pr-2">
                               <p class="line-clamp-2 text-[19px] leading-[1.38] text-bone-100">
-                                {option.text || "Untitled response…"}
+                                {option().text || "Untitled response…"}
                               </p>
                               {/* Compact effect chips: condition + State Mutations + Signal Hooks */}
-                              <Show when={targetIsGone() || option.condition || option.mutations.length > 0 || option.signals.length > 0 || option.toneTag}>
+                              <Show when={targetIsGone() || option().condition || option().mutations.length > 0 || option().signals.length > 0 || option().toneTag}>
                                 <div class="mt-1.5 flex flex-wrap gap-1.5">
                                   <Show when={targetIsGone()}>
                                     <span class="inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border border-vermilion-400/45 bg-vermilion-500/14 px-1.5 py-0.5 font-mono text-sm text-vermilion-400">
@@ -972,44 +625,44 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                       <span class="truncate">leads to deleted “{targetTitle()}”</span>
                                     </span>
                                   </Show>
-                                  <Show when={option.condition}>
+                                  <Show when={option().condition}>
                                     <span
                                       class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-psyche-400/40 bg-psyche-400/14 px-1.5 py-0.5 font-mono text-sm text-psyche-400"
-                                      title={`IF ${formatCondition(option.condition, variables())}`}
+                                      title={`IF ${formatCondition(option().condition, variables())}`}
                                     >
                                       <Filter class="h-3 w-3 shrink-0" />
-                                      <span class="truncate">{formatCondition(option.condition, variables())}</span>
+                                      <span class="truncate">{formatCondition(option().condition, variables())}</span>
                                     </span>
                                   </Show>
-                                  <Show when={option.toneTag}>
+                                  <Show when={option().toneTag}>
                                     <span class="rounded-[2px] border border-bone-400/25 bg-ink-850 px-1.5 py-0.5 font-mono text-sm tracking-wider text-bone-200 uppercase">
-                                      {option.toneTag}
+                                      {option().toneTag}
                                     </span>
                                   </Show>
-                                  <For each={option.mutations.slice(0, 2)}>
+                                  <For each={option().mutations.slice(0, 2)} keyed={(m) => m.id}>
                                     {(m) => (
                                       <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
                                         <Database class="h-3 w-3 shrink-0" />
-                                        <span class="truncate">{formatMutationSummary(m, variables())}</span>
+                                        <span class="truncate">{formatMutationSummary(m(), variables())}</span>
                                       </span>
                                     )}
                                   </For>
-                                  <Show when={option.mutations.length > 2}>
+                                  <Show when={option().mutations.length > 2}>
                                     <span class="rounded-[2px] bg-intellect-400/14 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
-                                      +{option.mutations.length - 2}
+                                      +{option().mutations.length - 2}
                                     </span>
                                   </Show>
-                                  <For each={option.signals.slice(0, 1)}>
+                                  <For each={option().signals.slice(0, 1)} keyed={(s) => s.id}>
                                     {(s) => (
                                       <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-brass-400/35 bg-brass-500/12 px-1.5 py-0.5 font-mono text-sm text-brass-400">
                                         <Radio class="h-3 w-3 shrink-0" />
-                                        <span class="truncate">{s.name || "signal"}</span>
+                                        <span class="truncate">{s().name || "signal"}</span>
                                       </span>
                                     )}
                                   </For>
-                                  <Show when={option.signals.length > 1}>
+                                  <Show when={option().signals.length > 1}>
                                     <span class="rounded-[2px] bg-brass-500/14 px-1.5 py-0.5 font-mono text-sm text-brass-400">
-                                      +{option.signals.length - 1}
+                                      +{option().signals.length - 1}
                                     </span>
                                   </Show>
                                 </div>
@@ -1018,15 +671,15 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
                             {/* Outgoing spline drag handle */}
                             <button
-                              ref={(el) => outPortRefs.set(portKey(), el)}
                               type="button"
                               data-port="out"
+                              data-dot={option().id}
                               aria-label={
                                 hasLink()
                                   ? `Option ${idx() + 1} link handle, connected to ${targetTitle()}`
                                   : `Option ${idx() + 1} link handle, unconnected`
                               }
-                              class="absolute top-1/2 -right-[8px] flex h-4 w-4 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-full border-2 transition-transform hover:scale-125"
+                              class="absolute top-1/2 -right-[8px] flex h-4 w-4 -translate-y-1/2 cursor-crosshair pointer-coarse:before:absolute pointer-coarse:before:-inset-3 pointer-coarse:before:content-[''] items-center justify-center rounded-full border-2 transition-transform hover:scale-125"
                               style={{
                                 background: hasLink() ? accent() : "var(--node-port-bg)",
                                 "border-color": accent(),
@@ -1036,7 +689,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   ? `Linked to ${targetTitle()} — drag to relink`
                                   : "Drag to another passage to link"
                               }
-                              onPointerDown={(e) => beginLinkDrag(e, node(), option, accent())}
                             />
 
                             {/* Quick disconnect button if linked */}
@@ -1044,12 +696,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
                               <button
                                 type="button"
                                 aria-label={`Detach link from option ${idx() + 1}`}
-                                class="absolute top-1.5 right-2.5 hidden rounded-sm bg-ink-850 p-1 text-bone-300 hover:text-vermilion-400 group-hover:flex"
+                                class={`absolute top-1.5 right-2.5 hidden rounded-sm bg-ink-850 p-1 text-bone-300 hover:text-vermilion-400 group-hover:flex ${
+                                  isSelected() ? "pointer-coarse:top-0.5 pointer-coarse:right-5 pointer-coarse:flex pointer-coarse:p-2.5" : ""
+                                }`}
                                 title="Detach spline"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  props.onDisconnect(node().id, option.id);
-                                }}
+                                onClick={() => props.onDisconnect(node().id, option().id)}
                               >
                                 <Unlink class="h-3 w-3" />
                               </button>
@@ -1076,21 +727,52 @@ export function GraphCanvas(props: GraphCanvasProps) {
           <span>Drop onto any passage node to connect spline</span>
           <span class="text-bone-500">·</span>
           <span class="inline-flex items-center gap-1 text-bone-200">
-            <X class="h-3.5 w-3.5" /> release to cancel
+            <X class="h-3.5 w-3.5" /> release over nothing to cancel
           </span>
+        </div>
+      </Show>
+
+      {/* A way to do things with several Passages without a keyboard. */}
+      <Show when={selected().size > 1 || props.state.picking}>
+        <div
+          role="toolbar"
+          aria-label="Selection"
+          data-control
+          class="absolute top-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-sm border border-brass-400/55 bg-ink-900/95 p-1 pl-3 font-mono text-sm whitespace-nowrap text-bone-100 shadow-xl backdrop-blur"
+        >
+          <span role="status" class="pr-1">
+            {selected().size} selected<Show when={props.state.picking}><span class="text-bone-400"> · tap to add</span></Show>
+          </span>
+          <Show when={props.canWrite}>
+            <button
+              type="button"
+              class="flex h-8 items-center rounded-[2px] px-2.5 text-vermilion-400 transition hover:bg-ink-750 pointer-coarse:h-11"
+              title={titled("Delete the selected Passages", "deleteSelected")}
+              onClick={() => props.onAction("deleteSelected")}
+            >
+              Delete
+            </button>
+          </Show>
+          <button
+            type="button"
+            class="flex h-8 items-center rounded-[2px] px-2.5 text-bone-200 transition hover:bg-ink-750 hover:text-bone-100 pointer-coarse:h-11"
+            onClick={() => props.onAction("clearSelection")}
+          >
+            Done
+          </button>
         </div>
       </Show>
 
       {/* Subtle onboarding watermark bottom-right above toolbar */}
       <div class="pointer-events-none absolute right-4 bottom-16 z-20 hidden items-center gap-2.5 font-mono text-sm tracking-wide text-bone-400 2xl:flex">
-        <span>Drag background to pan</span>
+        <span>Move the view: {waysTo("moveView")}</span>
         <span>·</span>
-        <span>Scroll to zoom</span>
+        <span>Zoom: {waysTo("scrollZoom")}</span>
         <span>·</span>
         <Show when={props.canWrite} fallback={<span>Read only</span>}>
           <span>Drag option dots to link</span>
           <span>·</span>
-          <span>Double-click to add passage</span>
+          <span>Add a Passage: {waysTo("createHere")}</span>
         </Show>
       </div>
 
@@ -1098,35 +780,35 @@ export function GraphCanvas(props: GraphCanvasProps) {
       <div
         role="toolbar"
         aria-label="Canvas controls"
-        class="absolute right-4 bottom-4 z-20 flex items-center gap-1 rounded-sm border border-bone-300/20 bg-ink-900/92 p-1 shadow-2xl backdrop-blur"
+        data-control
+        class="canvas-controls absolute right-4 bottom-4 z-20 flex items-center gap-1 rounded-sm border border-bone-300/20 bg-ink-900/92 p-1 shadow-2xl backdrop-blur"
       >
         <button
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-[2px] text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
           title="Zoom out"
           aria-label="Zoom out"
-          onClick={() => zoomStep(-0.15)}
+          onClick={() => props.onAction("zoomOut")}
         >
           <Minus class="h-4 w-4" />
         </button>
-        <Show when={editingZoom()} fallback={<span class="min-w-[58px] cursor-text text-center font-mono text-sm text-bone-100" onDblClick={(e) => {
-          e.stopPropagation();
-          setZoomInput(String(Math.round(props.viewport.zoom * 100)));
+        <Show when={editingZoom()} fallback={<span class="min-w-[58px] cursor-text max-[720px]:hidden text-center font-mono text-sm text-bone-100" onDblClick={() => {
+          setZoomInput(String(Math.round(view().zoom * 100)));
           setEditingZoom(true);
           requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-zoom-input]")?.select());
-        }} title="Double-click to edit zoom percentage">{Math.round(props.viewport.zoom * 100)}%</span>}>
+        }} title="Double-click to edit zoom percentage">{Math.round(view().zoom * 100)}%</span>}>
           <Input data-zoom-input type="text" inputmode="numeric" aria-label="Zoom percentage" class="h-8 w-[58px] rounded-[2px] border-brass-400 bg-ink-800 px-1 text-center font-mono text-sm text-bone-100 outline-none" value={zoomInput()} onValueChange={(value) => setZoomInput(value)} onKeyDown={(e) => {
             e.stopPropagation();
-            if (e.key === "Enter") { setZoomPercent(zoomInput()); setEditingZoom(false); }
+            if (e.key === "Enter") { applyZoom(); setEditingZoom(false); }
             if (e.key === "Escape") setEditingZoom(false);
-          }} onBlur={() => { setZoomPercent(zoomInput()); setEditingZoom(false); }} />
+          }} onBlur={() => { applyZoom(); setEditingZoom(false); }} />
         </Show>
         <button
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-[2px] text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
           title="Zoom in"
           aria-label="Zoom in"
-          onClick={() => zoomStep(0.15)}
+          onClick={() => props.onAction("zoomIn")}
         >
           <Plus class="h-4 w-4" />
         </button>
@@ -1134,8 +816,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <button
           type="button"
           class="flex h-8 items-center gap-1.5 rounded-[2px] px-2.5 font-mono text-sm text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
-          title="Fit graph to view (F)"
-          onClick={() => props.onFitView()}
+          title={titled("Fit everything in view", "fitView")}
+          onClick={() => props.onAction("fitView")}
         >
           <Maximize2 class="h-3.5 w-3.5" />
           Fit
@@ -1145,7 +827,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           type="button"
           class="flex h-8 items-center gap-1.5 rounded-[2px] px-2.5 font-mono text-sm text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
           title="Auto-arrange passages left to right"
-          onClick={() => props.onAutoLayout()}
+          onClick={() => props.onAction("autoLayout")}
         >
           <LayoutGrid class="h-3.5 w-3.5" />
           Layout
@@ -1155,7 +837,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           type="button"
           class="flex h-8 items-center gap-1.5 rounded-[2px] bg-brass-500/22 px-3 font-mono text-sm font-medium text-brass-400 transition hover:bg-brass-500/32"
           title="Add a new passage node"
-          onClick={() => props.onAddNode()}
+          onClick={() => props.onAction("addPassage")}
         >
           <Plus class="h-3.5 w-3.5" />
           Passage

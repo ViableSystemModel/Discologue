@@ -15,14 +15,22 @@ const graph = (nodes: PassageNode[]): ConversationGraph => ({
 describe("computeAutoLayout", () => {
   it("places connected nodes in increasing BFS columns", () => {
     const input = graph([node("a", "b"), node("b", "c"), node("c")]);
-    const output = computeAutoLayout(input);
+    const output = computeAutoLayout(input, () => 100);
 
     expect(output.nodes.map(({ position }) => position.x)).toEqual([80, 80 + NODE_WIDTH + 160, 80 + 2 * (NODE_WIDTH + 160)]);
     expect(input.nodes[0].position).toEqual({ x: -1, y: -1 });
   });
 
   it("places unreachable nodes after the reachable columns", () => {
-    const output = computeAutoLayout(graph([node("a"), node("orphan")]));
+    const output = computeAutoLayout(graph([node("a"), node("orphan")]), () => 100);
     expect(output.nodes[1].position.x).toBe(80 + NODE_WIDTH + 160);
+  });
+
+  it("leaves the same gap between Passages of any height", () => {
+    const heights: Record<string, number> = { a: 100, b: 380, c: 150 };
+    const start = { ...node("a", "b"), options: [...node("a", "b").options, { ...node("a", "c").options[0], id: "o2" }] };
+    const [, b, c] = computeAutoLayout(graph([start, node("b"), node("c")]), (id) => heights[id]).nodes;
+    expect(b.position.x).toBe(c.position.x);
+    expect(c.position.y - (b.position.y + 380)).toBe(80);
   });
 });

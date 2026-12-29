@@ -2,33 +2,15 @@ import type { Scene } from "./schema";
 
 export const NODE_WIDTH = 420;
 
-export function estimateNodeHeight(node: {
-  options: ReadonlyArray<{
-    condition?: unknown;
-    mutations?: ReadonlyArray<unknown>;
-    signals?: ReadonlyArray<unknown>;
-    toneTag?: string;
-  }>;
-  skillCheck?: string;
-}): number {
-  const headerAndBody = 256 + (node.skillCheck ? 48 : 0);
-  const optionsHeight =
-    node.options.length === 0
-      ? 68
-      : node.options.reduce((sum, opt) => {
-          const hasChips =
-            Boolean(opt.condition) ||
-            (opt.mutations?.length ?? 0) + (opt.signals?.length ?? 0) + (opt.toneTag ? 1 : 0) > 0;
-          return sum + (hasChips ? 132 : 76);
-        }, 24);
-  return headerAndBody + optionsHeight;
-}
-
 /**
  * Clean left-to-right BFS layered layout so connected splines flow clearly
- * across the canvas without crossing into chaos.
+ * across the canvas without crossing into chaos. Every column keeps the same gap between Passages,
+ * whatever their heights.
  */
-export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNodeId">>(graph: Graph): Graph {
+export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNodeId">>(
+  graph: Graph,
+  heightOf: (nodeId: string) => number,
+): Graph {
   const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
   const depths = new Map<string, number>();
   const queue: string[] = [];
@@ -78,13 +60,13 @@ export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNode
   for (const [colIndex, nodes] of columns.entries()) {
     const x = START_X + colIndex * (NODE_WIDTH + HORIZONTAL_GAP);
     const totalHeight =
-      nodes.reduce((sum, n) => sum + estimateNodeHeight(n), 0) +
+      nodes.reduce((sum, n) => sum + heightOf(n.id), 0) +
       Math.max(0, nodes.length - 1) * VERTICAL_GAP;
     let cursorY = CENTER_Y - totalHeight / 2;
 
     for (const node of nodes) {
       positionMap.set(node.id, { x: Math.round(x), y: Math.round(cursorY) });
-      cursorY += estimateNodeHeight(node) + VERTICAL_GAP;
+      cursorY += heightOf(node.id) + VERTICAL_GAP;
     }
   }
 

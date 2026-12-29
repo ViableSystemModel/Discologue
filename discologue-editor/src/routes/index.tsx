@@ -38,9 +38,13 @@ import {
   usable,
 } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
-import { computeAutoLayout, estimateNodeHeight, NODE_WIDTH } from "~/domain/layout";
+import { computeAutoLayout } from "~/domain/layout";
 import { createDialogueRuntime } from "~/domain/runtime";
-import { GraphCanvas, type Viewport } from "~/components/GraphCanvas";
+import { GraphCanvas, heldKeys, targetOf } from "~/components/GraphCanvas";
+import { type CanvasState, createCanvas } from "~/canvas/canvas";
+import type { Action } from "~/input/actions";
+import { DEFAULT_BINDINGS } from "~/input/bindings";
+import { createInput, type Performed } from "~/input/input";
 import { InspectorPanel } from "~/components/InspectorPanel";
 import { PlaytestPanel, type TranscriptEntry } from "~/components/PlaytestPanel";
 import { StateAndSignalsPanel } from "~/components/StateAndSignalsPanel";
@@ -79,11 +83,23 @@ export default function Home() {
   const canEdit = createMemo(() => opened()?.canEdit ?? false);
   const canWriteGame = createMemo(() => opened()?.info.gameAccess.tag === "Write");
 
-  const [selectedNodeId, setSelectedNodeId] = createSignal<string | null>(null);
-  const [selectedNodeIds, setSelectedNodeIds] = createSignal<string[]>([]);
+  const canvas = createCanvas({
+    changed: (state) => setCanvasState(state),
+    opened: (id) => {
+      if (activeTab() === "playtest" || !graph().nodes.some((node) => node.id === id)) return;
+      setActiveTab("inspector");
+      setMobileInspectorOpen(true);
+    },
+    moved: (positions) => handleMoveNodes(positions),
+    linked: (cardId, optionId, targetId) => handleLink(cardId, optionId, targetId),
+    wanted: (position) => handleCreateNodeAt(position),
+  });
+  const [canvasState, setCanvasState] = createSignal<CanvasState>(canvas.state());
+  const selection = createMemo(() => canvasState().selection);
+  /** The Passage that's open in the inspector: the selected one, unless there are several. */
+  const selectedNodeId = createMemo(() => (selection().length === 1 ? selection()[0] : null));
   const [activeTab, setActiveTab] = createSignal<SidebarTab>("inspector");
   const [mobileInspectorOpen, setMobileInspectorOpen] = createSignal(false);
-  const [viewport, setViewport] = createSignal<Viewport>({ x: 56, y: 120, zoom: 0.56 });
 
   // Playtest & Effect runtime state
   const [kvState, setKvState] = createSignal<Record<string, StateValue>>({});
@@ -110,7 +126,6 @@ export default function Home() {
     return byPassage;
   });
 
-  let canvasFrameRef: HTMLDivElement | undefined;
   let toastTimer: number | undefined;
   let noteTimer: number | undefined;
 
@@ -128,10 +143,8 @@ export default function Home() {
     noteTimer = window.setTimeout(() => setNote(""), 7000);
   };
 
-  const select = (id: string | null) => {
-    setSelectedNodeId(id);
-    setSelectedNodeIds(id ? [id] : []);
-  };
+  const select = canvas.select;
+  createEffect(canEdit, (may) => { canvas.setMayEdit(may); });
 
   const conversationParam = createMemo(() => {
     const raw = new URLSearchParams(location.search).get("conversationId") ?? "";
@@ -147,7 +160,7 @@ export default function Home() {
   });
 
   const showNothing = () => {
-    select(null);
+    canvas.reset();
     setPlaytestNodeId(null);
     setTranscript([]);
     setPresence([]);
@@ -193,7 +206,6 @@ export default function Home() {
               if (last.phase !== "open") {
                 select(next.graph.startNodeId);
                 setPlaytestNodeId(next.graph.startNodeId);
-                requestAnimationFrame(() => fitView(next.graph));
               }
               if (last.phase !== "open" || last.info !== next.info) remember(next.info);
             }
@@ -243,37 +255,6 @@ export default function Home() {
       : undefined
   );
 
-  const fitView = (targetGraph?: ConversationGraph) => {
-    const g = targetGraph ?? graph();
-    if (g.nodes.length === 0 || !canvasFrameRef) return;
-
-    const rect = canvasFrameRef.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
-
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-
-    for (const n of g.nodes) {
-      minX = Math.min(minX, n.position.x);
-      minY = Math.min(minY, n.position.y);
-      maxX = Math.max(maxX, n.position.x + NODE_WIDTH);
-      maxY = Math.max(maxY, n.position.y + estimateNodeHeight(n));
-    }
-
-    const pad = 56;
-    const contentW = Math.max(100, maxX - minX);
-    const contentH = Math.max(100, maxY - minY);
-    const zoom = Math.min(
-      1.05,
-      Math.max(0.26, Math.min((rect.width - pad * 2) / contentW, (rect.height - pad * 2) / contentH))
-    );
-    const x = (rect.width - contentW * zoom) / 2 - minX * zoom;
-    const y = (rect.height - contentH * zoom) / 2 - minY * zoom - 10;
-    setViewport({ x, y, zoom });
-  };
-
   onSettled(() => {
     const savedTheme = localStorage.getItem("discologue-theme");
     if (savedTheme === "light" || savedTheme === "dark") setThemePreference(savedTheme);
@@ -284,41 +265,22 @@ export default function Home() {
       }
     };
     media.addEventListener("change", syncSystemTheme);
-    requestAnimationFrame(() => requestAnimationFrame(() => fitView()));
-    const fitTimer = window.setTimeout(() => fitView(), 220);
-
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target instanceof HTMLElement ? e.target : null;
-      const isEditing =
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
-        target?.tagName === "SELECT" ||
-        target?.isContentEditable;
-
-      if (e.key === "Escape") {
-        setExportOpen(false);
-        return;
+      const target = e.target instanceof HTMLElement ? e.target : undefined;
+      // Dialogs have their own keys.
+      if (target?.closest("[role=dialog]")) return;
+      const held = heldKeys(e);
+      if (target?.closest("input, textarea, select, [contenteditable]")) {
+        // Everything else is typing. Forms that are only saved when the person says so also undo by
+        // themselves until then.
+        if (e.key !== "Escape" && (!held.mod || target.closest("[data-own-undo]"))) return;
       }
-
-      const key = e.key.toLowerCase();
-      if ((e.metaKey || e.ctrlKey) && (key === "z" || (key === "y" && e.ctrlKey))) {
-        // Forms that are only saved when the person says so leave it to the browser until then.
-        if (isEditing && target?.closest("[data-own-undo]")) return;
-        e.preventDefault();
-        if (e.shiftKey || key === "y") session?.redo();
-        else session?.undo();
-        return;
-      }
-
-      if (isEditing) return;
-
-      if (e.key.toLowerCase() === "f") {
-        fitView();
-      } else if (e.key === "Delete" || e.key === "Backspace") {
-        const id = selectedNodeId();
-        if (id) handleDeleteNode(id);
-      }
+      const on = targetOf(e.target);
+      // Space and Enter press the button that has the focus.
+      if (!on && (e.key === " " || e.key === "Enter")) return;
+      if (input.keyDown(e.key, held, on)) e.preventDefault();
     };
+    const onKeyUp = (e: KeyboardEvent) => input.keyUp(e.key, heldKeys(e));
 
     // The browser then asks whether to leave anyway.
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -329,13 +291,16 @@ export default function Home() {
     const onHidden = () => { if (document.hidden) session?.flush(); };
 
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", input.reset);
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("visibilitychange", onHidden);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("visibilitychange", onHidden);
-      window.clearTimeout(fitTimer);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", input.reset);
       media.removeEventListener("change", syncSystemTheme);
     };
   });
@@ -361,7 +326,7 @@ export default function Home() {
   const handleUpdateNode = (nodeId: string, updater: (node: PassageNode) => PassageNode) =>
     changeNodes((nodes) => nodes.map((node) => (node.id === nodeId ? updater(node) : node)));
 
-  const handleMoveNodes = (positions: Map<string, Position>) =>
+  const handleMoveNodes = (positions: ReadonlyMap<string, Position>) =>
     changeNodes((nodes) => nodes.map((node) => {
       const position = positions.get(node.id);
       return position ? { ...node, position } : node;
@@ -383,21 +348,6 @@ export default function Home() {
     setActiveTab("inspector");
   };
 
-  const handleAddNode = () => {
-    const rect = canvasFrameRef?.getBoundingClientRect();
-    const vp = viewport();
-    const centerWorld = rect
-      ? {
-          x: (rect.width / 2 - vp.x) / vp.zoom - NODE_WIDTH / 2 + (Math.random() - 0.5) * 80,
-          y: (rect.height / 2 - vp.y) / vp.zoom - 90 + (Math.random() - 0.5) * 80,
-        }
-      : { x: 240, y: 240 };
-    handleCreateNodeAt({
-      x: Math.round(centerWorld.x),
-      y: Math.round(centerWorld.y),
-    });
-  };
-
   const handleDuplicateNode = (nodeId: string) => {
     const original = graph().nodes.find((n) => n.id === nodeId);
     if (!original || !canEdit()) return;
@@ -415,16 +365,19 @@ export default function Home() {
     select(copy.id);
   };
 
-  const handleDeleteNode = (nodeId: string) => {
+  const handleDeleteNodes = (nodeIds: ReadonlyArray<string>) => {
     if (!canEdit()) return;
-    const { startNodeId } = graph();
-    if (nodeId === startNodeId) {
-      showNote("This Passage is the Entry Point. Set another one as the Entry Point before deleting it.");
-      return;
+    const { startNodeId, nodes } = graph();
+    const doomed = new Set(nodeIds.filter((id) => id !== startNodeId && nodes.some((node) => node.id === id)));
+    if (nodeIds.includes(startNodeId)) {
+      showNote(doomed.size > 0
+        ? "The Entry Point stays. Set another Passage as the Entry Point before deleting it."
+        : "This Passage is the Entry Point. Set another one as the Entry Point before deleting it.");
     }
-    changeNodes((nodes) => nodes.filter((node) => node.id !== nodeId));
-    if (selectedNodeId() === nodeId) select(startNodeId);
-    if (playtestNodeId() === nodeId) setPlaytestNodeId(startNodeId);
+    if (doomed.size === 0) return;
+    changeNodes((all) => all.filter((node) => !doomed.has(node.id)));
+    if (selection().some((id) => doomed.has(id))) select(startNodeId);
+    if (doomed.has(playtestNodeId() ?? "")) setPlaytestNodeId(startNodeId);
   };
 
   const handleLink = (sourceNodeId: string, optionId: string, targetId: string | null) =>
@@ -433,15 +386,28 @@ export default function Home() {
       options: node.options.map((option) => (option.id === optionId ? { ...option, targetId } : option)),
     }));
 
-  const handleConnect = (sourceNodeId: string, optionId: string, targetNodeId: string) => {
-    if (sourceNodeId !== targetNodeId) handleLink(sourceNodeId, optionId, targetNodeId);
-  };
-
   const handleSetStartNode = (nodeId: string) => session?.change((scene) => ({ ...scene, startNodeId: nodeId }));
 
   const handleAutoLayout = () => {
-    session?.change((scene) => computeAutoLayout(scene));
-    requestAnimationFrame(() => fitView());
+    session?.change((scene) => computeAutoLayout(scene, canvas.heightOf));
+    // Once the Passages are where they should be.
+    requestAnimationFrame(() => perform("fitView"));
+  };
+
+  const actions: Record<Action, (moment: Performed) => void> = {
+    ...canvas.actions,
+    undo: () => session?.undo(),
+    redo: () => session?.redo(),
+    cancel: () => { if (!input.cancel()) setExportOpen(false); },
+    addPassage: () => { if (canEdit()) handleCreateNodeAt(canvas.makeRoom()); },
+    deleteSelected: () => handleDeleteNodes(selection()),
+    autoLayout: () => { if (canEdit()) handleAutoLayout(); },
+  };
+  const input = createInput(DEFAULT_BINDINGS, (action, moment) => actions[action](moment));
+  /** For buttons, which aren't anywhere on the canvas. */
+  const perform = (action: Action) => {
+    const nowhere = { x: 0, y: 0 };
+    actions[action]({ phase: "once", at: nowhere, from: nowhere, by: nowhere, scale: 1, on: { on: "background" } });
   };
 
   // Playtest actions backed by Effect ManagedRuntime
@@ -519,8 +485,8 @@ export default function Home() {
   return (
     <div class="flex h-screen w-screen flex-col overflow-hidden bg-ink-950 text-bone-100">
       {/* Top Archival Toolbar */}
-      <header class="z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-bone-300/14 bg-ink-900/95 px-4 backdrop-blur">
-        <div class="flex min-w-0 items-center gap-3">
+      <header class="z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-bone-300/14 bg-ink-900/95 px-4 backdrop-blur max-[720px]:h-auto max-[720px]:flex-wrap max-[720px]:gap-2 max-[720px]:px-2 max-[720px]:py-2">
+        <div class="flex min-w-0 items-center gap-3 max-[720px]:w-full">
           {/* Wordmark */}
           <a href="/" class="flex shrink-0 items-center gap-2 transition hover:opacity-85" title="Recent conversations">
             <span class="flex h-6 w-6 items-center justify-center rounded-[2px] border border-brass-400/50 bg-brass-500/15 font-serif text-sm font-semibold text-brass-400">
@@ -549,7 +515,7 @@ export default function Home() {
               e.currentTarget.value = title;
               session?.change((scene) => ({ ...scene, title }));
             }}
-            class="min-w-[140px] max-w-[280px] rounded-[2px] border border-transparent bg-transparent px-1.5 py-0.5 font-serif text-[19px] font-medium text-bone-100 outline-none transition hover:border-bone-300/20 focus:border-brass-400/60 focus:bg-ink-950"
+            class="min-w-[140px] max-w-[280px] rounded-[2px] max-[720px]:min-w-0 max-[720px]:flex-1 border border-transparent bg-transparent px-1.5 py-0.5 font-serif text-[19px] font-medium text-bone-100 outline-none transition hover:border-bone-300/20 focus:border-brass-400/60 focus:bg-ink-950"
             aria-label="Conversation name"
             title="Renames the Conversation everywhere"
           />
@@ -575,7 +541,7 @@ export default function Home() {
         </div>
 
         {/* Right Toolbar Controls */}
-        <div class="flex shrink-0 items-center gap-1.5">
+        <div class="flex shrink-0 items-center gap-1.5 max-[720px]:w-full max-[720px]:justify-between">
           <Button variant="ghost" size="icon-sm" class="text-bone-200 hover:bg-ink-750 hover:text-bone-100" onClick={cycleTheme} aria-label={`Theme: ${themePreference()}. Activate to switch theme.`} title={`Theme: ${themePreference()}`}>
             {themePreference() === "system" ? <Monitor class="h-3.5 w-3.5" /> : themePreference() === "dark" ? <Moon class="h-3.5 w-3.5" /> : <Sun class="h-3.5 w-3.5" />}
           </Button>
@@ -583,7 +549,7 @@ export default function Home() {
             <button
               type="button"
               disabled={!opened()?.canUndo}
-              onClick={() => session?.undo()}
+              onClick={() => perform("undo")}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
               title="Undo (Ctrl/Cmd+Z)"
               aria-label="Undo"
@@ -594,7 +560,7 @@ export default function Home() {
             <button
               type="button"
               disabled={!opened()?.canRedo}
-              onClick={() => session?.redo()}
+              onClick={() => perform("redo")}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
               title="Redo (Ctrl/Cmd+Shift+Z)"
               aria-label="Redo"
@@ -703,40 +669,21 @@ export default function Home() {
       >
       <main class="relative flex min-h-0 flex-1 overflow-hidden">
         {/* Graph Canvas */}
-        <div ref={canvasFrameRef} class="relative flex min-w-0 flex-1 overflow-hidden">
+        <div class="relative flex min-w-0 flex-1 overflow-hidden">
           <GraphCanvas
             canWrite={canEdit()}
             graph={graph()}
             presence={presenceByPassage()}
-            selectedNodeId={selectedNodeId()}
-            selectedNodeIds={selectedNodeIds()}
             playtestActive={activeTab() === "playtest"}
             playtestNodeId={playtestNodeId()}
             lastTraversedEdge={lastTraversedEdge()}
             diagnosticNodeIds={diagnosticNodeIds()}
-            viewport={viewport()}
-            onViewportChange={setViewport}
-            onSelectNode={(id) => {
-              select(id);
-              if (id && activeTab() !== "playtest") {
-                setActiveTab("inspector");
-              }
-            }}
-            onSelectNodes={(ids) => { setSelectedNodeIds(ids); setSelectedNodeId(ids.length === 1 ? ids[0] : null); }}
-            onTapNode={(id) => {
-              select(id);
-              if (activeTab() !== "playtest") {
-                setActiveTab("inspector");
-                setMobileInspectorOpen(true);
-              }
-            }}
-            onMoveNodes={handleMoveNodes}
-            onConnect={handleConnect}
+            canvas={canvas}
+            state={canvasState()}
+            input={input}
+            bindings={DEFAULT_BINDINGS}
+            onAction={perform}
             onDisconnect={(nodeId, optionId) => handleLink(nodeId, optionId, null)}
-            onCreateNodeAt={handleCreateNodeAt}
-            onAutoLayout={handleAutoLayout}
-            onFitView={() => fitView()}
-            onAddNode={handleAddNode}
           />
 
           <Show when={note()}>
@@ -744,7 +691,7 @@ export default function Home() {
               <div
                 role="status"
                 aria-live="polite"
-                class="absolute bottom-4 left-4 z-30 flex max-w-[420px] items-start gap-2 rounded-[2px] border border-intellect-400/50 bg-ink-900/95 px-3.5 py-2 text-sm text-bone-100 shadow-2xl backdrop-blur"
+                class="absolute bottom-4 left-4 z-30 flex max-w-[420px] max-[720px]:right-4 max-[720px]:bottom-32 items-start gap-2 rounded-[2px] border border-intellect-400/50 bg-ink-900/95 px-3.5 py-2 text-sm text-bone-100 shadow-2xl backdrop-blur"
               >
                 <span>{message()}</span>
                 <button type="button" class="text-bone-400 hover:text-bone-100" aria-label="Dismiss" onClick={() => setNote("")}>
@@ -826,18 +773,18 @@ export default function Home() {
               <InspectorPanel
                 canWrite={canEdit()}
                 graph={graph()}
-                selectedNodeCount={selectedNodeIds().length}
-                node={selectedNodeIds().length === 1 ? selectedNode() : undefined}
+                selectedNodeCount={selection().length}
+                node={selectedNode()}
                 onUpdateNode={handleUpdateNode}
                 onSetStartNode={handleSetStartNode}
                 onDuplicateNode={handleDuplicateNode}
-                onDeleteNode={handleDeleteNode}
+                onDeleteNode={(id) => handleDeleteNodes([id])}
                 canWriteGame={canWriteGame()}
                 onCreateVoice={async (voice) => defining().createVoice(voice)}
                 onUpdateVoice={async (id, change) => defining().updateVoice(id, change)}
                 onDeleteVoice={async (id) => defining().deleteVoice(id)}
                 onRestoreVoice={async (id) => defining().restoreVoice(id)}
-                selectedNodeId={selectedNodeIds().length === 1 ? selectedNodeId() : null}
+                selectedNodeId={selectedNodeId()}
                 onRestoreNode={(id) => {
                   session?.restorePassage(id);
                   select(id);
