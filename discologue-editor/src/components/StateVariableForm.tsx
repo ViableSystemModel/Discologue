@@ -87,7 +87,7 @@ export function StateVariableForm(props: StateVariableFormProps) {
     "w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400";
 
   return (
-    <div class="space-y-2.5 rounded-[2px] border border-intellect-400/35 bg-ink-850 p-3">
+    <div data-own-undo class="space-y-2.5 rounded-[2px] border border-intellect-400/35 bg-ink-850 p-3">
       <div class="flex items-center justify-between">
         <span class="font-mono text-sm font-medium tracking-wider text-intellect-400 uppercase">
           {props.variable ? "Edit State Variable" : "New State Variable"}

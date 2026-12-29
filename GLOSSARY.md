@@ -28,7 +28,7 @@ The source or identity associated with a **Passage** line, such as a character, 
 _Avoid_: Speaker
 
 **Passage**:
-A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**.
+A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
 
 **Condition**:
 A rule evaluated against **State Variables** to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable was deleted, leaves the Response Option unavailable, even when negated. Text is compared without regard to upper and lower case.
@@ -56,11 +56,11 @@ A label on a **Passage** saying which check it reflects and how it went, such as
 A short label on a **Response Option** hinting at its skill or tone. It is only shown, and has no effect on whether the Response Option is available.
 
 **Entry Point**:
-The **Passage** where a **Conversation** begins.
+The **Passage** where a **Conversation** begins. Every Conversation has one, so it can't be deleted until another Passage is chosen as the Entry Point.
 _Avoid_: start node
 
 **CRDT-based real-time collaboration**:
-Concurrent edits to shared passage text are represented by conflict-free replicated data types and merged as updates synchronize. The editor currently uses Yjs for this collaboration.
+Concurrent edits to the text of a **Passage** or **Response Option** are represented by conflict-free replicated data types and merged as updates synchronize. The editor currently uses Yjs for this collaboration. Everything else in a **Conversation** keeps the last change made to it.
 _Avoid_: Google Docs-style merging
 
 **Signal Hook**:

@@ -82,6 +82,7 @@ export const PassageNodeSchema = Schema.Struct({
 });
 export type PassageNode = typeof PassageNodeSchema.Type;
 
+/** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
   schemaVersion: Schema.Literal(3),
   title: Schema.String,
@@ -91,13 +92,33 @@ export const ConversationGraphSchema = Schema.Struct({
   voices: Schema.Array(VoiceSchema),
   nodes: Schema.Array(PassageNodeSchema),
 });
-export type ConversationGraph = typeof ConversationGraphSchema.Type;
+type ExportedGraph = typeof ConversationGraphSchema.Type;
+
+/** One that can still be restored. Response Options may still lead to it. */
+export type DeletedPassage = {
+  readonly id: string;
+  readonly title: string;
+  /** Who deleted it, unless that was the person themselves. */
+  readonly deletedBy?: string;
+};
+
+export interface ConversationGraph extends ExportedGraph {
+  readonly deletedPassages: ReadonlyArray<DeletedPassage>;
+}
+
+/** What the person can change about a Conversation itself, and undo. */
+export type Scene = Pick<ConversationGraph, "title" | "startNodeId" | "nodes" | "deletedPassages">;
+
+/** The server refuses longer names, titles, tags and values. */
+export const MAX_LABEL_LENGTH = 200;
+/** The longest text of a Passage or Response Option. */
+export const MAX_TEXT_LENGTH = 20_000;
 
 /** What a Conversation shares with others in its Game, or has beside its Passages. */
 export type Definitions = Pick<ConversationGraph, "voices" | "stateVariables">;
 
 /** Leaves out the rest of the Game's Voices and State Variables, which this Conversation doesn't use. */
-export function conversationForExport(graph: ConversationGraph): ConversationGraph {
+export function conversationForExport({ deletedPassages: _, ...graph }: ConversationGraph): ExportedGraph {
   const options = graph.nodes.flatMap((node) => node.options);
   const usedVariables = new Set(options.flatMap((option) => [
     ...conditionVariableIds(option.condition),
@@ -192,6 +213,16 @@ export const STATE_TYPE_META: Record<
   },
 };
 
+/**
+ * For a new Passage or Response Option. The server keeps it, so that it can be linked and edited
+ * before the server has it. Within 63 bits, so that Godot can hold it too.
+ */
+export function newStoredId(): string {
+  const [random] = crypto.getRandomValues(new BigUint64Array(1));
+  return String((random >> 1n) || 1n);
+}
+
+/** For something that's only looked up within what it's in. */
 export function createId(prefix: string): string {
   const random = Math.random().toString(36).slice(2, 7);
   const stamp = Date.now().toString(36).slice(-4);

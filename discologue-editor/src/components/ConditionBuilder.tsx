@@ -9,6 +9,7 @@ import {
   type VariableMap,
   COMPARE_OP_LABELS,
   STATE_TYPE_META,
+  MAX_LABEL_LENGTH,
   coerceValue,
   createCompareRule,
   createGroupRule,
@@ -89,6 +90,7 @@ function CompareRow(props: {
             fallback={
               <input
                 aria-label="Comparison value"
+                maxlength={MAX_LABEL_LENGTH}
                 type={def()?.type === "number" ? "number" : "text"}
                 value={String(props.rule.value)}
                 onInput={(e) => {

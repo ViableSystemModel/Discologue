@@ -10,6 +10,7 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-export default {
-  passageId: __t.u64(),
-};
+export default __t.row({
+  userId: __t.u64().name("user_id"),
+  label: __t.string(),
+});

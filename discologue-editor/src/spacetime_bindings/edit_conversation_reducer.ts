@@ -10,6 +10,13 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
+import {
+  Edit,
+} from "./types";
+
 export default {
-  passageId: __t.u64(),
+  conversationId: __t.u64(),
+  get edits() {
+    return __t.array(Edit);
+  },
 };

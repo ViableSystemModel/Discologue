@@ -3,12 +3,13 @@ use std::collections::BTreeSet;
 use spacetimedb::{ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
 
 use super::access::{Reading, may_share, read_conversation};
-use super::passage::{Passage, passage};
+use super::passage::{Passage, conversation_passages, passage};
+use super::passage_option::conversation_passage_options;
 use super::sharing::{SharedTeam, conversation_share__view};
 use crate::access::Access;
 use crate::helpers::required_name;
 use crate::team::TeamReadable;
-use crate::user::UserReadable;
+use crate::user::{UserFindBy, UserReadable};
 use crate::user_edit_event::UserEditEvent;
 
 #[derive(Clone)]
@@ -24,8 +25,9 @@ pub struct Conversation {
 
     pub name: String,
 
+    /// The Passage it starts with. Never a deleted one.
     #[unique]
-    pub entry_point: Option<u64>,
+    pub entry_point: u64,
 
     pub created: UserEditEvent,
 
@@ -41,7 +43,9 @@ pub struct MyConversation {
     pub game_id: u64,
     pub team_id: u64,
     pub name: String,
-    pub entry_point: Option<u64>,
+    pub entry_point: u64,
+    /// The caller.
+    pub user_id: u64,
     pub access: Access,
     /// What the caller may do with what the whole Game shares, like its Voices.
     pub game_access: Access,
@@ -62,32 +66,49 @@ pub fn create_conversation(ctx: &ReducerContext, team_id: u64, name: String) -> 
         })
         .ok_or("This Team doesn't exist or you can't add Conversations to it.")?;
 
+    // Within 63 bits, as in the editor, so that Godot can hold it too.
+    let opening = ctx.random::<u64>() >> 1;
     let conversation = ctx.db.conversation().insert(Conversation {
         conversation_id: 0,
         team_id: team.team_id,
         name,
-        entry_point: None,
+        entry_point: opening,
         created: created.clone(),
         updated: None,
         deleted: None,
     });
-    let opening = ctx.db.passage().insert(Passage {
-        passage_id: 0,
-        conversation_id: conversation.conversation_id,
+    ctx.db.passage().insert(Passage {
         title: "Opening".to_string(),
-        voice_id: None,
-        skill_check: None,
         position_x: 120.0,
         position_y: 220.0,
-        created,
-        updated: None,
-        deleted: None,
-    });
-    ctx.db.conversation().conversation_id().update(Conversation {
-        entry_point: Some(opening.passage_id),
-        ..conversation
+        ..Passage::empty(opening, conversation.conversation_id, created)
     });
     Ok(())
+}
+
+/// Someone who made or changed something in a Conversation.
+#[derive(SpacetimeType, Debug, PartialEq)]
+pub struct ConversationEditor {
+    pub user_id: u64,
+    pub label: String,
+}
+
+/// Who is behind the edits to a Conversation, so that the editor can say whose they are.
+#[view(accessor = conversation_editors, public)]
+pub fn conversation_editors(ctx: &ViewContext, conversation_id: u64) -> Vec<ConversationEditor> {
+    let passages = conversation_passages(ctx, conversation_id);
+    let options = conversation_passage_options(ctx, conversation_id);
+    let of_passages = passages.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
+    let of_options = options.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
+    of_passages
+        .chain(of_options)
+        .flatten()
+        .map(|edit| edit.by)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|user_id| ctx.find_user(UserFindBy::UserId(user_id)))
+        .map(|user| ConversationEditor { user_id: user.user_id, label: user.label() })
+        .collect()
 }
 
 /// One Conversation, or nothing when it's missing or the caller has no Access to it.
@@ -110,6 +131,7 @@ pub fn open_conversation(ctx: &ViewContext, conversation_id: u64) -> Option<MyCo
         team_id: team.team_id,
         name: conversation.name,
         entry_point: conversation.entry_point,
+        user_id,
         access,
         shared_with,
     })

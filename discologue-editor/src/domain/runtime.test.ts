@@ -63,7 +63,7 @@ describe("dialogue runtime", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 3, title: "", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 3, deletedPassages: [], title: "", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
       { id: "7", name: "Mara", color: "#5cb0d6" },
       { id: "8", name: "Ivo", color: "#5cb0d6", deleted: true },
@@ -80,11 +80,19 @@ describe("dialogue runtime", () => {
     expect(messages("8")).toEqual(['Passage "a" uses the deleted Voice "Ivo".']);
   });
 
+  it("points out a Response Option that leads to a deleted Passage", () => {
+    const option = { id: "o", text: "Go on", targetId: "gone", mutations: [], signals: [] };
+    const withDeleted = { ...graph([passage("a", { options: [option] })]), deletedPassages: [{ id: "gone", title: "Pier" }] };
+    const messages = start([]).validateGraph(withDeleted).map(({ message }) => message);
+    expect(messages).toContain('Option "Go on" in "a" leads to the deleted Passage "Pier".');
+  });
+
   it("exports only what the Conversation uses", async () => {
     const option = { id: "o", text: "", targetId: null, signals: [], mutations: [{ id: "m", variableId: "6", op: "set" as const, value: 1 }],
       condition: { kind: "compare" as const, variableId: "1", op: "eq" as const, value: 1 } };
     const exported = JSON.parse(await start([]).encodeGraphJson(graph([passage("a", { options: [option] })])));
     expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["trust", "ready", "warmth"]);
+    expect(exported).not.toHaveProperty("deletedPassages");
     expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
   });
 });

@@ -203,6 +203,7 @@ export const GraphValidatorLive = Layer.succeed(GraphValidator, {
     Effect.sync(() => {
       const diagnostics: GraphDiagnostic[] = [];
       const nodeIds = new Set(graph.nodes.map((n) => n.id));
+      const deletedPassages = new Map(graph.deletedPassages.map((passage) => [passage.id, passage]));
       const voices = new Map(graph.voices.map((voice) => [voice.id, voice]));
       const variables = buildVariableMap(graph);
 
@@ -266,7 +267,11 @@ export const GraphValidatorLive = Layer.succeed(GraphValidator, {
               severity: "error",
               nodeId: node.id,
               optionId: opt.id,
-              message: `Option "${opt.text.slice(0, 28)}" links to missing passage "${opt.targetId}".`,
+              message: `Option "${opt.text.slice(0, 28)}" in "${node.title}" leads to ${
+                deletedPassages.has(opt.targetId)
+                  ? `the deleted Passage "${deletedPassages.get(opt.targetId)!.title}"`
+                  : "a Passage that doesn't exist"
+              }.`,
             });
           }
 

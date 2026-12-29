@@ -1,0 +1,453 @@
+import type { Scene } from "../domain/schema";
+import {
+  type Cell, type Content, type Edit, type OptionRecord, type PassageRecord, applyEdits, createSceneReader, editsBetween, optionsOf, readCell, same, sameCell,
+} from "./content";
+import { type TextOwner, type TextUpdate, createTexts } from "./texts";
+
+/** Thrown by `save` when the connection broke, so it isn't known whether the edits arrived. */
+export class Interrupted extends Error {}
+
+/** What the session needs from the server. */
+export type Store = {
+  /**
+   * Saves all of it or none. Once it resolves, the session has received the result. Saving the same
+   * twice does no harm. Fails with `Interrupted`, or with why the server refused.
+   */
+  save: (edits: ReadonlyArray<Edit>, texts: ReadonlyArray<TextUpdate>) => Promise<void>;
+  /** Every update the server has to the texts, for starting over. */
+  texts: () => Iterable<TextUpdate>;
+};
+
+export type EditingHandlers = {
+  /** Something about the scene or status may be different. Comes once for changes made together. */
+  changed: () => void;
+  /** Something the person should know about what they just did. */
+  note: (message: string) => void;
+  /** Who someone else is. Undefined for the person themselves. */
+  nameOf: (userId: string) => string | undefined;
+};
+
+export type EditingStatus = {
+  /** Paused is when it has taken so long to reconnect that nothing more can be changed. */
+  saving: "saved" | "saving" | "reconnecting" | "paused";
+  canEdit: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+};
+
+/** While typing, waits this long for more before saving. */
+const TYPING_PAUSE_MS = 300;
+/** Typing in the same field within this time of the last key is undone together with it. */
+const BURST_MS = 1000;
+/** Working on for longer without a connection could put old changes on top of others' newer ones. */
+const OFFLINE_GRACE_MS = 10_000;
+const MAX_STEPS = 100;
+
+type Change = Cell & { before: unknown; after: unknown };
+/** One thing the person did. */
+type Step =
+  | { kind: "changes"; changes: Change[]; at: number }
+  /** New Passages and Response Options, as they were made. */
+  | { kind: "created"; created: { of: TextOwner; id: string; as: unknown }[] }
+  /** A burst of typing. What it changed is kept with the text. */
+  | { kind: "text"; of: TextOwner; id: string };
+
+/**
+ * Someone editing a Conversation that others may be editing too. Shows what the server has plus
+ * what the person changed since, saves that by itself, and undoes only what they did.
+ */
+export function createEditingSession(initial: Content, store: Store, on: EditingHandlers) {
+  let server = initial;
+  let unsent: Edit[] = [];
+  let sending: { edits: Edit[]; texts: TextUpdate[] } | undefined;
+  let past: Step[] = [];
+  let future: Step[] = [];
+
+  let mayWrite = false;
+  let connected = true;
+  let paused = false;
+  let closed = false;
+  let pauseTimer: ReturnType<typeof setTimeout> | undefined;
+  let sendTimer: ReturnType<typeof setTimeout> | undefined;
+  let settled: (() => void)[] = [];
+
+  let telling = false;
+  const changed = () => {
+    shown = undefined;
+    if (telling || closed) return;
+    telling = true;
+    queueMicrotask(() => {
+      telling = false;
+      if (!closed) on.changed();
+    });
+  };
+
+  const texts = createTexts(changed);
+  const readScene = createSceneReader();
+  let shown: { content: Content; scene: Scene } | undefined;
+  const contentNow = () => applyEdits(server, [...(sending?.edits ?? []), ...unsent]);
+  const current = () => {
+    if (!shown) {
+      const content = contentNow();
+      shown = { content, scene: readScene(content, texts.read, on.nameOf) };
+    }
+    return shown;
+  };
+
+  const canEdit = () => mayWrite && !paused && !closed;
+  const allSaved = () => !sending && unsent.length === 0 && !texts.hasUnsent();
+
+  // ---- Saving ----
+
+  const send = () => {
+    clearTimeout(sendTimer);
+    sendTimer = undefined;
+    if (sending || !connected) return;
+    if (allSaved()) {
+      for (const done of settled.splice(0)) done();
+      return;
+    }
+    const batch = { edits: unsent, texts: texts.takeUnsent() };
+    sending = batch;
+    unsent = [];
+    store.save(batch.edits, batch.texts).then(
+      () => {
+        sending = undefined;
+        if (closed) return;
+        changed();
+        // What was typed meanwhile waits for its own pause.
+        if (sendTimer === undefined) send();
+      },
+      (error: unknown) => {
+        sending = undefined;
+        if (closed) return;
+        changed();
+        if (error instanceof Interrupted) {
+          unsent = [...batch.edits, ...unsent];
+          texts.putBack(batch.texts);
+          // The connection may be back already. If the session hasn't heard that it broke, this
+          // tries again until it has.
+          sendSoon(true);
+        } else {
+          startOver();
+          on.note(`This couldn't be saved: ${error instanceof Error ? error.message : String(error)}`);
+          for (const done of settled.splice(0)) done();
+        }
+      },
+    );
+  };
+
+  /** Back to what the server has. Anything after a refused edit may have built on it. */
+  const startOver = () => {
+    clearTimeout(sendTimer);
+    sendTimer = undefined;
+    unsent = [];
+    past = [];
+    future = [];
+    texts.clear();
+    for (const { of, id, update } of store.texts()) texts.receive(of, id, update);
+    changed();
+  };
+
+  const sendSoon = (typing: boolean) => {
+    clearTimeout(sendTimer);
+    sendTimer = undefined;
+    if (typing) sendTimer = setTimeout(send, TYPING_PAUSE_MS);
+    else send();
+  };
+
+  const queue = (edits: ReadonlyArray<Edit>) => {
+    for (const edit of edits) {
+      // A value replaces the one that was still waiting. What decides whether later edits are
+      // allowed keeps its order.
+      const orderMatters = edit.field === "created" || edit.field === "deleted" || edit.field === "entryPoint";
+      if (!orderMatters) unsent = unsent.filter((waiting) => !sameCell(waiting, edit));
+      unsent.push(edit);
+    }
+  };
+
+  // ---- Undo ----
+
+  const remember = (step: Step) => {
+    past = [...past.slice(1 - MAX_STEPS), step];
+    future = [];
+    texts.forgetRedo();
+  };
+
+  const rememberChanges = (changes: Change[], typing: boolean) => {
+    const last = past.at(-1);
+    const now = Date.now();
+    if (typing && last?.kind === "changes" && now - last.at < BURST_MS && last.changes.length === 1 && sameCell(last.changes[0], changes[0])) {
+      last.changes = [{ ...last.changes[0], after: changes[0].after }];
+      last.at = now;
+      if (same(last.changes[0].before, last.changes[0].after)) past = past.slice(0, -1);
+      future = [];
+      texts.forgetRedo();
+    } else {
+      // Something later than now, so that a click is never taken for more of the same typing.
+      remember({ kind: "changes", changes, at: typing ? now : -Infinity });
+    }
+  };
+
+  /** Everything in a Passage or Response Option that someone could have changed. */
+  const snapshot = (content: Content, of: TextOwner, id: string): unknown => {
+    const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<PassageRecord & OptionRecord>) => rest;
+    const optionAs = (option: OptionRecord & { id: string }) => ({ ...strip(option), text: texts.read("option", option.id) });
+    if (of === "option") {
+      const option = content.options.get(id);
+      return option && optionAs({ id, ...option });
+    }
+    const passage = content.passages.get(id);
+    return passage && { ...strip(passage), text: texts.read("passage", id), options: optionsOf(content, id).map(optionAs) };
+  };
+
+  const whoChanged = (content: Content, of: Edit["of"], id: string | undefined) => {
+    const by = of === "conversation" ? undefined : (of === "passage" ? content.passages : content.options).get(id!)?.changedBy;
+    return by === undefined ? undefined : on.nameOf(by);
+  };
+
+  const isGone = (content: Content, of: TextOwner, id: string): boolean => {
+    const record = of === "passage" ? content.passages.get(id) : content.options.get(id);
+    if (!record || record.deleted) return true;
+    return "passageId" in record && isGone(content, "passage", record.passageId);
+  };
+
+  /** Why each part of a step stays as it is. */
+  type Skipped = string[];
+
+  const stepChanges = (step: Extract<Step, { kind: "changes" }>, back: boolean, skipped: Skipped): Step | undefined => {
+    const done: Change[] = [];
+    // Backwards when undoing, as the later ones may build on the earlier ones.
+    for (const change of back ? step.changes.toReversed() : step.changes) {
+      const [from, to] = back ? [change.after, change.before] : [change.before, change.after];
+      const { of, id, field } = change;
+      const content = contentNow();
+      const what = FIELD_NAMES[field];
+      const now = readCell(content, change);
+      if (field === "deleted") {
+        if (now === to) continue;
+        if (of === "option" && isGone(content, "passage", content.options.get(id!)!.passageId)) {
+          skipped.push("The Passage it's in was deleted.");
+          continue;
+        }
+        if (to === true && content.entryPoint === id) {
+          skipped.push("That Passage is the Entry Point now.");
+          continue;
+        }
+      } else if (of !== "conversation" && isGone(content, of, id!)) {
+        skipped.push(`What had this ${what} was deleted.`);
+        continue;
+      } else if (!same(now, from)) {
+        if (!same(now, to)) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has changed this ${what} since.`);
+        continue;
+      } else if (field === "entryPoint" && isGone(content, "passage", to as string)) {
+        skipped.push("The previous Entry Point was deleted.");
+        continue;
+      }
+      queue([{ of, id, field, value: to } as Edit]);
+      done.push(change);
+    }
+    if (done.length === 0) return undefined;
+    return { kind: "changes", changes: back ? done.reverse() : done, at: -Infinity };
+  };
+
+  const stepCreated = (step: Extract<Step, { kind: "created" }>, back: boolean, skipped: Skipped): Step | undefined => {
+    const { content } = current();
+    const done = step.created.filter(({ of, id, as }) => {
+      if (!back) return !!(of === "passage" ? content.passages : content.options).get(id)?.deleted;
+      if (isGone(content, of, id)) return false;
+      const what = of === "passage" ? "Passage" : "Response Option";
+      if (content.entryPoint === id) skipped.push("That Passage is the Entry Point now.");
+      else if (!same(snapshot(content, of, id), as)) skipped.push(`Someone else has worked on that new ${what}. You can still delete it.`);
+      else return true;
+      return false;
+    });
+    queue(done.map(({ of, id }): Edit => ({ of, id, field: "deleted", value: back })));
+    return done.length > 0 ? { kind: "created", created: done } : undefined;
+  };
+
+  const stepText = (step: Extract<Step, { kind: "text" }>, back: boolean, skipped: Skipped): Step | undefined => {
+    if (isGone(current().content, step.of, step.id)) {
+      skipped.push("What you typed that in was deleted.");
+      return undefined;
+    }
+    const bursts = back ? texts.undo(step.of, step.id) : texts.redo(step.of, step.id);
+    if (bursts === 0) {
+      skipped.push("Someone has replaced what you typed there.");
+      return undefined;
+    }
+    // Bursts with nothing left of them were passed over, so they're no longer steps of their own.
+    const from = back ? past : future;
+    for (let extra = bursts - 1; extra > 0; extra--) {
+      const at = from.findLastIndex((other) => other.kind === "text" && other.of === step.of && other.id === step.id);
+      if (at >= 0) from.splice(at, 1);
+    }
+    return step;
+  };
+
+  const move = (back: boolean) => {
+    const from = back ? past : future;
+    if (!canEdit() || from.length === 0) return;
+    const step = from.pop()!;
+    const skipped: Skipped = [];
+    const done =
+      step.kind === "changes" ? stepChanges(step, back, skipped)
+      : step.kind === "created" ? stepCreated(step, back, skipped)
+      : stepText(step, back, skipped);
+    if (done) (back ? future : past).push(done);
+    changed();
+    sendSoon(false);
+    const [reason] = skipped;
+    if (skipped.length === 1) on.note(done ? `Part of this wasn't ${back ? "undone" : "redone"}. ${reason}` : `Nothing was ${back ? "undone" : "redone"}. ${reason}`);
+    else if (reason) on.note(`${skipped.length} things weren't ${back ? "undone" : "redone"}, because they have changed since.`);
+  };
+
+  // ---- What the page can do ----
+
+  return {
+    scene: () => current().scene,
+    status: (): EditingStatus => ({
+      saving: paused ? "paused" : !connected ? "reconnecting" : allSaved() ? "saved" : "saving",
+      canEdit: canEdit(),
+      canUndo: canEdit() && past.length > 0,
+      canRedo: canEdit() && future.length > 0,
+    }),
+
+    /** Makes the scene what `update` returns. All of it is one step to undo, except that each text is its own. */
+    change: (update: (scene: Scene) => Scene) => {
+      if (!canEdit()) return;
+      const before = current();
+      const difference = editsBetween(before.content, before.scene, update(before.scene));
+      const { edits } = difference;
+      if (edits.length === 0 && difference.texts.length === 0) return;
+
+      const created = edits.filter((edit) => edit.field === "created");
+      const isNew = (of: string, id: string | undefined) =>
+        created.some((edit) => edit.id === id && edit.of === of) ||
+        (of === "option" && created.some((edit) => edit.of === "passage" && after.options.get(id!)?.passageId === edit.id));
+      queue(edits);
+      shown = undefined;
+      for (const edit of created) texts.open(edit.of, edit.id);
+      const after = contentNow();
+
+      let typing = true;
+      for (const { of, id, text } of difference.texts) {
+        if (isNew(of, id)) {
+          texts.start(of, id, text);
+          continue;
+        }
+        const last = past.at(-1);
+        const sameBurst = last?.kind === "text" && last.of === of && last.id === id;
+        if (texts.type(of, id, text, sameBurst)) remember({ kind: "text", of, id });
+        else if (future.length > 0) {
+          future = [];
+          texts.forgetRedo();
+        }
+      }
+      if (edits.length > 0) {
+        const changes = edits
+          .filter((edit) => edit.field !== "created" && !isNew(edit.of, "id" in edit ? edit.id : undefined))
+          .map((edit): Change => ({
+            of: edit.of, id: "id" in edit ? edit.id : undefined, field: edit.field,
+            before: readCell(before.content, edit), after: edit.value,
+          }));
+        typing = created.length === 0 && changes.length === 1 && isTyping(changes[0]);
+        if (changes.length > 0) rememberChanges(changes, typing);
+        // Options of a new Passage go away with it.
+        const tops = created.filter((edit) => edit.of === "passage" || !isNew("passage", edit.value));
+        if (tops.length > 0) {
+          remember({ kind: "created", created: tops.map(({ of, id }) => ({ of, id, as: snapshot(after, of, id) })) });
+        }
+      }
+      changed();
+      sendSoon(typing);
+    },
+    restorePassage: (id: string) => {
+      if (!canEdit() || !current().content.passages.get(id)?.deleted) return;
+      queue([{ of: "passage", id, field: "deleted", value: false }]);
+      rememberChanges([{ of: "passage", id, field: "deleted", before: true, after: false }], false);
+      changed();
+      sendSoon(false);
+    },
+    undo: () => move(true),
+    redo: () => move(false),
+
+    // ---- What the connection tells it ----
+
+    /** Everything the server has now, apart from texts. */
+    receive: (content: Content) => {
+      server = content;
+      changed();
+    },
+    receiveText: texts.receive,
+    /** Whether the person wrote or received any of this Passage's text. */
+    knowsPassage: (id: string) => texts.has("passage", id),
+    setMayWrite: (may: boolean) => {
+      if (may === mayWrite) return;
+      mayWrite = may;
+      changed();
+    },
+    setConnected: (now: boolean) => {
+      if (now === connected) return;
+      connected = now;
+      clearTimeout(pauseTimer);
+      if (now) {
+        paused = false;
+        send();
+      } else {
+        pauseTimer = setTimeout(() => {
+          paused = true;
+          changed();
+        }, OFFLINE_GRACE_MS);
+      }
+      changed();
+    },
+    /** Resolves once everything is saved, or can't be. */
+    flush: () =>
+      new Promise<void>((resolve) => {
+        settled.push(resolve);
+        send();
+      }),
+    close: () => {
+      closed = true;
+      clearTimeout(pauseTimer);
+      clearTimeout(sendTimer);
+      texts.clear();
+    },
+  };
+}
+
+export type EditingSession = ReturnType<typeof createEditingSession>;
+
+const FIELD_NAMES: Record<string, string> = {
+  name: "name",
+  entryPoint: "Entry Point",
+  title: "title",
+  voiceId: "Voice",
+  skillCheck: "Skill Check",
+  position: "position",
+  place: "order",
+  targetId: "link",
+  toneTag: "Tone Tag",
+  condition: "Condition",
+  mutations: "list of State Mutations",
+  signals: "list of Signals",
+};
+
+/** Whether a change looks like someone typing, who may go on, and not like a click. */
+function isTyping({ field, before, after }: Change): boolean {
+  switch (field) {
+    case "name": case "title": case "skillCheck": case "toneTag": return true;
+    case "condition": case "mutations": case "signals": return differsInOneValue(before, after);
+    default: return false;
+  }
+}
+
+function differsInOneValue(a: unknown, b: unknown): boolean {
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return typeof a === typeof b && (typeof a === "string" || typeof a === "number");
+  }
+  const [left, right] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  const different = [...new Set([...Object.keys(left), ...Object.keys(right)])].filter((key) => !same(left[key], right[key]));
+  return different.length === 1 && differsInOneValue(left[different[0]], right[different[0]]);
+}

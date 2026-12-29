@@ -1,10 +1,13 @@
-import * as Y from "yjs";
-import { computeAutoLayout } from "../domain/layout";
-import type { ConversationGraph, Definitions, PassageNode, StateValue, StateVariableScope, StateVariableType } from "../domain/schema";
+import type { ConversationGraph, Definitions, Scene, StateValue, StateVariableScope, StateVariableType } from "../domain/schema";
 import { EMPTY_GRAPH } from "../domain/seed";
+import type { Content } from "../editing/content";
+import { type EditingSession, type EditingStatus, Interrupted, createEditingSession } from "../editing/session";
+import type { TextUpdate } from "../editing/texts";
 import { DbConnection } from "../spacetime_bindings";
-import type { MyConversation, Passage, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
-import { readPassage, readStateVariable, readVoice, storeValue, storeVariableType } from "./dialogue";
+import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
+import {
+  readOption, readPassage, readStateVariable, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
+} from "./dialogue";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
@@ -50,29 +53,26 @@ export type StateVariableChange = Partial<
   Pick<NewStateVariable, "name" | "enumValues" | "defaultValue" | "autoReset" | "description">
 >;
 
-export type ConversationHandlers = {
-  /** The whole Conversation, once all of its text is here. */
-  opened: (graph: ConversationGraph, info: ConversationInfo) => void;
-  /** Its name, sharing, or the person's own Access changed. */
-  changed: (info: ConversationInfo) => void;
+/** What the person sees of a Conversation. */
+export type ConversationState =
+  | { phase: "loading" }
   /** It doesn't exist, or the person has no Access to it, or has just lost it. */
-  shut: () => void;
-  passageDeleted: (passageId: string) => void;
-  passageRestored: (passage: PassageNode) => void;
-  text: (passageId: string, text: string) => void;
-  /** The Voices or State Variables changed. */
-  definitions: (definitions: Definitions) => void;
+  | { phase: "shut" }
+  | ({ phase: "open"; info: ConversationInfo; graph: ConversationGraph } & EditingStatus);
+
+export type ConversationHandlers = {
+  changed: (state: ConversationState) => void;
   /** Where everyone else is. */
   presence: (presence: Presence[]) => void;
+  /** Something the person should know about what they just did. */
+  note: (message: string) => void;
+  /** Something is wrong with the connection itself. Empty once it's fine again. */
   error: (message: string) => void;
 };
 
-export type ConversationSession = {
-  setText: (passageId: string, text: string) => void;
+export type ConversationSession = Pick<EditingSession, "change" | "restorePassage" | "undo" | "redo"> & {
   /** Shows others where the person is. Without a place, they're hidden. */
   setPlace: (place: Place | undefined) => void;
-  deletePassage: (passageId: string) => void;
-  restorePassage: (passageId: string) => void;
   // These fail with a message for the person when the server refuses.
   /** Gives the new Voice's id. */
   createVoice: (voice: NewVoice) => Promise<string | undefined>;
@@ -84,68 +84,51 @@ export type ConversationSession = {
   deleteStateVariable: (variableId: string) => Promise<void>;
   restoreStateVariable: (variableId: string) => Promise<void>;
   setProfile: (profile: Profile) => void;
+  /** Saves what's still waiting now, and not after the person stops typing. */
+  flush: () => void;
+  /** Lets go of the Conversation, once what's still waiting is saved. */
   close: () => void;
 };
 
 const PRESENCE_COLORS = ["#e6bb62", "#73c7e8", "#c29bf2", "#ed8973"];
 
-/** Passages made in the editor have made-up ids until the server can store them. */
-const isStored = (passageId: string) => /^\d+$/.test(passageId);
+/** How long closing may take to save the last changes. */
+const LAST_SAVE_MS = 3000;
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** What the SDK says when a call's connection broke, before or after the server got it. */
+const LOST_CALLS = ["DisconnectedError", "UnknownCallResultError"];
 
 /** Opens one Conversation and keeps it live until closed. */
 export function openConversation(
-  target: Server & { token: string; conversationId: bigint; profile: Profile },
+  target: Server & {
+    token: string;
+    /** For reconnecting later, when the first one has expired. */
+    freshToken?: () => Promise<string>;
+    conversationId: bigint;
+    profile: Profile;
+  },
   on: ConversationHandlers,
 ): ConversationSession {
   const { conversationId } = target;
-  const docs = new Map<string, Y.Doc>();
-  /** Passages whose text we've subscribed to, and whether it has arrived. */
-  const texts = new Map<string, boolean>();
-  /** What the page was last told. */
-  let state: "loading" | "open" | "shut" = "loading";
+  /** Passages whose texts we've subscribed to, and whether they have arrived. */
+  const loadedTexts = new Map<string, boolean>();
+  let editing: EditingSession | undefined;
+  let phase: ConversationState["phase"] = "loading";
   let info: ConversationInfo | undefined;
-  let livePassages = new Set<string>();
-  let definitions = "";
+  let definitions: Definitions = { voices: [], stateVariables: [] };
+  let subtitle = "";
 
   let profile = target.profile;
   let connected = false;
+  let watching = false;
   let closed = false;
   let syncing = false;
+  let place: Place | undefined;
   let lastPlace = "";
 
-  const passages = () => [...connection.db.conversationPassages.iter()];
-  const options = () => [...connection.db.conversationPassageOptions.iter()];
-
-  const loadText = (passageId: string) => {
-    docs.get(passageId)?.destroy();
-    const doc = new Y.Doc();
-    for (const row of connection.db.passageText.iter()) {
-      if (String(row.passageId) === passageId) Y.applyUpdate(doc, row.update, "remote");
-    }
-    const text = doc.getText("text");
-    text.observe(() => on.text(passageId, text.toString()));
-    doc.on("update", (update: Uint8Array, origin: unknown) => {
-      if (origin === "remote") return;
-      connection.reducers.appendPassageTextUpdate({ passageId: BigInt(passageId), update }).catch((error: unknown) => {
-        if (closed || state !== "open") return;
-        // The server doesn't have this edit, so don't go on showing it.
-        loadText(passageId);
-        on.text(passageId, docs.get(passageId)!.getText("text").toString());
-        on.error(`Could not save passage text: ${messageOf(error)}`);
-      });
-    });
-    docs.set(passageId, doc);
-  };
-
-  const dropTexts = () => {
-    for (const doc of docs.values()) doc.destroy();
-    docs.clear();
-  };
-
-  const toNode = (passage: Passage, live: Set<string>): PassageNode =>
-    readPassage(passage, docs.get(String(passage.passageId))?.getText("text").toString() ?? "", options(), live);
+  const readTextUpdate = (row: PassageText): TextUpdate => row.passageOptionId === undefined
+    ? { of: "passage", id: String(row.passageId), update: row.update }
+    : { of: "option", id: String(row.passageOptionId), update: row.update };
 
   const readDefinitions = (): Definitions => {
     const voices = [...connection.db.conversationVoices.iter()].map((row) => readVoice(row, target.uri));
@@ -157,63 +140,93 @@ export function openConversation(
     return { voices: voices.sort(byAge), stateVariables: stateVariables.sort(byAge) };
   };
 
-  /** Compares what the server has with what the page was last told, and tells it the difference. */
+  const tell = () => {
+    if (closed) return;
+    if (phase !== "open" || !editing || !info) return on.changed({ phase: phase === "shut" ? "shut" : "loading" });
+    on.changed({ phase, info, graph: conversationGraph(subtitle, definitions, editing.scene()), ...editing.status() });
+  };
+
+  /** Rows by the object the SDK keeps them as, which stays the same for as long as they do. */
+  const readRow = remembering();
+
+  /** Passes on what the server has now. */
   const sync = () => {
     const current = [...connection.db.openConversation.iter()].find((row) => row.conversationId === conversationId);
     if (!current) {
-      if (state === "shut") return;
-      state = "shut";
+      if (phase === "shut") return;
+      phase = "shut";
       info = undefined;
       lastPlace = "";
-      dropTexts();
-      on.shut();
+      editing?.close();
+      editing = undefined;
+      tell();
       return;
     }
 
     // Deleted Passages too, so that restoring one brings its whole text back.
-    const unread = passages().map((passage) => String(passage.passageId)).filter((id) => !texts.has(id));
+    const passages = [...connection.db.conversationPassages.iter()];
+    const unread = passages.map((passage) => String(passage.passageId)).filter((id) => !loadedTexts.has(id));
     if (unread.length > 0) {
-      for (const id of unread) texts.set(id, false);
+      for (const id of unread) loadedTexts.set(id, false);
       connection
         .subscriptionBuilder()
         .onApplied(() => {
-          for (const id of unread) texts.set(id, true);
+          for (const id of unread) loadedTexts.set(id, true);
           scheduleSync();
         })
         .onError((ctx) => on.error(`Could not load passage text: ${ctx.event?.message ?? "unknown error"}`))
         .subscribe(unread.map((id) => `SELECT * FROM passage_text(${id})`));
     }
-    // Showing a Passage before its text would let someone type over what they can't see.
-    const ready = passages().filter((passage) => texts.get(String(passage.passageId)));
-    if (state !== "open" && ready.length < passages().length) return;
-    for (const passage of ready) {
-      if (!docs.has(String(passage.passageId))) loadText(String(passage.passageId));
-    }
+    // Showing a Passage before its text would let someone type over what they can't see. One that
+    // the person made themselves is theirs to type in right away.
+    const ready = passages.filter(({ passageId }) =>
+      loadedTexts.get(String(passageId)) || editing?.knowsPassage(String(passageId)));
+    if (phase !== "open" && ready.length < passages.length) return;
 
-    const live = ready.filter((passage) => passage.deleted === undefined);
-    const liveIds = new Set(live.map((passage) => String(passage.passageId)));
     if (current.access.tag !== info?.access.tag || current.gameAccess.tag !== info.gameAccess.tag) lastPlace = "";
-    const changed = info !== undefined && fingerprint(info) !== fingerprint(current);
     info = current;
+    subtitle = `Conversation ${current.conversationId}`;
     const nextDefinitions = readDefinitions();
-    const definitionsChanged = JSON.stringify(nextDefinitions) !== definitions;
-    definitions = JSON.stringify(nextDefinitions);
-
-    if (state !== "open") {
-      state = "open";
-      livePassages = liveIds;
-      on.opened(conversationGraph(current, nextDefinitions, live.map((passage) => toNode(passage, liveIds))), current);
-      return;
+    if (JSON.stringify(nextDefinitions) !== JSON.stringify(definitions)) definitions = nextDefinitions;
+    const content: Content = {
+      name: current.name,
+      entryPoint: String(current.entryPoint),
+      passages: new Map(ready.map((row) => [String(row.passageId), readRow(row, readPassage)])),
+      options: new Map([...connection.db.conversationPassageOptions.iter()]
+        .map((row) => [String(row.passageOptionId), readRow(row, readOption)])),
+    };
+    if (editing) {
+      editing.receive(content);
+    } else {
+      editing = startEditing(content);
+      for (const row of connection.db.passageText.iter()) {
+        const { of, id, update } = readTextUpdate(row);
+        editing.receiveText(of, id, update);
+      }
     }
-    const before = livePassages;
-    livePassages = liveIds;
-    if (changed) on.changed(current);
-    if (definitionsChanged) on.definitions(nextDefinitions);
-    for (const id of before) if (!liveIds.has(id)) on.passageDeleted(id);
-    for (const passage of live) {
-      if (!before.has(String(passage.passageId))) on.passageRestored(toNode(passage, liveIds));
-    }
+    editing.setMayWrite(current.access.tag === "Write");
+    if (phase === "open") return; // The editing session says when to look again.
+    phase = "open";
+    tell();
   };
+
+  const startEditing = (content: Content) => createEditingSession(content, {
+    save: async (edits, texts) => {
+      const all = [...edits.map(storeEdit), ...texts.map(storeTextUpdate)];
+      await connection.reducers.editConversation({ conversationId, edits: all }).catch((error: unknown) => {
+        throw error instanceof Error && LOST_CALLS.includes(error.name) ? new Interrupted() : error;
+      });
+      // The rows are here by now, but may not have been passed on yet.
+      if (syncing && !closed) sync();
+    },
+    texts: () => [...connection.db.passageText.iter()].map(readTextUpdate),
+  }, {
+    changed: tell,
+    note: (message) => { if (!closed) on.note(message); },
+    nameOf: (userId) => userId === String(info?.userId)
+      ? undefined
+      : [...connection.db.conversationEditors.iter()].find((each) => String(each.userId) === userId)?.label ?? "Someone",
+  });
 
   // One change can touch several views, so look once they've all been updated.
   const scheduleSync = () => {
@@ -245,86 +258,98 @@ export function openConversation(
     .withUri(target.uri)
     .withDatabaseName(target.database)
     .withToken(target.token)
+    .withAutomaticReconnect({ minDelayMs: 500, maxDelayMs: 5000 })
+    .withTokenProvider(target.freshToken ?? (async () => target.token))
     .onConnect((conn) => {
       connected = true;
       sendProfile(conn, profile);
       conn
         .subscriptionBuilder()
+        // Again after each reconnect, once everything is up to date.
         .onApplied(() => {
-          for (const view of [
-            conn.db.openConversation,
-            conn.db.conversationPassages,
-            conn.db.conversationVoices,
-            conn.db.conversationStateVariables,
-          ]) {
-            view.onInsert(scheduleSync);
-            view.onDelete(scheduleSync);
-          }
-          conn.db.conversationPresence.onInsert(emitPresence);
-          conn.db.conversationPresence.onDelete(emitPresence);
-          conn.db.passageText.onInsert((_ctx, row) => {
-            const doc = docs.get(String(row.passageId));
-            if (doc) Y.applyUpdate(doc, row.update, "remote");
-          });
-          scheduleSync();
+          if (!watching) watch(conn);
+          watching = true;
+          sync();
+          editing?.setConnected(true);
+          lastPlace = "";
+          publishPlace();
           emitPresence();
+          on.error("");
         })
         .onError((ctx) => on.error(`SpacetimeDB subscription failed: ${ctx.event?.message ?? "unknown error"}`))
         .subscribe([
           `SELECT * FROM open_conversation(${conversationId})`,
           `SELECT * FROM conversation_passages(${conversationId})`,
           `SELECT * FROM conversation_passage_options(${conversationId})`,
+          `SELECT * FROM conversation_editors(${conversationId})`,
           `SELECT * FROM conversation_voices(${conversationId})`,
           `SELECT * FROM conversation_state_variables(${conversationId})`,
           `SELECT * FROM conversation_presence(${conversationId})`,
         ]);
     })
-    .onConnectError((_ctx, error) => on.error(`SpacetimeDB connection failed: ${error.message}`))
+    .onDisconnect((_ctx, error, nextAttempt) => {
+      if (closed) return;
+      editing?.setConnected(false);
+      on.presence([]);
+      if (nextAttempt === undefined) {
+        on.error(`The connection was lost${error ? ` (${error.message})` : ""}. Reload the page to go on.`);
+      }
+    })
+    .onConnectError((_ctx, error, nextAttempt) => {
+      if (!closed && nextAttempt === undefined) on.error(`SpacetimeDB connection failed: ${error.message}`);
+    })
     .build();
 
+  const watch = (conn: DbConnection) => {
+    for (const view of [
+      conn.db.openConversation,
+      conn.db.conversationPassages,
+      conn.db.conversationPassageOptions,
+      conn.db.conversationEditors,
+      conn.db.conversationVoices,
+      conn.db.conversationStateVariables,
+    ]) {
+      view.onInsert(scheduleSync);
+      view.onDelete(scheduleSync);
+    }
+    conn.db.conversationPresence.onInsert(emitPresence);
+    conn.db.conversationPresence.onDelete(emitPresence);
+    conn.db.passageText.onInsert((_ctx, row) => {
+      const { of, id, update } = readTextUpdate(row);
+      editing?.receiveText(of, id, update);
+    });
+  };
+
+  const canWrite = () => info?.access.tag === "Write";
+
   /** The server decides. This only avoids asking for what it would refuse. */
-  const mayShow = (place: Place) =>
-    place.subject === "passage" ? canWrite() && isStored(place.id) : info?.gameAccess.tag === "Write" || canWrite();
+  const mayShow = (to: Place) => canWrite() || (to.subject !== "passage" && info?.gameAccess.tag === "Write");
+
+  const publishPlace = () => {
+    const next = place ? JSON.stringify(place) : "";
+    if (closed || phase !== "open" || next === lastPlace) return;
+    if (place && !mayShow(place)) return;
+    lastPlace = next;
+    connection.reducers.publishPresence({ conversationId, place: place && storePlace(place) }).catch(() => {
+      // Only decoration for others. Try again the next time they move.
+      lastPlace = "";
+    });
+  };
 
   /** Changes to what the whole Game shares, or to the Conversation's own State Variables. */
   const define = async (change: (gameId: bigint) => Promise<void>) => {
-    if (closed || state !== "open" || !info) throw new Error("The Conversation isn't open.");
+    if (closed || phase !== "open" || !info) throw new Error("The Conversation isn't open.");
     await change(info.gameId);
   };
 
-  const canWrite = () => !closed && state === "open" && info?.access.tag === "Write";
-
   return {
-    setText: (passageId, text) => {
-      const doc = docs.get(passageId);
-      if (doc && canWrite()) replaceText(doc, text);
-    },
-    setPlace: (place) => {
-      const next = place ? JSON.stringify(place) : "";
-      if (closed || state !== "open" || next === lastPlace) return;
-      if (place && !mayShow(place)) return;
-      lastPlace = next;
-      connection.reducers.publishPresence({ conversationId, place: place && storePlace(place) }).catch(() => {
-        // Only decoration for others. Try again the next time they move.
-        lastPlace = "";
-      });
-    },
-    deletePassage: (passageId) => {
-      if (!canWrite() || !isStored(passageId)) return;
-      connection.reducers.deletePassage({ passageId: BigInt(passageId) }).catch((error: unknown) => {
-        if (closed || state !== "open") return;
-        const passage = passages().find((row) => String(row.passageId) === passageId);
-        if (passage && passage.deleted === undefined) on.passageRestored(toNode(passage, livePassages));
-        on.error(`Could not delete the Passage: ${messageOf(error)}`);
-      });
-    },
-    restorePassage: (passageId) => {
-      if (!canWrite() || !isStored(passageId)) return;
-      connection.reducers.restorePassage({ passageId: BigInt(passageId) }).catch((error: unknown) => {
-        if (closed || state !== "open") return;
-        if (!livePassages.has(passageId)) on.passageDeleted(passageId);
-        on.error(`Could not restore the Passage: ${messageOf(error)}`);
-      });
+    change: (update) => editing?.change(update),
+    restorePassage: (passageId) => editing?.restorePassage(passageId),
+    undo: () => editing?.undo(),
+    redo: () => editing?.redo(),
+    setPlace: (next) => {
+      place = next;
+      publishPlace();
     },
     createVoice: async (voice) => {
       const before = new Set([...connection.db.conversationVoices.iter()].map((row) => row.voiceId));
@@ -378,50 +403,29 @@ export function openConversation(
       profile = next;
       if (connected && !closed) sendProfile(connection, next);
     },
+    flush: () => void editing?.flush(),
     close: () => {
       closed = true;
-      dropTexts();
-      connection.disconnect();
+      const giveUp = new Promise((resolve) => setTimeout(resolve, LAST_SAVE_MS));
+      void Promise.race([editing?.flush(), giveUp]).then(() => {
+        editing?.close();
+        connection.disconnect();
+      });
     },
   };
 }
 
-const fingerprint = (info: ConversationInfo) =>
-  JSON.stringify(info, (_key, value: unknown) => (typeof value === "bigint" ? String(value) : value));
-
-/** Changes only the part that differs, so that others' edits around it survive. */
-function replaceText(doc: Y.Doc, next: string) {
-  const text = doc.getText("text");
-  const current = text.toString();
-  if (current === next) return;
-  let prefix = 0;
-  while (prefix < current.length && prefix < next.length && current[prefix] === next[prefix]) prefix++;
-  let suffix = 0;
-  while (
-    suffix < current.length - prefix &&
-    suffix < next.length - prefix &&
-    current[current.length - 1 - suffix] === next[next.length - 1 - suffix]
-  ) suffix++;
-  doc.transact(() => {
-    const removed = current.length - prefix - suffix;
-    if (removed) text.delete(prefix, removed);
-    const inserted = next.slice(prefix, next.length - suffix);
-    if (inserted) text.insert(prefix, inserted);
-  }, "editor");
-}
-
-function conversationGraph(info: ConversationInfo, definitions: Definitions, nodes: PassageNode[]): ConversationGraph {
-  const entryPoint = info.entryPoint === undefined ? undefined : String(info.entryPoint);
-  const graph: ConversationGraph = {
-    ...EMPTY_GRAPH,
-    ...definitions,
-    title: info.name,
-    subtitle: `Conversation ${info.conversationId}`,
-    startNodeId: nodes.find((node) => node.id === entryPoint)?.id ?? nodes[0]?.id ?? "",
-    nodes,
+/** Reads each object once. */
+function remembering() {
+  const known = new WeakMap<object, unknown>();
+  return <Row extends object, Result>(row: Row, read: (row: Row) => Result): Result => {
+    if (!known.has(row)) known.set(row, read(row));
+    return known.get(row) as Result;
   };
-  return nodes.every((node) => node.position.x === 0 && node.position.y === 0) ? computeAutoLayout(graph) : graph;
 }
+
+const conversationGraph = (subtitle: string, definitions: Definitions, scene: Scene): ConversationGraph =>
+  ({ ...EMPTY_GRAPH, ...definitions, ...scene, subtitle });
 
 function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVariableOwner {
   switch (variable.scope) {

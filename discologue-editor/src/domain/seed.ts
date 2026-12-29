@@ -28,4 +28,5 @@ export const EMPTY_GRAPH: ConversationGraph = {
   stateVariables: [],
   voices: [],
   nodes: [],
+  deletedPassages: [],
 };

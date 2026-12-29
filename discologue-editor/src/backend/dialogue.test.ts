@@ -1,8 +1,9 @@
 import { BinaryReader, BinaryWriter } from "spacetimedb";
 import { describe, expect, it } from "vitest";
 import type { CompareOp, ConditionExpr, Signal, StateMutation, StateValue } from "../domain/schema";
+import type { Edit } from "../editing/content";
 import * as Stored from "../spacetime_bindings/types";
-import { readCondition, readMutation, readSignal, readStateVariable, readVoice, storeCondition, storeMutation, storeSignal } from "./dialogue";
+import { readCondition, readMutation, readSignal, readStateVariable, readVoice, storeCondition, storeEdit, storeMutation, storeSignal, storeTextUpdate } from "./dialogue";
 
 /** What's left of something after going to the server and back. */
 function send<T>(type: { serialize: (writer: BinaryWriter, value: T) => void; deserialize: (reader: BinaryReader) => T }, value: T): T {
@@ -66,6 +67,36 @@ describe("what the server stores", () => {
       ],
     };
     expect(readSignal(send(Stored.Signal, storeSignal(signal)))).toEqual(signal);
+  });
+
+  it("sends every kind of edit as the server knows it", () => {
+    const id = "9223372036854775807";
+    const passage = (change: object) => ({ tag: "Passage", value: { passageId: BigInt(id), change } });
+    const option = (change: object) => ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
+    const cases: [Edit, object][] = [
+      [{ of: "conversation", field: "name", value: "Pier" }, { tag: "Rename", value: "Pier" }],
+      [{ of: "conversation", field: "entryPoint", value: id }, { tag: "SetEntryPoint", value: BigInt(id) }],
+      [{ of: "passage", id, field: "created", value: true }, passage({ tag: "Create" })],
+      [{ of: "passage", id, field: "deleted", value: true }, passage({ tag: "Delete" })],
+      [{ of: "passage", id, field: "deleted", value: false }, passage({ tag: "Restore" })],
+      [{ of: "passage", id, field: "title", value: "" }, passage({ tag: "Title", value: "" })],
+      [{ of: "passage", id, field: "voiceId", value: null }, passage({ tag: "Voice", value: undefined })],
+      [{ of: "passage", id, field: "voiceId", value: "7" }, passage({ tag: "Voice", value: 7n })],
+      [{ of: "passage", id, field: "skillCheck", value: undefined }, passage({ tag: "SkillCheck", value: undefined })],
+      [{ of: "passage", id, field: "position", value: { x: -1.5, y: 2 } }, passage({ tag: "Position", value: { x: -1.5, y: 2 } })],
+      [{ of: "option", id, field: "created", value: "3" }, option({ tag: "Create", value: 3n })],
+      [{ of: "option", id, field: "deleted", value: true }, option({ tag: "Delete" })],
+      [{ of: "option", id, field: "deleted", value: false }, option({ tag: "Restore" })],
+      [{ of: "option", id, field: "place", value: 0.5 }, option({ tag: "Place", value: 0.5 })],
+      [{ of: "option", id, field: "targetId", value: null }, option({ tag: "Target", value: undefined })],
+      [{ of: "option", id, field: "toneTag", value: "Calm" }, option({ tag: "ToneTag", value: "Calm" })],
+      [{ of: "option", id, field: "condition", value: undefined }, option({ tag: "Condition", value: undefined })],
+      [{ of: "option", id, field: "mutations", value: [] }, option({ tag: "Mutations", value: [] })],
+      [{ of: "option", id, field: "signals", value: [] }, option({ tag: "Signals", value: [] })],
+    ];
+    for (const [edit, stored] of cases) expect(send(Stored.Edit, storeEdit(edit)), edit.field).toMatchObject(stored);
+    const update = new Uint8Array([1, 2]);
+    expect(send(Stored.Edit, storeTextUpdate({ of: "option", id, update }))).toEqual(option({ tag: "Text", value: update }));
   });
 
   it("says why a State Variable is gone", () => {

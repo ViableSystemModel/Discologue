@@ -1,0 +1,423 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PassageNode, ResponseOption, Scene } from "../domain/schema";
+import { type Content, type Edit, applyEdits, placesFor } from "./content";
+import { type EditingSession, Interrupted, createEditingSession } from "./session";
+import type { TextUpdate } from "./texts";
+
+/** The server, as far as an editing session can tell. Everyone hears of every edit at once. */
+function createServer() {
+  let content: Content = {
+    name: "Dockside",
+    entryPoint: "1",
+    passages: new Map(["1", "2", "3"].map((id, i) => [
+      id, { title: `P${id}`, voiceId: null, position: { x: i * 100, y: 0 }, deleted: false, createdAt: i },
+    ])),
+    options: new Map(["11", "12", "13"].map((id, i) => [
+      id, { passageId: "1", place: i, targetId: null, mutations: [], signals: [], deleted: false },
+    ])),
+  };
+  const texts: TextUpdate[] = [];
+  const everyone: { userId: string; session: EditingSession }[] = [];
+  const saves: { edits: ReadonlyArray<Edit>; texts: ReadonlyArray<TextUpdate> }[] = [];
+  const server = {
+    saves,
+    content: () => content,
+    /** Set to make every save fail. `after` is when it did arrive, but nobody heard. */
+    failure: undefined as { with: Error; after?: boolean } | undefined,
+    join: (userId: string) => {
+      const notes: string[] = [];
+      const store = {
+        save: async (edits: ReadonlyArray<Edit>, updates: ReadonlyArray<TextUpdate>) => {
+          const { failure } = server;
+          if (failure && !failure.after) throw failure.with;
+          saves.push({ edits, texts: updates });
+          content = applyEdits(content, edits);
+          for (const edit of edits) {
+            if (edit.of === "conversation") continue;
+            const records = (edit.of === "passage" ? content.passages : content.options) as Map<string, object>;
+            records.set(edit.id, { ...records.get(edit.id), changedBy: userId });
+          }
+          texts.push(...updates);
+          for (const { session } of everyone) {
+            session.receive(content);
+            for (const { of, id, update } of updates) session.receiveText(of, id, update);
+          }
+          if (failure) throw failure.with;
+        },
+        texts: () => texts,
+      };
+      const session = createEditingSession(content, store, {
+        changed: () => {},
+        note: (message) => notes.push(message),
+        nameOf: (id) => (id === userId ? undefined : id),
+      });
+      for (const { of, id, update } of texts) session.receiveText(of, id, update);
+      session.setMayWrite(true);
+      everyone.push({ userId, session });
+
+      const passage = (id: string) => session.scene().nodes.find((node) => node.id === id)!;
+      const setPassage = (id: string, change: Partial<PassageNode>) =>
+        session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => (node.id === id ? { ...node, ...change } : node)) }));
+      return {
+        ...session,
+        notes,
+        passage,
+        setPassage,
+        ids: () => session.scene().nodes.map((node) => node.id),
+        options: (id = "1") => passage(id).options.map((option) => option.id),
+        setOption: (id: string, change: Partial<ResponseOption>) =>
+          setPassage("1", { options: passage("1").options.map((option) => (option.id === id ? { ...option, ...change } : option)) }),
+        add: (node: Partial<PassageNode> & { id: string }) =>
+          session.change((scene) => ({
+            ...scene, nodes: [...scene.nodes, { title: "", voiceId: null, text: "", position: { x: 0, y: 0 }, options: [], ...node }],
+          })),
+        remove: (id: string) =>
+          session.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => node.id !== id) })),
+      };
+    },
+  };
+  return server;
+}
+
+const option = (id: string, change: Partial<ResponseOption> = {}): ResponseOption =>
+  ({ id, text: "", targetId: null, mutations: [], signals: [], ...change });
+
+/** Long enough for typing to be saved, and for the next to count as another step. */
+const pause = () => vi.advanceTimersByTimeAsync(1100);
+
+let server: ReturnType<typeof createServer>;
+let ola: ReturnType<typeof server.join>;
+let ana: ReturnType<typeof server.join>;
+const scenes = (): Scene[] => [ola.scene(), ana.scene()].map(({ deletedPassages, ...scene }) => ({
+  ...scene, deletedPassages: deletedPassages.map(({ id, title }) => ({ id, title })),
+}));
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  server = createServer();
+  [ola, ana] = [server.join("Ola"), server.join("Ana")];
+});
+afterEach(() => {
+  // Whatever happened, both see the same in the end.
+  const [one, other] = scenes();
+  expect(one).toEqual(other);
+  vi.useRealTimers();
+});
+
+describe("saving", () => {
+  it("shows a change at once, saves clicks right away and typing after a pause", async () => {
+    ola.setPassage("1", { voiceId: "7" });
+    expect(ola.status().saving).toBe("saving");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ana.passage("1").voiceId).toBe("7");
+    expect(ola.status().saving).toBe("saved");
+
+    for (const title of ["H", "Ha", "Har"]) {
+      ola.setPassage("1", { title });
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    expect(ola.passage("1").title).toBe("Har");
+    expect(ana.passage("1").title).toBe("P1");
+    await vi.advanceTimersByTimeAsync(100);
+    expect(ana.passage("1").title).toBe("Har");
+    expect(server.saves).toHaveLength(2);
+    expect(server.saves[1].edits).toHaveLength(1);
+  });
+
+  it("keeps every kind of change, also in something new", async () => {
+    const mutations = [{ id: "m", variableId: "5", op: "increment" as const, value: 2 }];
+    const signals = [{ id: "s", name: "horn", fields: [{ name: "loud", value: true }] }];
+    const condition = { kind: "compare" as const, variableId: "5", op: "gte" as const, value: 1 };
+    ola.add({
+      id: "4", title: "New", text: "Hello", skillCheck: "Empathy", voiceId: "7", position: { x: 5, y: 6 },
+      options: [option("41", { text: "Go", targetId: "2", toneTag: "Calm", mutations, signals, condition }), option("42")],
+    });
+    ola.setOption("11", { targetId: "4" });
+    ola.change((scene) => ({ ...scene, title: "Pier", startNodeId: "4" }));
+    await pause();
+    expect(ana.scene()).toMatchObject({ title: "Pier", startNodeId: "4" });
+    expect(ana.passage("4")).toEqual(ola.passage("4"));
+    expect(ana.passage("4")).toMatchObject({ text: "Hello", skillCheck: "Empathy", options: [{ text: "Go", mutations, signals, condition }, {}] });
+    expect(ana.passage("1").options[0].targetId).toBe("4");
+  });
+
+  it("keeps both sides of what two people do at once", async () => {
+    ola.setPassage("1", { title: "Ola's" });
+    ana.setPassage("1", { position: { x: 9, y: 9 } });
+    ola.setPassage("1", { text: "The harbor sleeps." });
+    await pause();
+    ola.setPassage("1", { text: "Tonight, the harbor sleeps." });
+    ana.setPassage("1", { text: "The harbor sleeps. 🌊" });
+    ola.setOption("11", { text: "Wait" });
+    await pause();
+    expect(ola.passage("1")).toMatchObject({ title: "Ola's", position: { x: 9, y: 9 }, text: "Tonight, the harbor sleeps. 🌊" });
+    expect(ana.passage("1").options[0].text).toBe("Wait");
+  });
+
+  it("puts Response Options in the same order for everyone", async () => {
+    const reorder = (who: typeof ola, ids: string[]) =>
+      who.setPassage("1", { options: ids.map((id) => who.passage("1").options.find((each) => each.id === id)!) });
+    reorder(ola, ["13", "11", "12"]);
+    ana.setPassage("1", { options: [...ana.passage("1").options, option("14")] });
+    await pause();
+    expect(ola.options()).toEqual(["13", "11", "12", "14"]);
+    ola.undo();
+    await pause();
+    expect(ana.options()).toEqual(["11", "12", "13", "14"]);
+  });
+
+  it("goes back to what the server has when it refuses", async () => {
+    ola.setPassage("1", { text: "Kept" });
+    await pause();
+    server.failure = { with: new Error("You can read this Conversation, but not change it.") };
+    ola.setPassage("1", { title: "Refused", text: "Refused" });
+    ola.add({ id: "4" });
+    await pause();
+    expect(ola.passage("1")).toMatchObject({ title: "P1", text: "Kept" });
+    expect(ola.ids()).toEqual(["1", "2", "3"]);
+    expect(ola.notes).toEqual(["This couldn't be saved: You can read this Conversation, but not change it."]);
+    expect(ola.status()).toMatchObject({ saving: "saved", canUndo: false });
+  });
+
+  it("changes nothing without Write", () => {
+    ola.setMayWrite(false);
+    ola.setPassage("1", { title: "No" });
+    expect(ola.passage("1").title).toBe("P1");
+    expect(ola.status().saving).toBe("saved");
+  });
+});
+
+describe("a lost connection", () => {
+  it("sends everything again, whether or not it had arrived", async () => {
+    for (const after of [false, true]) {
+      server.failure = { with: new Interrupted(), after };
+      const id = after ? "5" : "4";
+      ola.add({ id, title: "Pier", text: "Fog", options: [option(`${id}1`)] });
+      ola.setConnected(false);
+      ola.setPassage(id, { text: "Thick fog" });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(ola.status()).toMatchObject({ saving: "reconnecting", canEdit: true });
+      server.failure = undefined;
+      ola.setConnected(true);
+      await pause();
+      expect(ana.passage(id)).toMatchObject({ title: "Pier", text: "Thick fog", options: [{ id: `${id}1` }] });
+      expect(ola.status().saving).toBe("saved");
+    }
+  });
+
+  it("sends again by itself when it hears late that a call was lost", async () => {
+    server.failure = { with: new Interrupted() };
+    ola.setPassage("1", { voiceId: "7" });
+    ola.setConnected(false);
+    ola.setConnected(true); // Before the failure is known.
+    await vi.advanceTimersByTimeAsync(0);
+    server.failure = undefined;
+    await pause();
+    expect(ana.passage("1").voiceId).toBe("7");
+    expect(ola.status().saving).toBe("saved");
+  });
+
+  it("stops taking changes after ten seconds, and keeps what was there", async () => {
+    ola.setConnected(false);
+    ola.setPassage("1", { title: "In time" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ola.status()).toMatchObject({ saving: "paused", canEdit: false });
+    ola.setPassage("1", { title: "Too late" });
+    ola.setConnected(true);
+    await pause();
+    expect(ana.passage("1").title).toBe("In time");
+    expect(ola.status()).toMatchObject({ saving: "saved", canEdit: true });
+  });
+
+  it("can wait until all is saved", async () => {
+    ola.setPassage("1", { title: "Last words" });
+    await ola.flush();
+    expect(ana.passage("1").title).toBe("Last words");
+  });
+});
+
+describe("undo", () => {
+  it("takes back one thing at a time, and a burst of typing as one", async () => {
+    ola.setPassage("1", { voiceId: "7" });
+    for (const text of ["F", "Fo", "Fog"]) ola.setPassage("1", { text });
+    for (const title of ["A", "AB"]) ola.setPassage("1", { title });
+    ola.setPassage("1", { text: "Fog!" });
+    const seen = () => [ola.passage("1").voiceId, ola.passage("1").text, ola.passage("1").title];
+    const states = [[null, "", "P1"], ["7", "", "P1"], ["7", "Fog", "P1"], ["7", "Fog", "AB"], ["7", "Fog!", "AB"]];
+    expect(seen()).toEqual(states[4]);
+    for (const state of states.slice(0, 4).reverse()) {
+      ola.undo();
+      expect(seen()).toEqual(state);
+    }
+    expect(ola.status().canUndo).toBe(false);
+    for (const state of states.slice(1)) {
+      ola.redo();
+      expect(seen()).toEqual(state);
+    }
+    expect(ola.status().canRedo).toBe(false);
+    await pause();
+    expect(ana.passage("1")).toEqual(ola.passage("1"));
+    expect(ola.notes).toEqual([]);
+  });
+
+  it("separates typing with a pause in between", async () => {
+    ola.setPassage("1", { title: "One", text: "One" });
+    await pause();
+    ola.setPassage("1", { title: "One two" });
+    await pause();
+    ola.setPassage("1", { text: "One two" });
+    ola.undo();
+    expect(ola.passage("1")).toMatchObject({ title: "One two", text: "One" });
+    ola.undo();
+    expect(ola.passage("1").title).toBe("One");
+    await pause();
+  });
+
+  it("never touches what others did", async () => {
+    ola.setPassage("1", { title: "Ola's", text: "Mine." });
+    await pause();
+    ana.setPassage("1", { text: "Mine. And hers." });
+    ana.setPassage("2", { title: "Ana's" });
+    await pause();
+    ola.undo();
+    expect(ola.passage("1").title).toBe("P1");
+    ola.undo();
+    expect(ola.passage("1").text).toBe(" And hers.");
+    expect(ola.passage("2").title).toBe("Ana's");
+    expect(ola.status().canUndo).toBe(false);
+    await pause();
+  });
+
+  it("skips what someone else has changed since, and says who", async () => {
+    ola.setPassage("1", { title: "Ola's" });
+    await pause();
+    ana.setPassage("1", { title: "Ana's" });
+    await pause();
+    ola.undo();
+    expect(ola.passage("1").title).toBe("Ana's");
+    expect(ola.notes).toEqual(["Nothing was undone. Ana has changed this title since."]);
+    expect(ola.status()).toMatchObject({ canUndo: false, canRedo: false });
+  });
+
+  it("undoes the rest of a step that others changed part of", async () => {
+    ola.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, position: { x: 1, y: 1 } })) }));
+    await pause();
+    ana.setPassage("2", { position: { x: 50, y: 50 } });
+    await pause();
+    ola.undo();
+    expect(ola.scene().nodes.map((node) => node.position.x)).toEqual([0, 50, 200]);
+    expect(ola.notes).toEqual(["Part of this wasn't undone. Ana has changed this position since."]);
+    ola.redo();
+    expect(ola.scene().nodes.map((node) => node.position.x)).toEqual([1, 50, 1]);
+    await pause();
+  });
+
+  it("brings back something deleted, and takes away something new", async () => {
+    ola.add({ id: "4", title: "New", text: "Hello", options: [option("41", { text: "Go" })] });
+    ola.setPassage("4", { title: "Newer" });
+    ola.remove("2");
+    ola.setPassage("1", { options: ola.passage("1").options.slice(1) });
+    await pause();
+    expect(ana.ids()).toEqual(["1", "3", "4"]);
+    for (let i = 0; i < 4; i++) ola.undo();
+    expect(ola.notes).toEqual([]);
+    expect(ola.ids()).toEqual(["1", "2", "3"]);
+    expect(ola.options()).toEqual(["11", "12", "13"]);
+    for (let i = 0; i < 4; i++) ola.redo();
+    await pause();
+    expect(ana.passage("4")).toMatchObject({ title: "Newer", text: "Hello", options: [{ text: "Go" }] });
+    expect([ana.ids(), ana.options()]).toEqual([["1", "3", "4"], ["12", "13"]]);
+  });
+
+  it("leaves something new alone once someone else has worked on it", async () => {
+    const works: ((id: string) => void)[] = [
+      (id) => ana.setPassage(id, { text: "Hers" }),
+      (id) => ana.setPassage(id, { voiceId: "8" }),
+      (id) => ana.setPassage(id, { options: [option(`${id}9`)] }),
+      (id) => ana.change((scene) => ({ ...scene, startNodeId: id })),
+    ];
+    for (const [i, work] of works.entries()) {
+      const id = `4${i}`;
+      ola.add({ id });
+      await pause();
+      work(id);
+      await pause();
+      ola.undo();
+      await pause();
+      expect(ola.ids()).toContain(id);
+      expect(ola.notes).toHaveLength(i + 1);
+    }
+  });
+
+  it("skips typing in something that was deleted, or that someone replaced", async () => {
+    ola.setPassage("2", { text: "Typed" });
+    ola.setPassage("3", { text: "Typed" });
+    await pause();
+    ana.setPassage("3", { text: "" });
+    ana.remove("2");
+    await pause();
+    ola.undo();
+    ola.undo();
+    expect(ola.notes).toEqual([
+      "Nothing was undone. Someone has replaced what you typed there.",
+      "Nothing was undone. What you typed that in was deleted.",
+    ]);
+    await pause();
+  });
+
+  it("can't go back to an Entry Point that's gone", async () => {
+    ola.change((scene) => ({ ...scene, startNodeId: "2" }));
+    await pause();
+    ana.remove("1");
+    await pause();
+    ola.undo();
+    expect(ola.scene().startNodeId).toBe("2");
+    expect(ola.notes).toEqual(["Nothing was undone. The previous Entry Point was deleted."]);
+  });
+});
+
+describe("deleting", () => {
+  it("keeps links to a deleted Passage, says who deleted it, and restores it whole", async () => {
+    ola.setOption("11", { targetId: "2" });
+    ola.setPassage("2", { text: "Still here" });
+    await pause();
+    ana.remove("2");
+    await pause();
+    expect(ola.scene().deletedPassages).toEqual([{ id: "2", title: "P2", deletedBy: "Ana" }]);
+    expect(ana.scene().deletedPassages).toEqual([{ id: "2", title: "P2", deletedBy: undefined }]);
+    expect(ola.passage("1").options[0].targetId).toBe("2");
+    ola.restorePassage("2");
+    await pause();
+    expect(ana.passage("2").text).toBe("Still here");
+    ola.undo();
+    await pause();
+    expect(ana.ids()).toEqual(["1", "3"]);
+  });
+});
+
+describe("places", () => {
+  it("moves as few as it can, and always ends up in the right order", () => {
+    const old = new Map([["a", 0], ["b", 1], ["c", 2], ["d", 2]]);
+    const cases: [string[], number][] = [
+      [["a", "b", "c"], 0], [["c", "a", "b"], 1], [["b", "a", "c"], 1], [["c", "b", "a"], 2],
+      [["a", "new", "b", "c"], 1], [["new", "a"], 1], [["x", "y"], 2], [["a", "c", "d"], 1],
+    ];
+    for (const [ids, moved] of cases) {
+      const places = placesFor(ids, (id) => old.get(id));
+      expect(places.size, ids.join()).toBe(moved);
+      const result = ids.map((id) => places.get(id) ?? old.get(id)!);
+      expect(result, ids.join()).toEqual([...new Set(result)].sort((a, b) => a - b));
+    }
+  });
+
+  it("never runs out of room between two others", () => {
+    const places = new Map([["a", 0], ["b", 1]]);
+    let ids = ["a", "b"];
+    for (let i = 0; i < 200; i++) {
+      ids = [ids[0], `n${i}`, ...ids.slice(1)];
+      for (const [id, place] of placesFor(ids, (each) => places.get(each))) places.set(id, place);
+      const result = ids.map((id) => places.get(id)!);
+      expect(result).toEqual([...new Set(result)].sort((a, b) => a - b));
+    }
+  });
+});

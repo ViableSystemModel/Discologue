@@ -1,10 +1,10 @@
-use spacetimedb::{ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
+use spacetimedb::{SpacetimeType, ViewContext, table, view};
 
-use super::access::{read_passage, write_passage};
+use super::access::read_passage;
 use crate::user_edit_event::UserEditEvent;
 
-/// One Yjs update to a Passage's text. All of a Passage's updates together are its text, and none
-/// can be left out: later ones build on earlier ones.
+/// One Yjs update to the text of a Passage or of one of its Response Options. All of the updates to
+/// a text together are that text, and none can be left out: later ones build on earlier ones.
 #[table(accessor = passage_text_update)]
 pub struct PassageTextUpdate {
     #[primary_key]
@@ -13,6 +13,9 @@ pub struct PassageTextUpdate {
 
     #[index(btree)]
     pub passage_id: u64,
+
+    /// Empty for the text of the Passage itself.
+    pub passage_option_id: Option<u64>,
 
     pub update: Vec<u8>,
 
@@ -24,22 +27,11 @@ pub struct PassageTextUpdate {
 pub struct PassageText {
     pub update_id: u64,
     pub passage_id: u64,
+    pub passage_option_id: Option<u64>,
     pub update: Vec<u8>,
 }
 
-#[reducer]
-pub fn append_passage_text_update(ctx: &ReducerContext, passage_id: u64, update: Vec<u8>) -> Result<(), String> {
-    let writing = write_passage(ctx, passage_id)?;
-    ctx.db.passage_text_update().insert(PassageTextUpdate {
-        update_id: 0,
-        passage_id: writing.item.passage_id,
-        update,
-        created: writing.edit,
-    });
-    Ok(())
-}
-
-/// One Passage's text. It's per Passage, not per Conversation, because a view is recomputed in
+/// The text of one Passage and its Response Options. It's per Passage, not per Conversation, because a view is recomputed in
 /// full whenever something it read changes: this way, typing re-reads only that Passage.
 #[view(accessor = passage_text, public)]
 pub fn passage_text(ctx: &ViewContext, passage_id: u64) -> Vec<PassageText> {
@@ -50,6 +42,11 @@ pub fn passage_text(ctx: &ViewContext, passage_id: u64) -> Vec<PassageText> {
         .passage_text_update()
         .passage_id()
         .filter(passage_id)
-        .map(|row| PassageText { update_id: row.update_id, passage_id: row.passage_id, update: row.update })
+        .map(|row| PassageText {
+            update_id: row.update_id,
+            passage_id: row.passage_id,
+            passage_option_id: row.passage_option_id,
+            update: row.update,
+        })
         .collect()
 }

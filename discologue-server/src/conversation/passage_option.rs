@@ -86,16 +86,19 @@ pub struct Signal {
     pub fields: Vec<SignalField>,
 }
 
+/// One Response Option, without its text, which lives in `passage_text_update`.
+#[derive(Clone)]
 #[table(accessor = passage_option)]
 pub struct PassageOption {
+    /// Made up at random by whoever creates it, like a Passage's.
     #[primary_key]
-    #[auto_inc]
     pub passage_option_id: u64,
 
     #[index(btree)]
     pub passage_id: u64,
 
-    pub text: String,
+    /// Where it comes among the Passage's others, lowest first.
+    pub place: f64,
 
     pub condition: Option<Condition>,
 
@@ -106,6 +109,8 @@ pub struct PassageOption {
     /// Only shown.
     pub tone_tag: Option<String>,
 
+    /// Empty when it ends the Conversation. It stays when the Passage it leads to is deleted, so that
+    /// restoring that one repairs it.
     pub target_passage_id: Option<u64>,
 
     pub created: UserEditEvent,
@@ -115,7 +120,8 @@ pub struct PassageOption {
     pub deleted: Option<UserEditEvent>,
 }
 
-/// The Response Options of all of a Conversation's Passages.
+/// The Response Options of all of a Conversation's Passages. Includes deleted ones, since they can
+/// be restored.
 #[view(accessor = conversation_passage_options, public)]
 pub fn conversation_passage_options(ctx: &ViewContext, conversation_id: u64) -> Vec<PassageOption> {
     if read_conversation(ctx, conversation_id).is_none() {
@@ -126,6 +132,5 @@ pub fn conversation_passage_options(ctx: &ViewContext, conversation_id: u64) -> 
         .conversation_id()
         .filter(conversation_id)
         .flat_map(|passage| ctx.db.passage_option().passage_id().filter(passage.passage_id))
-        .filter(|option| option.deleted.is_none())
         .collect()
 }

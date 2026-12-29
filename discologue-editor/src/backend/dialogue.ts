@@ -3,8 +3,6 @@ import type {
   CompareOp,
   ConditionExpr,
   GroupExpr,
-  PassageNode,
-  ResponseOption,
   Signal,
   StateMutation,
   StateValue,
@@ -12,6 +10,8 @@ import type {
   StateVariableType,
   Voice,
 } from "../domain/schema";
+import type { Edit, OptionRecord, PassageRecord } from "../editing/content";
+import type { TextUpdate } from "../editing/texts";
 import type * as Stored from "../spacetime_bindings/types";
 
 /**
@@ -180,35 +180,82 @@ export const readSignal = (signal: Stored.Signal): Signal => ({
   fields: signal.fields.map((field) => ({ name: field.name, value: field.value.value })),
 });
 
-// ---- Passages ----
+// ---- Passages and Response Options ----
 
-/** Links to a Passage that isn't `live` lead nowhere. */
-export function readOption(option: Stored.PassageOption, live: ReadonlySet<string>): ResponseOption {
-  const targetId = readId(option.targetPassageId);
+const microseconds = (at: { microsSinceUnixEpoch: bigint }) => Number(at.microsSinceUnixEpoch);
+
+export function readPassage(row: Stored.Passage): PassageRecord {
   return {
-    id: String(option.passageOptionId),
-    text: option.text,
-    targetId: targetId !== null && live.has(targetId) ? targetId : null,
-    condition: option.condition && readCondition(option.condition),
-    mutations: option.mutations.map(readMutation),
-    signals: option.signals.map(readSignal),
-    toneTag: option.toneTag,
+    title: row.title,
+    voiceId: readId(row.voiceId),
+    skillCheck: row.skillCheck,
+    position: { x: row.positionX, y: row.positionY },
+    createdAt: microseconds(row.created.at),
+    ...readKept(row),
   };
 }
 
-export function readPassage(
-  passage: Stored.Passage,
-  text: string,
-  options: Stored.PassageOption[],
-  live: ReadonlySet<string>,
-): PassageNode {
+export function readOption(row: Stored.PassageOption): OptionRecord {
   return {
-    id: String(passage.passageId),
-    title: passage.title,
-    voiceId: readId(passage.voiceId),
-    text,
-    skillCheck: passage.skillCheck,
-    position: { x: passage.positionX, y: passage.positionY },
-    options: options.filter((option) => option.passageId === passage.passageId).map((option) => readOption(option, live)),
+    passageId: String(row.passageId),
+    place: row.place,
+    targetId: readId(row.targetPassageId),
+    condition: row.condition && readCondition(row.condition),
+    mutations: row.mutations.map(readMutation),
+    signals: row.signals.map(readSignal),
+    toneTag: row.toneTag,
+    ...readKept(row),
   };
+}
+
+const readKept = (row: { created: Stored.UserEditEvent; updated?: Stored.UserEditEvent; deleted?: Stored.UserEditEvent }) => ({
+  deleted: row.deleted !== undefined,
+  changedBy: String((row.deleted ?? row.updated ?? row.created).by),
+});
+
+// ---- Edits ----
+
+export function storeEdit(edit: Edit): Stored.Edit {
+  switch (edit.of) {
+    case "conversation":
+      return edit.field === "name"
+        ? { tag: "Rename", value: edit.value }
+        : { tag: "SetEntryPoint", value: BigInt(edit.value) };
+    case "passage":
+      return storePassageChange(edit.id, passageChange(edit));
+    case "option":
+      return storeOptionChange(edit.id, optionChange(edit));
+  }
+}
+
+export const storeTextUpdate = ({ of, id, update }: TextUpdate): Stored.Edit =>
+  of === "passage" ? storePassageChange(id, { tag: "Text", value: update }) : storeOptionChange(id, { tag: "Text", value: update });
+
+const storePassageChange = (id: string, change: Stored.PassageChange): Stored.Edit =>
+  ({ tag: "Passage", value: { passageId: BigInt(id), change } });
+const storeOptionChange = (id: string, change: Stored.ResponseOptionChange): Stored.Edit =>
+  ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
+
+function passageChange(edit: Extract<Edit, { of: "passage" }>): Stored.PassageChange {
+  switch (edit.field) {
+    case "created": return { tag: "Create" };
+    case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
+    case "title": return { tag: "Title", value: edit.value };
+    case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
+    case "skillCheck": return { tag: "SkillCheck", value: edit.value };
+    case "position": return { tag: "Position", value: edit.value };
+  }
+}
+
+function optionChange(edit: Extract<Edit, { of: "option" }>): Stored.ResponseOptionChange {
+  switch (edit.field) {
+    case "created": return { tag: "Create", value: BigInt(edit.value) };
+    case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
+    case "place": return { tag: "Place", value: edit.value };
+    case "targetId": return { tag: "Target", value: storeId(edit.value) };
+    case "toneTag": return { tag: "ToneTag", value: edit.value };
+    case "condition": return { tag: "Condition", value: edit.value && storeCondition(edit.value) };
+    case "mutations": return { tag: "Mutations", value: edit.value.map(storeMutation) };
+    case "signals": return { tag: "Signals", value: edit.value.map(storeSignal) };
+  }
 }

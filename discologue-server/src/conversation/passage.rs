@@ -1,14 +1,15 @@
-use spacetimedb::{ReducerContext, ViewContext, reducer, table, view};
+use spacetimedb::{ViewContext, table, view};
 
-use super::access::{read_conversation, write_passage};
+use super::access::read_conversation;
 use crate::user_edit_event::UserEditEvent;
 
 /// One Passage, without its text, which lives in `passage_text_update`.
 #[derive(Clone)]
 #[table(accessor = passage)]
 pub struct Passage {
+    /// Made up at random by whoever creates it, so that an editor can go on working with a new
+    /// Passage before the server has it.
     #[primary_key]
-    #[auto_inc]
     pub passage_id: u64,
 
     #[index(btree)]
@@ -33,26 +34,22 @@ pub struct Passage {
     pub deleted: Option<UserEditEvent>,
 }
 
-#[reducer]
-pub fn delete_passage(ctx: &ReducerContext, passage_id: u64) -> Result<(), String> {
-    let writing = write_passage(ctx, passage_id)?;
-    if writing.item.deleted.is_none() {
-        ctx.db.passage().passage_id().update(Passage { deleted: Some(writing.edit), ..writing.item });
-    }
-    Ok(())
-}
-
-#[reducer]
-pub fn restore_passage(ctx: &ReducerContext, passage_id: u64) -> Result<(), String> {
-    let writing = write_passage(ctx, passage_id)?;
-    if writing.item.deleted.is_some() {
-        ctx.db.passage().passage_id().update(Passage {
+impl Passage {
+    /// As it is before anyone writes in it.
+    pub fn empty(passage_id: u64, conversation_id: u64, created: UserEditEvent) -> Self {
+        Passage {
+            passage_id,
+            conversation_id,
+            title: String::new(),
+            voice_id: None,
+            skill_check: None,
+            position_x: 0.0,
+            position_y: 0.0,
+            created,
+            updated: None,
             deleted: None,
-            updated: Some(writing.edit),
-            ..writing.item
-        });
+        }
     }
-    Ok(())
 }
 
 /// A Conversation's Passages. Includes deleted ones, since they can be restored.

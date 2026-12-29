@@ -1,4 +1,4 @@
-import type { ConversationGraph } from "./schema";
+import type { Scene } from "./schema";
 
 export const NODE_WIDTH = 420;
 
@@ -28,7 +28,7 @@ export function estimateNodeHeight(node: {
  * Clean left-to-right BFS layered layout so connected splines flow clearly
  * across the canvas without crossing into chaos.
  */
-export function computeAutoLayout(graph: ConversationGraph): ConversationGraph {
+export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNodeId">>(graph: Graph): Graph {
   const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
   const depths = new Map<string, number>();
   const queue: string[] = [];

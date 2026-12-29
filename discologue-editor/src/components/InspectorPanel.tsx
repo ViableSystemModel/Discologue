@@ -21,8 +21,11 @@ import {
   type StateMutation,
   buildVariableMap,
   coerceValue,
+  MAX_LABEL_LENGTH,
+  MAX_TEXT_LENGTH,
   createId,
   getAllowedMutationOps,
+  newStoredId,
   usable,
 } from "~/domain/schema";
 import { Portrait } from "./Portrait";
@@ -31,7 +34,9 @@ import { StateVariableSelect } from "./StateVariableSelect";
 import { Textarea } from "~/components/ui/textarea";
 import { PresenceAvatars } from "./PresenceAvatars";
 import type { NewVoice, Place, Presence, VoiceChange } from "~/backend/conversation";
+import { followText } from "~/lib/follow-text";
 import { DeletedList } from "./DeletedList";
+import { PresenceField } from "./PresenceField";
 import { SignalEditor } from "./SignalEditor";
 import { VoiceForm } from "./VoiceForm";
 
@@ -43,6 +48,8 @@ interface InspectorPanelProps {
   graph: ConversationGraph;
   node: PassageNode | undefined;
   selectedNodeCount: number;
+  /** Set even when that Passage was deleted. */
+  selectedNodeId: string | null;
   onUpdateNode: (nodeId: string, updater: (node: PassageNode) => PassageNode) => void;
   onSetStartNode: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;
@@ -52,6 +59,7 @@ interface InspectorPanelProps {
   onUpdateVoice: (voiceId: string, change: VoiceChange) => Promise<void>;
   onDeleteVoice: (voiceId: string) => Promise<void>;
   onRestoreVoice: (voiceId: string) => Promise<void>;
+  onRestoreNode: (nodeId: string) => void;
   onSelectNode: (nodeId: string) => void;
   onPlayFromNode: (nodeId: string) => void;
   /** Where everyone else is. */
@@ -146,6 +154,16 @@ export function InspectorPanel(props: InspectorPanelProps) {
     return decorations;
   });
 
+  followText(() => passageTextArea, () => props.node?.text ?? "");
+
+  /** A field of the open Passage, or of one of its Response Options. */
+  const place = (field: string, optionId?: string): Place | undefined =>
+    props.node && { subject: "passage", id: props.node.id, field: optionId ? `option/${optionId}/${field}` : field };
+
+  /** The open Passage, when someone else has just deleted it. */
+  const deletedByOther = createMemo(() =>
+    props.graph.deletedPassages.find((passage) => passage.id === props.selectedNodeId && passage.deletedBy));
+
   const reportLocalCursor = (element: HTMLTextAreaElement) => {
     setLocalSelection({ start: element.selectionStart, end: element.selectionEnd });
     if (!props.node) return;
@@ -174,7 +192,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
     const node = props.node;
     if (!node) return;
     const nextOption: ResponseOption = {
-      id: createId("opt"),
+      id: newStoredId(),
       text: "",
       targetId: null,
       mutations: [],
@@ -252,6 +270,22 @@ export function InspectorPanel(props: InspectorPanelProps) {
       when={props.node}
       fallback={
         <div class="flex h-full flex-col items-center justify-center px-8 text-center">
+          <Show when={deletedByOther()}>
+            {(passage) => (
+              <div class="mb-6 space-y-3 rounded-[2px] border border-vermilion-400/40 bg-vermilion-500/10 px-5 py-4" role="status">
+                <p class="text-bone-100">{passage().deletedBy} deleted “{passage().title || "Untitled Passage"}”.</p>
+                <Show when={props.canWrite}>
+                  <button
+                    type="button"
+                    class="rounded-[2px] border border-brass-400/50 bg-brass-500/20 px-3 py-1 font-mono text-sm text-brass-400 hover:bg-brass-500/30"
+                    onClick={() => props.onRestoreNode(passage().id)}
+                  >
+                    Restore it
+                  </button>
+                </Show>
+              </div>
+            )}
+          </Show>
           <p class="font-serif text-lg italic text-bone-300">
             {props.selectedNodeCount > 1 ? "Multiple passages selected" : "No passage selected"}
           </p>
@@ -261,6 +295,14 @@ export function InspectorPanel(props: InspectorPanelProps) {
           <p class="mt-4 font-mono text-sm tracking-wider text-bone-400 uppercase">
             Double-click canvas to add a passage
           </p>
+          <Show when={props.canWrite}>
+            <div class="mt-6 w-full max-w-[360px] text-left">
+              <DeletedList
+                items={props.graph.deletedPassages.map(({ id, title }) => ({ id, name: title || "Untitled Passage" }))}
+                onRestore={async (id) => props.onRestoreNode(id)}
+              />
+            </div>
+          </Show>
         </div>
       }
     >
@@ -321,12 +363,11 @@ export function InspectorPanel(props: InspectorPanelProps) {
             <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
             {/* Title & ID */}
             <div class="space-y-2 border-t border-bone-300/10 pt-3">
-              <div class="flex items-center justify-between">
-                <label for="inspector-passage-title" class="font-mono text-sm tracking-[0.1em] text-bone-300 uppercase">Passage Title</label>
-                <span class="font-mono text-sm text-bone-400">{nodeAccessor().id}</span>
-              </div>
+              <label for="inspector-passage-title" class="block font-mono text-sm tracking-[0.1em] text-bone-300 uppercase">Passage Title</label>
+              <PresenceField place={place("title")} presence={props.presence} onPlace={props.onPlace}>
               <input
                 type="text"
+                maxlength={MAX_LABEL_LENGTH}
                 value={nodeAccessor().title}
                 onInput={(e) => {
                   const value = e.currentTarget.value;
@@ -335,6 +376,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 id="inspector-passage-title" placeholder="Untitled Passage"
                 class="w-full rounded-[2px] border border-bone-300/18 bg-ink-950 px-2.5 py-1.5 text-[19px] font-medium text-bone-100 outline-none transition focus:border-brass-400/70"
               />
+              </PresenceField>
             </div>
 
             </fieldset>
@@ -376,6 +418,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
               <div class="flex items-center gap-3 rounded-[2px] border border-bone-300/14 bg-ink-950/75 p-2">
                 <Portrait voice={currentVoice()} size="lg" />
                 <div class="min-w-0 flex-1 space-y-1.5">
+                  <PresenceField place={place("voice")} presence={props.presence} onPlace={props.onPlace}>
                   <select
                     id="inspector-passage-voice"
                     disabled={!props.canWrite}
@@ -398,6 +441,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                       )}
                     </For>
                   </select>
+                  </PresenceField>
                   <div class="flex items-center gap-2 text-sm text-bone-400">
                     <span
                       class="inline-block h-2 w-2 rounded-full"
@@ -464,7 +508,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   ref={passageTextArea}
                   rows={4}
                   readonly={!props.canWrite}
-                  value={nodeAccessor().text}
+                  maxlength={MAX_TEXT_LENGTH}
                   onFocus={() => {
                     if (passageTextArea) reportLocalCursor(passageTextArea);
                     // Once someone is in another field, that's where they are.
@@ -495,9 +539,11 @@ export function InspectorPanel(props: InspectorPanelProps) {
               <div class="flex min-h-7 items-center">
                 <PresenceAvatars people={passagePresence()} />
               </div>
+              <PresenceField place={place("skillCheck")} presence={props.presence} onPlace={props.onPlace}>
               <input
                 type="text"
                 disabled={!props.canWrite}
+                maxlength={MAX_LABEL_LENGTH}
                 value={nodeAccessor().skillCheck ?? ""}
                 onInput={(e) => {
                   const raw = e.currentTarget.value;
@@ -509,6 +555,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 placeholder="Optional skill check tag (e.g. EMPATHY [Medium · Success])"
                 class="w-full rounded-[2px] border border-bone-300/14 bg-ink-950/70 px-2.5 py-1 font-mono text-sm text-bone-200 outline-none transition focus:border-brass-400/60"
               />
+              </PresenceField>
             </div>
 
             <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
@@ -550,7 +597,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
               >
                 <div class="space-y-2.5">
                   <For each={nodeAccessor().options} keyed={(option) => option.id}>
-                    {(option, index) => (
+                    {(option, index) => {
+                      let textArea: HTMLTextAreaElement | undefined;
+                      followText(() => textArea, () => option().text);
+                      return (
                       <div class="rounded-[2px] border border-bone-300/16 bg-ink-950/80 p-2.5 space-y-2">
                         {/* Option header & reorder */}
                         <div class="flex items-center justify-between gap-2">
@@ -561,8 +611,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
                             Option {index() + 1}
                           </span>
                           <div class="flex items-center gap-0.5">
+                            <PresenceField place={place("tag", option().id)} presence={props.presence} onPlace={props.onPlace} class="mr-1">
                             <input
                               type="text"
+                              maxlength={MAX_LABEL_LENGTH}
                               value={option().toneTag ?? ""}
                               onInput={(e) => {
                                 const val = e.currentTarget.value;
@@ -572,9 +624,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
                                 }));
                               }}
                               placeholder="Tag"
-                              class="mr-1 w-24 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-200 uppercase outline-none focus:border-brass-400/60"
+                              class="w-24 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-200 uppercase outline-none focus:border-brass-400/60"
                               title="Optional skill/tone tag"
                             />
+                            </PresenceField>
                             <button
                               type="button"
                               class="rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-bone-100 disabled:opacity-30"
@@ -605,9 +658,11 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         </div>
 
                         {/* Option label */}
+                        <PresenceField place={place("text", option().id)} presence={props.presence} onPlace={props.onPlace}>
                         <Textarea
+                          ref={textArea}
                           rows={2}
-                          value={option().text}
+                          maxlength={MAX_TEXT_LENGTH}
                           onInput={(e) => {
                             const text = e.currentTarget.value;
                             updateOption(option().id, (o) => ({ ...o, text }));
@@ -616,6 +671,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                           class="w-full resize-none rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1.5 font-serif text-[19px] leading-[1.55] text-bone-100 outline-none focus:border-brass-400/70"
                         >
                         </Textarea>
+                        </PresenceField>
 
                         {/* Link target dropdown */}
                         <div class="flex items-center gap-2">
@@ -623,29 +679,39 @@ export function InspectorPanel(props: InspectorPanelProps) {
                             <Link2 class="h-3 w-3" />
                             Link
                           </span>
+                          <PresenceField place={place("link", option().id)} presence={props.presence} onPlace={props.onPlace} class="min-w-0 flex-1">
                           <select
+                            aria-label="Passage it leads to"
                             value={option().targetId ?? ""}
                             onChange={(e) => {
                               const targetId = e.currentTarget.value || null;
                               updateOption(option().id, (o) => ({ ...o, targetId }));
                             }}
-                            class="min-w-0 flex-1 rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
+                            class="w-full rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
                           >
                             <option value="" selected={!option().targetId}>
                               — None (end conversation) —
                             </option>
+                            <Show when={props.graph.deletedPassages.find((passage) => passage.id === option().targetId)}>
+                              {(target) => (
+                                <option value={target().id} selected>
+                                  {target().title || "Untitled Passage"} (deleted)
+                                </option>
+                              )}
+                            </Show>
                             <For each={props.graph.nodes.filter((n) => n.id !== nodeAccessor().id)} keyed={(target) => target.id}>
                               {(target) => (
                                 <option
                                   value={target().id}
                                   selected={option().targetId === target().id}
                                 >
-                                  {target().title} ({target().id})
+                                  {target().title || "Untitled Passage"}
                                 </option>
                               )}
                             </For>
                           </select>
-                          <Show when={option().targetId}>
+                          </PresenceField>
+                          <Show when={props.graph.nodes.some((node) => node.id === option().targetId) && option().targetId}>
                             {(tid) => (
                               <button
                                 type="button"
@@ -660,6 +726,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         </div>
 
                         {/* Conditional Display Expression Builder */}
+                        <PresenceField place={place("condition", option().id)} presence={props.presence} onPlace={props.onPlace}>
                         <ConditionBuilder
                           condition={option().condition}
                           variables={variables()}
@@ -670,9 +737,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
                             }))
                           }
                         />
+                        </PresenceField>
 
                         {/* Typed KV State Mutations */}
-                        <div class="space-y-1.5 border-t border-bone-300/10 pt-2">
+                        <PresenceField place={place("mutations", option().id)} presence={props.presence} onPlace={props.onPlace} class="space-y-1.5 border-t border-bone-300/10 pt-2">
                           <div class="flex items-center justify-between">
                             <span class="inline-flex items-center gap-1 font-mono text-sm text-intellect-400 uppercase">
                               <Database class="h-3 w-3" />
@@ -834,16 +902,19 @@ export function InspectorPanel(props: InspectorPanelProps) {
                               );
                             }}
                           </For>
-                        </div>
+                        </PresenceField>
 
+                        <PresenceField place={place("signals", option().id)} presence={props.presence} onPlace={props.onPlace}>
                         <SignalEditor
                           signals={option().signals}
                           onChange={(change) =>
                             updateOption(option().id, (o) => ({ ...o, signals: change(o.signals) }))
                           }
                         />
+                        </PresenceField>
                       </div>
-                    )}
+                      );
+                    }}
                   </For>
                 </div>
               </Show>

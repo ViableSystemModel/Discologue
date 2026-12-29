@@ -5,6 +5,7 @@
 //! should look one up by itself, and nothing outside can.
 
 mod access;
+mod edit;
 mod passage;
 mod passage_option;
 mod scene;
@@ -14,6 +15,4 @@ mod text;
 pub use access::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_conversation, write_passage};
 
 #[cfg(test)]
-pub use passage_option::passage_option as PassageOptionTable;
-#[cfg(test)]
-pub use {passage::*, passage_option::*, scene::*, sharing::*, text::*};
+pub use {edit::*, passage::*, passage_option::*, scene::*, sharing::*, text::*};

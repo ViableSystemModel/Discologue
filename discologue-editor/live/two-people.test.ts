@@ -1,9 +1,10 @@
 import { sign } from "node:crypto";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { deflateSync, crc32 } from "node:zlib";
 import { afterAll, expect, inject, test, vi } from "vitest";
-import { openConversation, type ConversationInfo, type Presence } from "../src/backend/conversation";
+import { openConversation, type ConversationState, type Presence } from "../src/backend/conversation";
 import { connectWorkspace, EMPTY_WORKSPACE, type Workspace } from "../src/backend/workspace";
-import type { ConversationGraph } from "../src/domain/schema";
+import { newStoredId, type PassageNode } from "../src/domain/schema";
 import { DbConnection } from "../src/spacetime_bindings";
 
 const server = { uri: inject("uri"), database: inject("database") };
@@ -36,31 +37,37 @@ async function signIn(displayName: string) {
 }
 
 /** Someone with the editor open. */
-function openEditor(person: { token: string; profile: { displayName: string } }, conversationId: bigint) {
+function openEditor(person: { token: string; profile: { displayName: string } }, conversationId: bigint, uri = server.uri) {
   const page = {
-    graph: undefined as ConversationGraph | undefined,
-    info: undefined as ConversationInfo | undefined,
-    shut: false,
+    state: { phase: "loading" } as ConversationState,
     presence: [] as Presence[],
-    errors: [] as string[],
+    notes: [] as string[],
+    problem: "",
   };
-  const setNodes = (change: (nodes: ConversationGraph["nodes"]) => ConversationGraph["nodes"]) => {
-    page.graph = { ...page.graph!, nodes: change(page.graph!.nodes) };
-  };
-  const session = openConversation({ ...server, ...person, conversationId }, {
-    opened: (graph, info) => Object.assign(page, { graph, info, shut: false }),
-    changed: (info) => (page.info = info),
-    shut: () => Object.assign(page, { graph: undefined, info: undefined, shut: true }),
-    passageDeleted: (id) => setNodes((nodes) => nodes.filter((node) => node.id !== id)),
-    passageRestored: (passage) => setNodes((nodes) => [...nodes, passage]),
-    text: (id, text) => setNodes((nodes) => nodes.map((node) => (node.id === id ? { ...node, text } : node))),
-    definitions: (definitions) => (page.graph = { ...page.graph!, ...definitions }),
+  const session = openConversation({ ...server, uri, ...person, conversationId }, {
+    changed: (state) => (page.state = state),
     presence: (presence) => (page.presence = presence),
-    error: (message) => page.errors.push(message),
+    note: (message) => page.notes.push(message),
+    error: (message) => (page.problem = message),
   });
   closers.push(session.close);
-  const text = () => page.graph?.nodes[0]?.text;
-  return { page, text, ...session };
+  const open = () => {
+    if (page.state.phase !== "open") throw new Error(`The Conversation is ${page.state.phase}.`);
+    return page.state;
+  };
+  const passages = () => open().graph.nodes;
+  const setPassage = (id: string, change: Partial<PassageNode>) =>
+    session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => (node.id === id ? { ...node, ...change } : node)) }));
+  return {
+    ...session,
+    page,
+    open,
+    passages,
+    access: () => open().info.access.tag,
+    text: () => passages()[0]?.text,
+    setPassage,
+    setText: (id: string, text: string) => setPassage(id, { text }),
+  };
 }
 
 type SignedIn = Awaited<ReturnType<typeof signIn>>;
@@ -92,14 +99,14 @@ test("two people write together until one of them loses access", async () => {
   // Ana can't open it until she joins the Team, and then it opens by itself.
   const ana = await signIn("Ana");
   const anasEditor = openEditor(ana, conversationId);
-  await waitFor(() => expect(anasEditor.page.shut).toBe(true));
+  await waitFor(() => expect(anasEditor.page.state.phase).toBe("shut"));
   await joinTeam(ola, teamId, ana);
-  await waitFor(() => expect(anasEditor.page.info?.access.tag).toBe("Write"));
+  await waitFor(() => expect(anasEditor.access()).toBe("Write"));
 
   // What one types, the other sees, also when they type at once.
   const olasEditor = openEditor(ola, conversationId);
-  await waitFor(() => expect(olasEditor.page.graph?.nodes).toHaveLength(1));
-  const passageId = olasEditor.page.graph!.nodes[0].id;
+  await waitFor(() => expect(olasEditor.passages()).toHaveLength(1));
+  const passageId = olasEditor.passages()[0].id;
   olasEditor.setText(passageId, "The harbor sleeps.");
   await waitFor(() => expect(anasEditor.text()).toBe("The harbor sleeps."));
   olasEditor.setText(passageId, "Tonight, the harbor sleeps.".replace("the", "The"));
@@ -114,32 +121,70 @@ test("two people write together until one of them loses access", async () => {
   await waitFor(() => expect(anasEditor.page.presence).toMatchObject([{ label: "Ola", id: passageId, anchor: 2, head: 6 }]));
   expect(olasEditor.page.presence).toEqual([]);
 
-  // Deleting and restoring show up live, and the text comes back whole.
-  anasEditor.deletePassage(passageId);
-  await waitFor(() => expect(olasEditor.page.graph!.nodes).toHaveLength(0));
-  olasEditor.restorePassage(passageId);
-  await waitFor(() => expect(anasEditor.text()).toBe("Tonight, The harbor sleeps. 🌊"));
+  // Everything about a new Passage and its Response Options reaches the other person.
+  const [pier, wait] = [newStoredId(), newStoredId()];
+  olasEditor.change((scene) => ({
+    ...scene,
+    title: "Pier",
+    nodes: [
+      ...scene.nodes.map((node) => ({
+        ...node, options: [{ id: wait, text: "Wait.", targetId: pier, toneTag: "Calm", mutations: [], signals: [] }],
+      })),
+      { id: pier, title: "At the pier", voiceId: null, text: "Fog.", skillCheck: "Empathy", position: { x: 9, y: -9 }, options: [] },
+    ],
+  }));
+  expect(olasEditor.passages()).toHaveLength(1); // Told on the next tick.
+  await waitFor(() => {
+    expect(anasEditor.passages().map((passage) => passage.id)).toEqual([passageId, pier]);
+    expect(anasEditor.open().graph).toMatchObject({ title: "Pier" });
+    expect(anasEditor.passages()).toEqual(olasEditor.passages());
+    expect(olasEditor.open().saving).toBe("saved");
+  });
+  expect(anasEditor.passages()[0].options[0]).toMatchObject({ text: "Wait.", targetId: pier, toneTag: "Calm" });
+  expect(ola.view.data.conversations[0].name).toBe("Pier");
+
+  // They type in the same Response Option at once.
+  const setOption = (editor: typeof olasEditor, text: string) =>
+    editor.setPassage(passageId, { options: editor.passages()[0].options.map((option) => ({ ...option, text })) });
+  setOption(olasEditor, "Wait here.");
+  setOption(anasEditor, "Please, Wait.");
+  await waitFor(() => {
+    expect(olasEditor.passages()[0].options[0].text).toBe("Please, Wait here.");
+    expect(anasEditor.passages()[0].options[0].text).toBe("Please, Wait here.");
+  });
+
+  // Undoing leaves what the other did alone, and says so.
+  anasEditor.setPassage(pier, { title: "On the pier" });
+  await waitFor(() => expect(olasEditor.passages()[1].title).toBe("On the pier"));
+  olasEditor.undo();
+  await waitFor(() => expect(anasEditor.passages()[0].options[0].text).toBe("Please, Wait."));
+
+  // Deleting and restoring show up live, with who did it, and everything comes back whole.
+  anasEditor.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => node.id !== pier) }));
+  await waitFor(() =>
+    expect(olasEditor.open().graph.deletedPassages).toEqual([{ id: pier, title: "On the pier", deletedBy: "Ana" }]));
+  olasEditor.restorePassage(pier);
+  await waitFor(() => expect(anasEditor.passages()[1]).toMatchObject({ text: "Fog.", skillCheck: "Empathy" }));
 
   // As a Reader, Ana follows along but can't change anything, even by asking the server directly.
   const anasUserId = ola.view.data.members.find((member) => member.label === "Ana")!.userId;
   await ola.ask.setTeamMemberRole({ teamId, memberUserId: anasUserId, role: { tag: "Reader" } });
-  await waitFor(() => expect(anasEditor.page.info?.access.tag).toBe("Read"));
+  await waitFor(() => expect(anasEditor.access()).toBe("Read"));
   anasEditor.setText(passageId, "Mine now");
   anasEditor.setPlace({ subject: "passage", id: passageId, field: "text", anchor: 0, head: 0 });
-  await expect(ana.ask.deletePassage({ passageId: BigInt(passageId) })).rejects.toThrow("not change it");
-  await expect(ana.ask.appendPassageTextUpdate({ passageId: BigInt(passageId), update: new Uint8Array([0]) }))
-    .rejects.toThrow("not change it");
+  const rename = { conversationId, edits: [{ tag: "Rename" as const, value: "Mine" }] };
+  await expect(ana.ask.editConversation(rename)).rejects.toThrow("not change it");
   olasEditor.setText(passageId, "Morning.");
   await waitFor(() => expect(anasEditor.text()).toBe("Morning."));
   expect(olasEditor.page.presence).toEqual([]);
 
   // Taken off the Team, the Conversation closes in front of her and nothing more arrives.
   await ola.ask.removeTeamMember({ teamId, memberUserId: anasUserId });
-  await waitFor(() => expect(anasEditor.page.shut).toBe(true));
+  await waitFor(() => expect(anasEditor.page.state.phase).toBe("shut"));
   olasEditor.setText(passageId, "A secret.");
   await waitFor(() => expect(olasEditor.text()).toBe("A secret."));
-  await expect(ana.ask.deletePassage({ passageId: BigInt(passageId) })).rejects.toThrow("doesn't exist or you don't have access");
-  expect(anasEditor.page.graph).toBeUndefined();
+  await expect(ana.ask.editConversation(rename)).rejects.toThrow("doesn't exist or you don't have access");
+  expect(anasEditor.page.state).toEqual({ phase: "shut" });
 
   // Let back in, she sees everything written while she was away.
   await joinTeam(ola, teamId, ana);
@@ -147,8 +192,7 @@ test("two people write together until one of them loses access", async () => {
   anasEditor.setText(passageId, "A shared secret.");
   await waitFor(() => expect(olasEditor.text()).toBe("A shared secret."));
 
-  expect(olasEditor.page.errors).toEqual([]);
-  expect(anasEditor.page.errors).toEqual([]);
+  for (const { page } of [olasEditor, anasEditor]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
 /** A black picture. */
@@ -177,9 +221,9 @@ test("Voices and State Variables are shared live, and portraits are checked", as
   const { teamId, conversationId } = await startGame(bo);
   await joinTeam(bo, teamId, cy);
   const [bos, cys] = [openEditor(bo, conversationId), openEditor(cy, conversationId)];
-  await waitFor(() => [bos, cys].forEach(({ page }) => expect(page.graph).toBeDefined()));
-  const cysVoice = () => cys.page.graph!.voices[0];
-  const cysVariable = () => cys.page.graph!.stateVariables[0];
+  await waitFor(() => [bos, cys].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+  const cysVoice = () => cys.open().graph.voices[0];
+  const cysVariable = () => cys.open().graph.stateVariables[0];
 
   // The creator learns the new Voice's id, and both can download its portrait as it was sent.
   const portrait = png(40, 60);
@@ -239,8 +283,77 @@ test("Voices and State Variables are shared live, and portraits are checked", as
   await bos.updateStateVariable(id, { defaultValue: 5 });
   await waitFor(() => expect(cysVariable().defaultValue).toBe(5));
 
-  expect(bos.page.errors).toEqual([]);
-  expect(cys.page.errors).toEqual([]);
+  for (const { page } of [bos, cys]) expect(page).toMatchObject({ notes: [], problem: "" });
+});
+
+/** Passes everything on to the server, until told to cut the line. */
+async function startLine() {
+  const target = new URL(server.uri);
+  const sockets = new Set<Socket>();
+  let cut = false;
+  const proxy = createServer((near) => {
+    if (cut) return void near.destroy();
+    const far = connect(Number(target.port), target.hostname);
+    for (const [from, to] of [[near, far], [far, near]]) {
+      sockets.add(from);
+      from.pipe(to);
+      from.on("error", () => {});
+      from.on("close", () => to.destroy());
+    }
+  });
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
+  closers.push(() => proxy.close());
+  return {
+    uri: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`,
+    cut: () => {
+      cut = true;
+      for (const socket of sockets) socket.destroy();
+      sockets.clear();
+    },
+    mend: () => { cut = false; },
+  };
+}
+
+test("work goes on through a broken connection", async () => {
+  const [di, ed] = await Promise.all([signIn("Di"), signIn("Ed")]);
+  const { teamId, conversationId } = await startGame(di);
+  await joinTeam(di, teamId, ed);
+  const line = await startLine();
+  const [dis, eds] = [openEditor(di, conversationId, line.uri), openEditor(ed, conversationId)];
+  await waitFor(() => [dis, eds].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+  const passageId = dis.passages()[0].id;
+  dis.setPlace({ subject: "passage", id: passageId, field: "title" });
+  await waitFor(() => expect(eds.page.presence).toHaveLength(1));
+
+  // Cut right after sending, so that Di can't know whether it arrived.
+  const added = newStoredId();
+  dis.change((scene) => ({
+    ...scene, nodes: [...scene.nodes, { id: added, title: "New", voiceId: null, text: "Fog", position: { x: 0, y: 0 }, options: [] }],
+  }));
+  line.cut();
+  await waitFor(() => expect(dis.open()).toMatchObject({ saving: "reconnecting", canEdit: true }));
+  dis.setText(passageId, "Typed while away. ");
+  eds.setText(passageId, "Meanwhile.");
+  eds.setPassage(passageId, { title: "Ed's" });
+  await waitFor(() => expect(eds.open().saving).toBe("saved"));
+  await waitFor(() => expect(eds.page.presence).toEqual([]));
+
+  line.mend();
+  await waitFor(() => {
+    expect(dis.open().saving).toBe("saved");
+    expect(eds.passages()).toEqual(dis.passages());
+    expect(eds.passages()[0].title).toBe("Ed's");
+    expect(eds.passages()[0].text).toContain("Typed while away.");
+    expect(eds.passages()[0].text).toContain("Meanwhile.");
+    expect(eds.passages()[1]).toMatchObject({ id: added, title: "New", text: "Fog" });
+  });
+  await waitFor(() => expect(eds.page.presence).toMatchObject([{ label: "Di", field: "title" }]));
+
+  // Closing the editor right after typing still saves it.
+  dis.setText(passageId, "Last words.");
+  dis.close();
+  await waitFor(() => expect(eds.text()).toBe("Last words."));
+  await waitFor(() => expect(eds.page.presence).toEqual([]));
 });
 
 test("the tables themselves can't be read by anyone", async () => {

@@ -31,8 +31,10 @@ import {
   type PassageNode,
   type Position,
   type ResponseOption,
+  type Scene,
   type StateValue,
-  createId,
+  MAX_LABEL_LENGTH,
+  newStoredId,
   usable,
 } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
@@ -43,6 +45,7 @@ import { InspectorPanel } from "~/components/InspectorPanel";
 import { PlaytestPanel, type TranscriptEntry } from "~/components/PlaytestPanel";
 import { StateAndSignalsPanel } from "~/components/StateAndSignalsPanel";
 import { ExportModal } from "~/components/ExportModal";
+import { SaveStatus } from "~/components/SaveStatus";
 import { AuthControls } from "~/components/AuthControls";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Button } from "~/components/ui/button";
@@ -50,6 +53,7 @@ import {
   openConversation,
   type ConversationInfo,
   type ConversationSession,
+  type ConversationState,
   type Presence,
 } from "~/backend/conversation";
 import type { Profile } from "~/backend/profile";
@@ -60,30 +64,20 @@ import { recordRecentConversation } from "~/lib/recents";
 type SidebarTab = "inspector" | "playtest" | "state";
 type ThemePreference = "system" | "light" | "dark";
 
-/** Without one Passage, or any link to it. */
-function withoutPassage(graph: ConversationGraph, id: string): ConversationGraph {
-  const nodes = graph.nodes
-    .filter((node) => node.id !== id)
-    .map((node) => ({
-      ...node,
-      options: node.options.map((option) => (option.targetId === id ? { ...option, targetId: null } : option)),
-    }));
-  return { ...graph, nodes, startNodeId: graph.startNodeId === id ? nodes[0]?.id ?? "" : graph.startNodeId };
-}
-
-function cloneGraph(graph: ConversationGraph): ConversationGraph {
-  return structuredClone(graph);
-}
-
 export default function Home() {
-  const { account, profile } = useAccount();
+  const { account, profile, freshToken } = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
   const runtime = createDialogueRuntime([]);
 
-  const [graph, setGraph] = createSignal<ConversationGraph>(cloneGraph(EMPTY_GRAPH));
-  const [past, setPast] = createSignal<ConversationGraph[]>([]);
-  const [future, setFuture] = createSignal<ConversationGraph[]>([]);
+  const [conversation, setConversation] = createSignal<ConversationState>({ phase: "loading" });
+  const opened = createMemo(() => {
+    const current = conversation();
+    return current.phase === "open" ? current : undefined;
+  });
+  const graph = createMemo(() => opened()?.graph ?? EMPTY_GRAPH);
+  const canEdit = createMemo(() => opened()?.canEdit ?? false);
+  const canWriteGame = createMemo(() => opened()?.info.gameAccess.tag === "Write");
 
   const [selectedNodeId, setSelectedNodeId] = createSignal<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = createSignal<string[]>([]);
@@ -106,12 +100,9 @@ export default function Home() {
   const [exportOpen, setExportOpen] = createSignal(false);
   const [exportJson, setExportJson] = createSignal("");
   const [themePreference, setThemePreference] = createSignal<ThemePreference>("system");
-  const [backendError, setBackendError] = createSignal("Connecting to SpacetimeDB…");
-  /** Missing until the Conversation is open. */
-  const [info, setInfo] = createSignal<ConversationInfo | undefined>(undefined);
-  const [shut, setShut] = createSignal(false);
-  const canWrite = createMemo(() => info()?.access.tag === "Write");
-  const canWriteGame = createMemo(() => info()?.gameAccess.tag === "Write");
+  /** What's wrong with the connection. */
+  const [problem, setProblem] = createSignal("");
+  const [note, setNote] = createSignal("");
   const [presence, setPresence] = createSignal<ReadonlyArray<Presence>>([]);
   const presenceByPassage = createMemo(() => {
     const byPassage: Record<string, Presence[]> = {};
@@ -121,13 +112,26 @@ export default function Home() {
 
   let canvasFrameRef: HTMLDivElement | undefined;
   let toastTimer: number | undefined;
-  let moveSnapshot: ConversationGraph | null = null;
+  let noteTimer: number | undefined;
 
   onCleanup(() => {
     session?.close();
     void runtime.dispose();
-    if (toastTimer) window.clearTimeout(toastTimer);
+    // Also runs on the server, where there's no window.
+    clearTimeout(toastTimer);
+    clearTimeout(noteTimer);
   });
+
+  const showNote = (message: string) => {
+    setNote(message);
+    window.clearTimeout(noteTimer);
+    noteTimer = window.setTimeout(() => setNote(""), 7000);
+  };
+
+  const select = (id: string | null) => {
+    setSelectedNodeId(id);
+    setSelectedNodeIds(id ? [id] : []);
+  };
 
   const conversationParam = createMemo(() => {
     const raw = new URLSearchParams(location.search).get("conversationId") ?? "";
@@ -143,22 +147,11 @@ export default function Home() {
   });
 
   const showNothing = () => {
-    setInfo(undefined);
-    setGraph(cloneGraph(EMPTY_GRAPH));
-    setPast([]);
-    setFuture([]);
-    setSelectedNodeId(null);
-    setSelectedNodeIds([]);
+    select(null);
     setPlaytestNodeId(null);
     setTranscript([]);
     setPresence([]);
-  };
-
-  /** Applies a change to the graph and to every step of undo, so that undoing doesn't reverse it. */
-  const adoptChange = (change: (graph: ConversationGraph) => ConversationGraph) => {
-    setGraph(change);
-    setPast((stack) => stack.map(change));
-    setFuture((stack) => stack.map(change));
+    setExportOpen(false);
   };
 
   createEffect(
@@ -167,7 +160,8 @@ export default function Home() {
       session?.close();
       session = undefined;
       showNothing();
-      setShut(false);
+      setConversation({ phase: "loading" });
+      setProblem("");
       if (current.status === "loading") return;
       if (current.status === "signed-out") {
         navigate(loginUrl(conversationId ? `/editor?conversationId=${conversationId}` : "/"), { replace: true });
@@ -178,74 +172,53 @@ export default function Home() {
         return;
       }
       if (current.status === "failed") {
-        setBackendError("Could not confirm your sign-in. Reload the page to try again.");
+        setProblem("Could not confirm your sign-in. Reload the page to try again.");
         return;
       }
-      setBackendError("Connecting to SpacetimeDB…");
+      let last: ConversationState = { phase: "loading" };
       session = openConversation(
-        { ...server, token: current.token, conversationId: BigInt(conversationId), profile: latestProfile },
         {
-          opened: (next, nextInfo) => {
-            setInfo(nextInfo);
-            setShut(false);
-            setGraph(next);
-            setSelectedNodeId(next.startNodeId || null);
-            setSelectedNodeIds(next.startNodeId ? [next.startNodeId] : []);
-            setPlaytestNodeId(next.startNodeId || null);
-            setBackendError("");
-            void runtime.syncVariables(next.stateVariables).then(setKvState);
-            requestAnimationFrame(() => fitView(next));
-            remember(nextInfo);
-          },
-          changed: (nextInfo) => {
-            setInfo(nextInfo);
-            remember(nextInfo);
-          },
-          shut: () => {
-            showNothing();
-            setShut(true);
-            setExportOpen(false);
-            setBackendError("");
-          },
-          passageDeleted: (id) => {
-            if (!graph().nodes.some((node) => node.id === id)) return;
-            adoptChange((prev) => withoutPassage(prev, id));
-            if (selectedNodeId() === id) setSelectedNodeId(null);
-            setSelectedNodeIds((ids) => ids.filter((selected) => selected !== id));
-            if (playtestNodeId() === id) setPlaytestNodeId(null);
-          },
-          passageRestored: (passage) => {
-            if (graph().nodes.some((node) => node.id === passage.id)) return;
-            adoptChange((prev) =>
-              prev.nodes.some((node) => node.id === passage.id) ? prev : { ...prev, nodes: [...prev.nodes, passage] },
-            );
-          },
-          text: (id, text) => {
-            // Undo doesn't cover text, so going back must not bring old text with it.
-            adoptChange((prev) =>
-              prev.nodes.some((node) => node.id === id && node.text !== text)
-                ? { ...prev, nodes: prev.nodes.map((node) => node.id === id ? { ...node, text } : node) }
-                : prev,
-            );
-          },
-          definitions: (definitions) => {
-            // Undo doesn't cover these either. The whole Game may be using them.
-            adoptChange((prev) => ({ ...prev, ...definitions }));
-            void runtime.syncVariables(definitions.stateVariables).then(setKvState);
+          ...server,
+          token: current.token,
+          freshToken,
+          conversationId: BigInt(conversationId),
+          profile: latestProfile,
+        },
+        {
+          changed: (next) => {
+            setConversation(next);
+            if (next.phase !== "open") {
+              showNothing();
+            } else {
+              if (last.phase !== "open") {
+                select(next.graph.startNodeId);
+                setPlaytestNodeId(next.graph.startNodeId);
+                requestAnimationFrame(() => fitView(next.graph));
+              }
+              if (last.phase !== "open" || last.info !== next.info) remember(next.info);
+            }
+            last = next;
           },
           presence: setPresence,
-          error: setBackendError,
+          note: showNote,
+          error: setProblem,
         },
       );
     },
   );
 
-  const remember = (opened: ConversationInfo) =>
+  // State Variables may change at any time, also by others.
+  createEffect(
+    () => graph().stateVariables,
+    (variables) => { void runtime.syncVariables(variables).then(setKvState); },
+  );
+
+  const remember = (info: ConversationInfo) =>
     recordRecentConversation({
-      conversationId: String(opened.conversationId),
-      gameId: String(opened.gameId),
-      teamId: String(opened.teamId),
-      name: opened.name,
+      conversationId: String(info.conversationId),
+      gameId: String(info.gameId),
+      teamId: String(info.teamId),
+      name: info.name,
     });
 
   // Live Effect GraphValidator diagnostics
@@ -269,40 +242,6 @@ export default function Home() {
       ? graph().nodes.find((n) => n.id === selectedNodeId())
       : undefined
   );
-
-  const commitGraph = (updater: (prev: ConversationGraph) => ConversationGraph) => {
-    if (!canWrite()) return;
-    // Not graph(), which doesn't have changes made just before this one yet, and would undo them.
-    let before!: ConversationGraph;
-    setGraph((prev) => {
-      before = prev;
-      return updater(prev);
-    });
-    setPast((stack) => [...stack.slice(-39), cloneGraph(before)]);
-    setFuture([]);
-  };
-
-  const handleUndo = () => {
-    const stack = past();
-    if (stack.length === 0 || !canWrite()) return;
-    const previous = stack[stack.length - 1];
-    const currentIds = new Set(graph().nodes.map((node) => node.id));
-    for (const node of previous.nodes) if (!currentIds.has(node.id)) session?.restorePassage(node.id);
-    setPast(stack.slice(0, -1));
-    setFuture((f) => [cloneGraph(graph()), ...f]);
-    setGraph(previous);
-  };
-
-  const handleRedo = () => {
-    const stack = future();
-    if (stack.length === 0 || !canWrite()) return;
-    const next = stack[0];
-    const nextIds = new Set(next.nodes.map((node) => node.id));
-    for (const node of graph().nodes) if (!nextIds.has(node.id)) session?.deletePassage(node.id);
-    setFuture(stack.slice(1));
-    setPast((p) => [...p, cloneGraph(graph())]);
-    setGraph(next);
-  };
 
   const fitView = (targetGraph?: ConversationGraph) => {
     const g = targetGraph ?? graph();
@@ -349,7 +288,7 @@ export default function Home() {
     const fitTimer = window.setTimeout(() => fitView(), 220);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      const target = e.target instanceof HTMLElement ? e.target : null;
       const isEditing =
         target?.tagName === "INPUT" ||
         target?.tagName === "TEXTAREA" ||
@@ -361,12 +300,13 @@ export default function Home() {
         return;
       }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
-        if (!isEditing) {
-          e.preventDefault();
-          if (e.shiftKey) handleRedo();
-          else handleUndo();
-        }
+      const key = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && (key === "z" || (key === "y" && e.ctrlKey))) {
+        // Forms that are only saved when the person says so leave it to the browser until then.
+        if (isEditing && target?.closest("[data-own-undo]")) return;
+        e.preventDefault();
+        if (e.shiftKey || key === "y") session?.redo();
+        else session?.undo();
         return;
       }
 
@@ -376,14 +316,24 @@ export default function Home() {
         fitView();
       } else if (e.key === "Delete" || e.key === "Backspace") {
         const id = selectedNodeId();
-        if (id && graph().nodes.length > 1) {
-          handleDeleteNode(id);
-        }
+        if (id) handleDeleteNode(id);
       }
     };
 
+    // The browser then asks whether to leave anyway.
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!opened() || opened()!.saving === "saved") return;
+      session?.flush();
+      e.preventDefault();
+    };
+    const onHidden = () => { if (document.hidden) session?.flush(); };
+
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("visibilitychange", onHidden);
     return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("visibilitychange", onHidden);
       window.clearTimeout(fitTimer);
       window.removeEventListener("keydown", onKeyDown);
       media.removeEventListener("change", syncSystemTheme);
@@ -405,67 +355,31 @@ export default function Home() {
   };
 
   // Node & spline mutations
-  const handleMoveNode = (nodeId: string, pos: Position) => {
-    if (!canWrite()) return;
-    const currentNode = graph().nodes.find((n) => n.id === nodeId);
-    if (!currentNode || (currentNode.position.x === pos.x && currentNode.position.y === pos.y)) return;
-    if (!moveSnapshot) {
-      moveSnapshot = cloneGraph(graph());
-    }
-    setGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, position: pos } : n)),
+  const changeNodes = (update: (nodes: Scene["nodes"]) => Scene["nodes"]) =>
+    session?.change((scene) => ({ ...scene, nodes: update(scene.nodes) }));
+
+  const handleUpdateNode = (nodeId: string, updater: (node: PassageNode) => PassageNode) =>
+    changeNodes((nodes) => nodes.map((node) => (node.id === nodeId ? updater(node) : node)));
+
+  const handleMoveNodes = (positions: Map<string, Position>) =>
+    changeNodes((nodes) => nodes.map((node) => {
+      const position = positions.get(node.id);
+      return position ? { ...node, position } : node;
     }));
-  };
-
-  const handleMoveNodes = (positions: Map<string, Position>) => {
-    if (!canWrite()) return;
-    if (!moveSnapshot) moveSnapshot = cloneGraph(graph());
-    setGraph(prev => ({ ...prev, nodes: prev.nodes.map(n => positions.has(n.id) ? { ...n, position: positions.get(n.id)! } : n) }));
-  };
-
-  const handleCommitMove = () => {
-    if (moveSnapshot) {
-      const snap = moveSnapshot;
-      setPast((stack) => [...stack.slice(-39), snap]);
-      setFuture([]);
-      moveSnapshot = null;
-    }
-  };
-
-  const handleUpdateNode = (
-    nodeId: string,
-    updater: (node: PassageNode) => PassageNode
-  ) => {
-    if (!canWrite()) return;
-    const current = graph().nodes.find((node) => node.id === nodeId);
-    if (current) {
-      const updated = updater(current);
-      if (updated.text !== current.text) {
-        setGraph((prev) => ({ ...prev, nodes: prev.nodes.map((node) => node.id === nodeId ? updated : node) }));
-        session?.setText(nodeId, updated.text);
-        return;
-      }
-    }
-    commitGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.map((n) => (n.id === nodeId ? updater(n) : n)),
-    }));
-  };
 
   const handleCreateNodeAt = (pos: Position) => {
-    if (!canWrite()) return;
+    if (!canEdit()) return;
     const g = graph();
     const newNode: PassageNode = {
-      id: createId("p"),
+      id: newStoredId(),
       title: `Passage ${g.nodes.length + 1}`,
       voiceId: usable(g.voices)[0]?.id ?? null,
       text: "",
       position: pos,
       options: [],
     };
-    commitGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
-    setSelectedNodeId(newNode.id);
+    changeNodes((nodes) => [...nodes, newNode]);
+    select(newNode.id);
     setActiveTab("inspector");
   };
 
@@ -486,79 +400,48 @@ export default function Home() {
 
   const handleDuplicateNode = (nodeId: string) => {
     const original = graph().nodes.find((n) => n.id === nodeId);
-    if (!original || !canWrite()) return;
+    if (!original || !canEdit()) return;
     const copy: PassageNode = {
       ...structuredClone(original),
-      id: createId("p"),
+      id: newStoredId(),
       title: `${original.title} (copy)`,
       position: { x: original.position.x + 48, y: original.position.y + 48 },
       options: original.options.map((o) => ({
         ...structuredClone(o),
-        id: createId("opt"),
+        id: newStoredId(),
       })),
     };
-    commitGraph((prev) => ({ ...prev, nodes: [...prev.nodes, copy] }));
-    setSelectedNodeId(copy.id);
+    changeNodes((nodes) => [...nodes, copy]);
+    select(copy.id);
   };
 
   const handleDeleteNode = (nodeId: string) => {
-    if (!canWrite()) return;
-    session?.deletePassage(nodeId);
-    commitGraph((prev) => withoutPassage(prev, nodeId));
-    if (selectedNodeId() === nodeId) {
-      setSelectedNodeId(graph().nodes[0]?.id ?? null);
+    if (!canEdit()) return;
+    const { startNodeId } = graph();
+    if (nodeId === startNodeId) {
+      showNote("This Passage is the Entry Point. Set another one as the Entry Point before deleting it.");
+      return;
     }
-    if (playtestNodeId() === nodeId) {
-      setPlaytestNodeId(graph().startNodeId || null);
-    }
+    changeNodes((nodes) => nodes.filter((node) => node.id !== nodeId));
+    if (selectedNodeId() === nodeId) select(startNodeId);
+    if (playtestNodeId() === nodeId) setPlaytestNodeId(startNodeId);
   };
 
-  const handleConnect = (
-    sourceNodeId: string,
-    optionId: string,
-    targetNodeId: string
-  ) => {
-    if (sourceNodeId === targetNodeId) return;
-    commitGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.map((n) =>
-        n.id === sourceNodeId
-          ? {
-              ...n,
-              options: n.options.map((o) =>
-                o.id === optionId ? { ...o, targetId: targetNodeId } : o
-              ),
-            }
-          : n
-      ),
+  const handleLink = (sourceNodeId: string, optionId: string, targetId: string | null) =>
+    handleUpdateNode(sourceNodeId, (node) => ({
+      ...node,
+      options: node.options.map((option) => (option.id === optionId ? { ...option, targetId } : option)),
     }));
+
+  const handleConnect = (sourceNodeId: string, optionId: string, targetNodeId: string) => {
+    if (sourceNodeId !== targetNodeId) handleLink(sourceNodeId, optionId, targetNodeId);
   };
 
-  const handleDisconnect = (sourceNodeId: string, optionId: string) => {
-    commitGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.map((n) =>
-        n.id === sourceNodeId
-          ? {
-              ...n,
-              options: n.options.map((o) =>
-                o.id === optionId ? { ...o, targetId: null } : o
-              ),
-            }
-          : n
-      ),
-    }));
-  };
-
-  const handleSetStartNode = (nodeId: string) => {
-    commitGraph((prev) => ({ ...prev, startNodeId: nodeId }));
-  };
+  const handleSetStartNode = (nodeId: string) => session?.change((scene) => ({ ...scene, startNodeId: nodeId }));
 
   const handleAutoLayout = () => {
-    if (!canWrite()) return;
-    const laidOut = computeAutoLayout(graph());
-    commitGraph(() => laidOut);
-    requestAnimationFrame(() => fitView(laidOut));
+    session?.change((scene) => computeAutoLayout(scene));
+    requestAnimationFrame(() => fitView());
   };
 
   // Playtest actions backed by Effect ManagedRuntime
@@ -569,7 +452,7 @@ export default function Home() {
     setTranscript([]);
     setLastTraversedEdge(null);
     setPlaytestNodeId(nodeId);
-    setSelectedNodeId(nodeId);
+    select(nodeId);
     setActiveTab("playtest");
   };
 
@@ -582,7 +465,7 @@ export default function Home() {
     setTranscript([]);
     setLastTraversedEdge(null);
     setPlaytestNodeId(graph().startNodeId);
-    setSelectedNodeId(graph().startNodeId);
+    select(graph().startNodeId);
   };
 
   const handleChooseOption = async (node: PassageNode, option: ResponseOption) => {
@@ -603,9 +486,7 @@ export default function Home() {
       },
     ]);
     setPlaytestNodeId(result.nextNodeId);
-    if (result.nextNodeId) {
-      setSelectedNodeId(result.nextNodeId);
-    }
+    if (result.nextNodeId) select(result.nextNodeId);
 
     if (result.emittedSignals.length > 0) {
       setToastSignal(result.emittedSignals[result.emittedSignals.length - 1]);
@@ -619,7 +500,7 @@ export default function Home() {
   };
 
   /** For what's saved straight away. The forms show the message when it fails. */
-  const opened = () => {
+  const defining = () => {
     if (!session) throw new Error("The Conversation isn't open.");
     return session;
   };
@@ -656,13 +537,21 @@ export default function Home() {
           <input
             type="text"
             value={graph().title}
-            readonly={!canWrite()}
+            readonly={!canEdit()}
+            maxlength={MAX_LABEL_LENGTH}
             onInput={(e) => {
+              // Empty is only on the way to another name.
               const title = e.currentTarget.value;
-              setGraph((prev) => ({ ...prev, title }));
+              if (title.trim()) session?.change((scene) => ({ ...scene, title }));
+            }}
+            onBlur={(e) => {
+              const title = graph().title.trim();
+              e.currentTarget.value = title;
+              session?.change((scene) => ({ ...scene, title }));
             }}
             class="min-w-[140px] max-w-[280px] rounded-[2px] border border-transparent bg-transparent px-1.5 py-0.5 font-serif text-[19px] font-medium text-bone-100 outline-none transition hover:border-bone-300/20 focus:border-brass-400/60 focus:bg-ink-950"
-            aria-label="Scene title"
+            aria-label="Conversation name"
+            title="Renames the Conversation everywhere"
           />
 
           {/* Subtle future version control badge */}
@@ -674,7 +563,7 @@ export default function Home() {
             main · draft · r12
           </span>
 
-          <Show when={info() && !canWrite()}>
+          <Show when={opened()?.info.access.tag === "Read"}>
             <span
               class="shrink-0 rounded-[2px] border border-intellect-400/45 bg-intellect-400/15 px-2 py-0.5 font-mono text-sm text-intellect-400"
               title="You can look around, playtest and export, but not change anything"
@@ -682,6 +571,7 @@ export default function Home() {
               Read only
             </span>
           </Show>
+          <SaveStatus conversation={opened()} />
         </div>
 
         {/* Right Toolbar Controls */}
@@ -692,8 +582,8 @@ export default function Home() {
           <div class="flex items-center rounded-[2px] border border-bone-300/18 bg-ink-950/70">
             <button
               type="button"
-              disabled={past().length === 0 || !canWrite()}
-              onClick={handleUndo}
+              disabled={!opened()?.canUndo}
+              onClick={() => session?.undo()}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
               title="Undo (Ctrl/Cmd+Z)"
               aria-label="Undo"
@@ -703,8 +593,8 @@ export default function Home() {
             <span class="h-4 w-px bg-bone-300/15" />
             <button
               type="button"
-              disabled={future().length === 0 || !canWrite()}
-              onClick={handleRedo}
+              disabled={!opened()?.canRedo}
+              onClick={() => session?.redo()}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
               title="Redo (Ctrl/Cmd+Shift+Z)"
               aria-label="Redo"
@@ -786,15 +676,17 @@ export default function Home() {
           <AuthControls />
         </div>
       </header>
-      <Show when={backendError()}>
+      <Show when={problem() || (conversation().phase === "loading" ? "Connecting to SpacetimeDB…" : "")}>
+        {(message) => (
         <div class="shrink-0 border-b border-brass-400/30 bg-brass-500/10 px-4 py-2 font-mono text-xs text-brass-300" role="status">
-          {backendError()}
+          {message()}
         </div>
+        )}
       </Show>
 
       {/* Main Split Workspace */}
       <Show
-        when={!shut()}
+        when={conversation().phase !== "shut"}
         fallback={
           <main class="graph-canvas-bg flex min-h-0 flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
             <p class="font-serif text-xl text-bone-100" role="alert">
@@ -813,7 +705,7 @@ export default function Home() {
         {/* Graph Canvas */}
         <div ref={canvasFrameRef} class="relative flex min-w-0 flex-1 overflow-hidden">
           <GraphCanvas
-            canWrite={canWrite()}
+            canWrite={canEdit()}
             graph={graph()}
             presence={presenceByPassage()}
             selectedNodeId={selectedNodeId()}
@@ -825,30 +717,42 @@ export default function Home() {
             viewport={viewport()}
             onViewportChange={setViewport}
             onSelectNode={(id) => {
-              setSelectedNodeId(id);
-              setSelectedNodeIds(id ? [id] : []);
+              select(id);
               if (id && activeTab() !== "playtest") {
                 setActiveTab("inspector");
               }
             }}
             onSelectNodes={(ids) => { setSelectedNodeIds(ids); setSelectedNodeId(ids.length === 1 ? ids[0] : null); }}
             onTapNode={(id) => {
-              setSelectedNodeId(id);
+              select(id);
               if (activeTab() !== "playtest") {
                 setActiveTab("inspector");
                 setMobileInspectorOpen(true);
               }
             }}
-            onMoveNode={handleMoveNode}
             onMoveNodes={handleMoveNodes}
-            onCommitMove={handleCommitMove}
             onConnect={handleConnect}
-            onDisconnect={handleDisconnect}
+            onDisconnect={(nodeId, optionId) => handleLink(nodeId, optionId, null)}
             onCreateNodeAt={handleCreateNodeAt}
             onAutoLayout={handleAutoLayout}
             onFitView={() => fitView()}
             onAddNode={handleAddNode}
           />
+
+          <Show when={note()}>
+            {(message) => (
+              <div
+                role="status"
+                aria-live="polite"
+                class="absolute bottom-4 left-4 z-30 flex max-w-[420px] items-start gap-2 rounded-[2px] border border-intellect-400/50 bg-ink-900/95 px-3.5 py-2 text-sm text-bone-100 shadow-2xl backdrop-blur"
+              >
+                <span>{message()}</span>
+                <button type="button" class="text-bone-400 hover:text-bone-100" aria-label="Dismiss" onClick={() => setNote("")}>
+                  <X class="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </Show>
 
           {/* Live Godot Signal Toast */}
           <Show when={toastSignal()}>
@@ -920,7 +824,7 @@ export default function Home() {
             ><X class="h-4 w-4" aria-hidden="true" /></button>
             <Show when={activeTab() === "inspector"}>
               <InspectorPanel
-                canWrite={canWrite()}
+                canWrite={canEdit()}
                 graph={graph()}
                 selectedNodeCount={selectedNodeIds().length}
                 node={selectedNodeIds().length === 1 ? selectedNode() : undefined}
@@ -929,11 +833,16 @@ export default function Home() {
                 onDuplicateNode={handleDuplicateNode}
                 onDeleteNode={handleDeleteNode}
                 canWriteGame={canWriteGame()}
-                onCreateVoice={async (voice) => opened().createVoice(voice)}
-                onUpdateVoice={async (id, change) => opened().updateVoice(id, change)}
-                onDeleteVoice={async (id) => opened().deleteVoice(id)}
-                onRestoreVoice={async (id) => opened().restoreVoice(id)}
-                onSelectNode={(id) => setSelectedNodeId(id)}
+                onCreateVoice={async (voice) => defining().createVoice(voice)}
+                onUpdateVoice={async (id, change) => defining().updateVoice(id, change)}
+                onDeleteVoice={async (id) => defining().deleteVoice(id)}
+                onRestoreVoice={async (id) => defining().restoreVoice(id)}
+                selectedNodeId={selectedNodeIds().length === 1 ? selectedNodeId() : null}
+                onRestoreNode={(id) => {
+                  session?.restorePassage(id);
+                  select(id);
+                }}
+                onSelectNode={select}
                 onPlayFromNode={(id) => void startPlaytestFrom(id)}
                 presence={presence()}
                 onPlace={(place) => session?.setPlace(place)}
@@ -955,7 +864,7 @@ export default function Home() {
 
             <Show when={activeTab() === "state"}>
               <StateAndSignalsPanel
-                canWrite={canWrite()}
+                canWrite={canEdit()}
                 canWriteGame={canWriteGame()}
                 stateVariables={graph().stateVariables}
                 voices={graph().voices}
@@ -964,15 +873,15 @@ export default function Home() {
                 diagnostics={diagnostics()}
                 presence={presence()}
                 onPlace={(place) => session?.setPlace(place)}
-                onCreateVariable={async (variable) => opened().createStateVariable(variable)}
-                onUpdateVariable={async (id, change) => opened().updateStateVariable(id, change)}
-                onDeleteVariable={async (id) => opened().deleteStateVariable(id)}
-                onRestoreVariable={async (id) => opened().restoreStateVariable(id)}
+                onCreateVariable={async (variable) => defining().createStateVariable(variable)}
+                onUpdateVariable={async (id, change) => defining().updateStateVariable(id, change)}
+                onDeleteVariable={async (id) => defining().deleteStateVariable(id)}
+                onRestoreVariable={async (id) => defining().restoreStateVariable(id)}
                 onSetValue={(id, value) => void handleSetValue(id, value)}
                 onResetSession={() => void startPlaytestFrom(graph().startNodeId)}
                 onClearSignals={() => void handleClearSignals()}
                 onSelectNode={(id) => {
-                  setSelectedNodeId(id);
+                  select(id);
                   setActiveTab("inspector");
                 }}
               />

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use spacetimedb::test_utils::{TestAuth, TestContext};
-use spacetimedb::{ConnectionId, ReducerContext, Table};
+use spacetimedb::{ConnectionId, ReducerContext};
 
 use crate::access::Access::{self, Read, Write};
 use crate::conversation::*;
@@ -15,7 +15,6 @@ use crate::team::TeamRole::{Owner, Reader, Writer};
 use crate::team::*;
 use crate::team_invite::*;
 use crate::user::set_profile;
-use crate::user_edit_event::UserEditEvent;
 use crate::voice::*;
 use crate::{AUTH_ISSUER_URL, identity_connected, identity_disconnected};
 
@@ -45,7 +44,7 @@ impl World {
         let game = world.games(OLA)[0].game_id;
         let team = world.teams(OLA)[0].team_id;
         let scene = Scene { game, team, ..world.add_conversation(OLA, team, "Dockside") };
-        world.add_option(&scene);
+        world.edit(OLA, &scene, vec![option(ResponseOptionChange::Create(scene.passage))]).unwrap();
         (world, scene)
     }
 
@@ -102,29 +101,22 @@ impl World {
             game: made.game_id,
             team,
             conversation: made.conversation_id,
-            passage: made.entry_point.unwrap(),
+            passage: made.entry_point,
         }
     }
 
-    /// Straight into the table, as no reducer creates Response Options yet.
-    fn add_option(&self, scene: &Scene) {
-        self.act(OLA, |ctx| {
-            ctx.db.passage_option().insert(PassageOption {
-                passage_option_id: 0,
-                passage_id: scene.passage,
-                text: "Wait.".into(),
-                condition: None,
-                mutations: vec![],
-                signals: vec![],
-                tone_tag: None,
-                target_passage_id: None,
-                created: UserEditEvent::now(ctx)?,
-                updated: None,
-                deleted: None,
-            });
-            Ok(())
-        })
-        .unwrap();
+    fn edit(&self, person: Person, scene: &Scene, edits: Vec<Edit>) -> Outcome {
+        self.act(person, |ctx| edit_conversation(ctx, scene.conversation, edits))
+    }
+
+    fn passage(&self, scene: &Scene, passage_id: u64) -> Passage {
+        let passages = conversation_passages(&self.view(OLA), scene.conversation);
+        passages.into_iter().find(|passage| passage.passage_id == passage_id).unwrap()
+    }
+
+    fn option(&self, scene: &Scene) -> PassageOption {
+        let options = conversation_passage_options(&self.view(OLA), scene.conversation);
+        options.into_iter().find(|option| option.passage_option_id == OPTION).unwrap()
     }
 
     /// Ola invites them, and they accept.
@@ -181,6 +173,7 @@ impl World {
         assert!(conversation_passages(&view, scene.conversation).is_empty());
         assert!(conversation_passage_options(&view, scene.conversation).is_empty());
         assert!(passage_text(&view, scene.passage).is_empty());
+        assert!(conversation_editors(&view, scene.conversation).is_empty());
         assert!(conversation_presence(&view, scene.conversation).is_empty());
         assert!(conversation_voices(&view, scene.conversation).is_empty());
         assert!(conversation_state_variables(&view, scene.conversation).is_empty());
@@ -189,14 +182,28 @@ impl World {
 
     fn assert_writes_refused(&self, person: Person, scene: &Scene, message: &str) {
         for outcome in [
-            self.act(person, |ctx| append_passage_text_update(ctx, scene.passage, vec![1])),
-            self.act(person, |ctx| delete_passage(ctx, scene.passage)),
-            self.act(person, |ctx| restore_passage(ctx, scene.passage)),
+            self.edit(person, scene, vec![]),
+            self.edit(person, scene, vec![passage(scene.passage, PassageChange::Title("Mine".into()))]),
             self.act(person, |ctx| publish_presence(ctx, scene.conversation, in_text(scene, 0, 0))),
         ] {
             assert_eq!(outcome, Err(message.to_string()));
         }
     }
+}
+
+/// Its id, in the first Conversation.
+const OPTION: u64 = 501;
+
+fn passage(passage_id: u64, change: PassageChange) -> Edit {
+    Edit::Passage(PassageEdit { passage_id, change })
+}
+
+fn option(change: ResponseOptionChange) -> Edit {
+    Edit::ResponseOption(ResponseOptionEdit { passage_option_id: OPTION, change })
+}
+
+fn text(scene: &Scene, update: u8) -> Vec<Edit> {
+    vec![passage(scene.passage, PassageChange::Text(vec![update]))]
 }
 
 fn at(subject: PresenceSubject, field: &str) -> Option<Place> {
@@ -232,7 +239,7 @@ fn a_new_game_comes_with_a_team_its_owner_can_write_in() {
 #[test]
 fn a_stranger_is_shut_out() {
     let (world, scene) = World::new();
-    world.act(OLA, |ctx| append_passage_text_update(ctx, scene.passage, vec![1])).unwrap();
+    world.edit(OLA, &scene, text(&scene, 1)).unwrap();
     world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 0, 0))).unwrap();
     world.assert_shut_out(STRANGER, &scene);
     assert!(world.games(STRANGER).is_empty());
@@ -248,15 +255,15 @@ fn someone_signed_out_is_shut_out() {
     assert!(open_conversation(&view, scene.conversation).is_none());
     assert!(conversation_passages(&view, scene.conversation).is_empty());
     assert!(list_my_conversations(&view).is_empty());
-    assert!(world.act(nobody, |ctx| append_passage_text_update(ctx, scene.passage, vec![1])).is_err());
+    assert!(world.edit(nobody, &scene, text(&scene, 1)).is_err());
     assert!(world.act(nobody, |ctx| create_game(ctx, "Mine".into())).is_err());
 }
 
 #[test]
 fn missing_and_forbidden_look_the_same() {
     let (world, scene) = World::new();
-    let forbidden = world.act(STRANGER, |ctx| delete_passage(ctx, scene.passage));
-    let missing = world.act(STRANGER, |ctx| delete_passage(ctx, 999));
+    let forbidden = world.edit(STRANGER, &scene, vec![]);
+    let missing = world.act(STRANGER, |ctx| edit_conversation(ctx, 999, vec![]));
     assert_eq!(forbidden, missing);
     let forbidden = world.act(STRANGER, |ctx| unshare_conversation(ctx, scene.conversation, scene.team));
     let missing = world.act(STRANGER, |ctx| unshare_conversation(ctx, 999, scene.team));
@@ -278,7 +285,7 @@ fn joining_a_team_opens_all_its_conversations() {
 fn readers_see_everything_live_but_change_nothing() {
     let (world, scene) = World::new();
     world.join(ANA, scene.team, Read);
-    world.act(OLA, |ctx| append_passage_text_update(ctx, scene.passage, vec![7])).unwrap();
+    world.edit(OLA, &scene, text(&scene, 7)).unwrap();
     world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 2, 4))).unwrap();
 
     let view = world.view(ANA);
@@ -480,32 +487,196 @@ fn a_revoked_invite_lets_nobody_in() {
 
 // ---- Editing ----
 
-#[test]
-fn deleting_and_restoring_a_passage_credits_whoever_did_it() {
-    let (world, scene) = World::new();
-    let ana = world.join(ANA, scene.team, Write);
-    let passage = |world: &World| conversation_passages(&world.view(OLA), scene.conversation).pop().unwrap();
+const SECOND: u64 = 502;
 
-    world.0.clock.advance(Duration::from_secs(5).into());
-    world.act(ANA, |ctx| delete_passage(ctx, scene.passage)).unwrap();
-    let deleted = passage(&world).deleted.expect("deleted");
-    assert_eq!((deleted.by, deleted.at), (ana, world.0.clock.now()));
-
-    world.act(OLA, |ctx| restore_passage(ctx, scene.passage)).unwrap();
-    let restored = passage(&world);
-    assert_eq!(restored.deleted, None);
-    assert_eq!(restored.updated.unwrap().by, world.user_id(OLA, scene.team));
+/// Another Passage beside the one it came with.
+fn add_second(world: &World, scene: &Scene) {
+    world.edit(OLA, scene, vec![passage(SECOND, PassageChange::Create)]).unwrap();
 }
 
 #[test]
-fn text_typed_into_a_deleted_passage_is_kept() {
+fn every_kind_of_edit_is_kept() {
     let (world, scene) = World::new();
-    world.act(OLA, |ctx| append_passage_text_update(ctx, scene.passage, vec![1])).unwrap();
-    world.act(OLA, |ctx| delete_passage(ctx, scene.passage)).unwrap();
-    world.act(OLA, |ctx| append_passage_text_update(ctx, scene.passage, vec![2])).unwrap();
-    world.act(OLA, |ctx| restore_passage(ctx, scene.passage)).unwrap();
-    let updates: Vec<_> = passage_text(&world.view(OLA), scene.passage).into_iter().map(|row| row.update).collect();
-    assert_eq!(updates, vec![vec![1], vec![2]]);
+    let voice = world.add_voice(&scene, "Captain");
+    let trust = Some(world.add_variable(&scene, StateVariableOwner::Voice(voice), "trust"));
+    let condition = Condition {
+        parts: vec![
+            ConditionPart {
+                within: None,
+                rule: ConditionRule::Group(ConditionGroup { logic: ConditionLogic::And, negated: true }),
+            },
+            compare(Some(0), trust),
+        ],
+    };
+    let mutations = vec![StateMutation { id: "m".into(), state_variable_id: trust, change: StateChange::Increment(1.0) }];
+    let fields = vec![SignalField { name: "loud".into(), value: StateValue::Boolean(true) }];
+    let signals = vec![Signal { id: "s".into(), name: "horn".into(), fields }];
+    let edits = vec![
+        Edit::Rename("Pier ".into()),
+        passage(SECOND, PassageChange::Create),
+        Edit::SetEntryPoint(SECOND),
+        passage(SECOND, PassageChange::Title("At the pier".into())),
+        passage(SECOND, PassageChange::Voice(Some(voice))),
+        passage(SECOND, PassageChange::SkillCheck(Some("Empathy".into()))),
+        passage(SECOND, PassageChange::Position(Position { x: 1.5, y: -2.0 })),
+        option(ResponseOptionChange::Place(2.5)),
+        option(ResponseOptionChange::Target(Some(SECOND))),
+        option(ResponseOptionChange::ToneTag(Some("Calm".into()))),
+        option(ResponseOptionChange::Condition(Some(condition.clone()))),
+        option(ResponseOptionChange::Mutations(mutations.clone())),
+        option(ResponseOptionChange::Signals(signals.clone())),
+        option(ResponseOptionChange::Text(vec![9])),
+    ];
+    // Twice, as when the connection broke before the editor heard that they'd arrived.
+    for _ in 0..2 {
+        world.edit(OLA, &scene, edits.clone()).unwrap();
+        let conversation = world.open(OLA, scene.conversation).unwrap();
+        assert_eq!((conversation.name.as_str(), conversation.entry_point), ("Pier ", SECOND));
+        assert_eq!(conversation_passages(&world.view(OLA), scene.conversation).len(), 2);
+        let second = world.passage(&scene, SECOND);
+        assert_eq!((second.title.as_str(), second.voice_id), ("At the pier", Some(voice)));
+        assert_eq!((second.position_x, second.position_y), (1.5, -2.0));
+        assert_eq!(second.skill_check.as_deref(), Some("Empathy"));
+        let option = world.option(&scene);
+        assert_eq!((option.place, option.target_passage_id), (2.5, Some(SECOND)));
+        assert_eq!((option.tone_tag.as_deref(), option.condition), (Some("Calm"), Some(condition.clone())));
+        assert_eq!((option.mutations, option.signals), (mutations.clone(), signals.clone()));
+        let text = passage_text(&world.view(OLA), scene.passage).remove(0);
+        assert_eq!((text.passage_option_id, text.update), (Some(OPTION), vec![9]));
+    }
+}
+
+fn compare(within: Option<u32>, state_variable_id: Option<u64>) -> ConditionPart {
+    let (operator, value) = (CompareOperator::Eq, StateValue::Number(1.0));
+    ConditionPart { within, rule: ConditionRule::Comparison(ConditionComparison { state_variable_id, operator, value }) }
+}
+
+#[test]
+fn edits_are_saved_together_or_not_at_all() {
+    let (world, scene) = World::new();
+    let title = |title: &str| passage(scene.passage, PassageChange::Title(title.into()));
+    assert!(world.edit(OLA, &scene, vec![title("New"), Edit::SetEntryPoint(999)]).is_err());
+    assert_eq!(world.passage(&scene, scene.passage).title, "Opening");
+}
+
+#[test]
+fn the_entry_point_always_exists() {
+    let (world, scene) = World::new();
+    assert!(world.edit(OLA, &scene, vec![passage(scene.passage, PassageChange::Delete)]).is_err());
+
+    add_second(&world, &scene);
+    world.edit(OLA, &scene, vec![Edit::SetEntryPoint(SECOND), passage(scene.passage, PassageChange::Delete)]).unwrap();
+    assert!(world.edit(OLA, &scene, vec![Edit::SetEntryPoint(scene.passage)]).is_err());
+    assert_eq!(world.open(OLA, scene.conversation).unwrap().entry_point, SECOND);
+}
+
+#[test]
+fn edits_only_reach_the_conversation_they_are_for() {
+    let (world, scene) = World::new();
+    let other = world.add_conversation(OLA, scene.team, "Relay Room");
+    let theirs = world.add_variable(&other, StateVariableOwner::Conversation(other.conversation), "mood");
+    world.act(OLA, |ctx| create_game(ctx, "Another".into())).unwrap();
+    let elsewhere = world.teams(OLA).into_iter().find(|team| team.game_id != scene.game).unwrap();
+    let foreign = Scene { game: elsewhere.game_id, ..world.add_conversation(OLA, elsewhere.team_id, "Far away") };
+    let voice = world.add_voice(&foreign, "Someone else");
+    let variable = world.add_variable(&foreign, StateVariableOwner::Game, "weather");
+
+    let mutation = |state_variable_id| {
+        vec![StateMutation { id: "m".into(), state_variable_id: Some(state_variable_id), change: StateChange::Toggle }]
+    };
+    for edit in [
+        passage(other.passage, PassageChange::Title("Mine".into())),
+        passage(other.passage, PassageChange::Create),
+        passage(other.passage, PassageChange::Text(vec![1])),
+        Edit::SetEntryPoint(other.passage),
+        option(ResponseOptionChange::Target(Some(other.passage))),
+        option(ResponseOptionChange::Mutations(mutation(theirs))),
+        option(ResponseOptionChange::Mutations(mutation(variable))),
+        option(ResponseOptionChange::Condition(Some(Condition { parts: vec![compare(None, Some(variable))] }))),
+        passage(scene.passage, PassageChange::Voice(Some(voice))),
+    ] {
+        assert!(world.edit(OLA, &scene, vec![edit.clone()]).is_err(), "accepted {edit:?}");
+    }
+    // Nor can a Response Option be reached from another Conversation.
+    for change in [ResponseOptionChange::Delete, ResponseOptionChange::Create(other.passage)] {
+        assert!(world.edit(OLA, &other, vec![option(change)]).is_err());
+    }
+}
+
+#[test]
+fn what_makes_no_sense_or_is_too_much_is_refused() {
+    let (world, scene) = World::new();
+    let long = "é".repeat(201);
+    let condition = |parts| option(ResponseOptionChange::Condition(Some(Condition { parts })));
+    for edit in [
+        Edit::Rename("  ".into()),
+        Edit::Rename(long.clone()),
+        passage(scene.passage, PassageChange::Title(long.clone())),
+        passage(scene.passage, PassageChange::Position(Position { x: f64::NAN, y: 0.0 })),
+        passage(scene.passage, PassageChange::Text(vec![0; 100_001])),
+        option(ResponseOptionChange::ToneTag(Some(long))),
+        option(ResponseOptionChange::Place(f64::INFINITY)),
+        condition(vec![]),
+        condition(vec![compare(None, None), compare(None, None)]),
+        condition(vec![compare(None, None), compare(Some(0), None)]),
+        condition(vec![compare(Some(0), None)]),
+        condition(vec![compare(None, None); 101]),
+    ] {
+        assert!(world.edit(OLA, &scene, vec![edit.clone()]).is_err(), "accepted {edit:?}");
+    }
+    let longest = "é".repeat(200);
+    world.edit(OLA, &scene, vec![passage(scene.passage, PassageChange::Title(longest))]).unwrap();
+
+    let create = |passage_option_id| {
+        let change = ResponseOptionChange::Create(scene.passage);
+        Edit::ResponseOption(ResponseOptionEdit { passage_option_id, change })
+    };
+    world.edit(OLA, &scene, (1000..1049).map(create).collect()).unwrap();
+    assert!(world.edit(OLA, &scene, vec![create(2000)]).is_err());
+    // A deleted one leaves room, and then can't come back.
+    world.edit(OLA, &scene, vec![option(ResponseOptionChange::Delete), create(2000)]).unwrap();
+    assert!(world.edit(OLA, &scene, vec![option(ResponseOptionChange::Restore)]).is_err());
+}
+
+#[test]
+fn a_deleted_passage_keeps_everything_for_when_it_is_restored() {
+    let (world, scene) = World::new();
+    let ana = world.join(ANA, scene.team, Write);
+    add_second(&world, &scene);
+    world.edit(OLA, &scene, vec![option(ResponseOptionChange::Target(Some(SECOND)))]).unwrap();
+
+    world.0.clock.advance(Duration::from_secs(5).into());
+    world.edit(ANA, &scene, vec![passage(SECOND, PassageChange::Delete)]).unwrap();
+    let deleted = world.passage(&scene, SECOND).deleted.expect("deleted");
+    assert_eq!((deleted.by, deleted.at), (ana, world.0.clock.now()));
+    assert_eq!(world.option(&scene).target_passage_id, Some(SECOND));
+
+    // Typed by someone who hadn't yet seen it go. Deleting it again changes nothing.
+    world.edit(OLA, &scene, vec![passage(SECOND, PassageChange::Text(vec![2]))]).unwrap();
+    world.edit(OLA, &scene, vec![passage(SECOND, PassageChange::Delete)]).unwrap();
+    assert_eq!(world.passage(&scene, SECOND).deleted.unwrap().by, ana);
+
+    world.edit(OLA, &scene, vec![passage(SECOND, PassageChange::Restore)]).unwrap();
+    let restored = world.passage(&scene, SECOND);
+    assert_eq!((restored.deleted, restored.updated.unwrap().by), (None, world.user_id(OLA, scene.team)));
+    assert_eq!(passage_text(&world.view(OLA), SECOND)[0].update, vec![2]);
+}
+
+#[test]
+fn only_people_who_changed_something_are_named() {
+    let (world, scene) = World::new();
+    let names = |world: &World| -> Vec<_> {
+        conversation_editors(&world.view(OLA), scene.conversation).into_iter().map(|editor| editor.user_id).collect()
+    };
+    let (ola, ana) = (world.user_id(OLA, scene.team), world.join(ANA, scene.team, Write));
+    world.join(BEN, scene.team, Write);
+    assert_eq!(names(&world), vec![ola]);
+    world.edit(ANA, &scene, vec![option(ResponseOptionChange::Delete)]).unwrap();
+    assert_eq!(names(&world), vec![ola, ana]);
+
+    // They stay named once they've left.
+    world.act(OLA, |ctx| remove_team_member(ctx, scene.team, ana)).unwrap();
+    assert_eq!(names(&world), vec![ola, ana]);
 }
 
 #[test]

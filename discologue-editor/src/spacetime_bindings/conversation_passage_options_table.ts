@@ -20,7 +20,7 @@ import {
 export default __t.row({
   passageOptionId: __t.u64().name("passage_option_id"),
   passageId: __t.u64().name("passage_id"),
-  text: __t.string(),
+  place: __t.f64(),
   get condition() {
     return __t.option(Condition);
   },

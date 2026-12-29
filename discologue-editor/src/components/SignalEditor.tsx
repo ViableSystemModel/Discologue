@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import { Plus, Radio, X } from "@lucide/solid";
-import { type Signal, type SignalField, type StateValue, createId } from "~/domain/schema";
+import { type Signal, type SignalField, type StateValue, MAX_LABEL_LENGTH, createId } from "~/domain/schema";
 import { SIGNAL_PRESETS } from "~/domain/seed";
 
 interface SignalEditorProps {
@@ -70,6 +70,7 @@ export function SignalEditor(props: SignalEditorProps) {
             <div class="flex items-center gap-1">
               <input
                 type="text"
+                maxlength={MAX_LABEL_LENGTH}
                 aria-label="Signal name"
                 value={signal().name}
                 onInput={(e) => {
@@ -104,6 +105,7 @@ export function SignalEditor(props: SignalEditorProps) {
                 <div class="flex items-center gap-1 pl-3">
                   <input
                     type="text"
+                    maxlength={MAX_LABEL_LENGTH}
                     aria-label="Field name"
                     value={field().name}
                     onInput={(e) => updateField(signal().id, position, { name: e.currentTarget.value })}
@@ -128,6 +130,7 @@ export function SignalEditor(props: SignalEditorProps) {
                     fallback={
                       <input
                         aria-label="Field value"
+                        maxlength={MAX_LABEL_LENGTH}
                         type={typeof field().value === "number" ? "number" : "text"}
                         step="any"
                         value={String(field().value)}

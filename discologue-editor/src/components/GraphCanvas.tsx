@@ -59,9 +59,7 @@ interface GraphCanvasProps {
   onSelectNode: (nodeId: string | null) => void;
   onSelectNodes: (nodeIds: string[]) => void;
   onTapNode: (nodeId: string) => void;
-  onMoveNode: (nodeId: string, pos: Position) => void;
   onMoveNodes: (positions: Map<string, Position>) => void;
-  onCommitMove: () => void;
   onConnect: (sourceNodeId: string, optionId: string, targetNodeId: string) => void;
   onDisconnect: (sourceNodeId: string, optionId: string) => void;
   onCreateNodeAt: (pos: Position) => void;
@@ -144,23 +142,10 @@ export function GraphCanvas(props: GraphCanvasProps) {
     startPositions: Map<string, Position>;
     moved: boolean;
   } | null = null;
-  let pendingNodeMove: { nodeId: string; position: Position } | null = null;
-  let nodeMoveFrame: number | undefined;
   let selectionDrag: { x: number; y: number; currentX: number; currentY: number; base: Set<string> } | null = null;
   const [selectionBox, setSelectionBox] = createSignal<{ left: number; top: number; width: number; height: number } | null>(null);
 
-  const flushNodeMove = () => {
-    if (nodeMoveFrame !== undefined) {
-      cancelAnimationFrame(nodeMoveFrame);
-      nodeMoveFrame = undefined;
-    }
-    const pending = pendingNodeMove;
-    pendingNodeMove = null;
-    if (pending) props.onMoveNode(pending.nodeId, pending.position);
-  };
-
   onCleanup(() => {
-    if (nodeMoveFrame !== undefined) cancelAnimationFrame(nodeMoveFrame);
     if (focusAnimationTimer !== undefined) window.clearTimeout(focusAnimationTimer);
   });
 
@@ -177,6 +162,10 @@ export function GraphCanvas(props: GraphCanvasProps) {
     for (const n of props.graph.nodes) map.set(n.id, n);
     return map;
   });
+
+  const titles = createMemo(() => new Map(
+    [...props.graph.nodes, ...props.graph.deletedPassages].map((passage) => [passage.id, passage.title || "Untitled Passage"]),
+  ));
 
   const measurePorts = () => {
     const zoom = props.viewport.zoom || 1;
@@ -437,7 +426,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
         for (const id of nodeDragStart.startPositions.keys()) nodeRefs.get(id)?.style.removeProperty("transform");
         // Graph state now owns the new positions; let Solid restore canonical spline geometry.
         props.onMoveNodes(positions);
-        props.onCommitMove();
       } else {
         props.onTapNode(nodeDragStart.nodeId);
       }
@@ -914,13 +902,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     <h3 class="mt-0.5 truncate font-sans text-[19px] font-semibold text-bone-100">
                       {node().title || "Untitled Passage"}
                     </h3>
-                    <div class="mt-0.5 flex items-center gap-1.5 font-mono text-sm text-bone-400">
-                      <span class="truncate">{node().id}</span>
-                      <Show when={voice()?.title}>
-                        <span class="text-bone-500">·</span>
-                        <span class="truncate">{voice()?.title}</span>
-                      </Show>
-                    </div>
+                    <Show when={voice()?.title}>
+                      <p class="mt-0.5 truncate font-mono text-sm text-bone-400">{voice()?.title}</p>
+                    </Show>
                   </div>
                 </div>
 
@@ -956,6 +940,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     <For each={createMemo(() => node().options)()}>
                       {(option, idx) => {
                         const hasLink = () => Boolean(option.targetId);
+                        const targetTitle = () => titles().get(option.targetId ?? "") ?? "a missing Passage";
+                        const targetIsGone = () => hasLink() && !nodeMap().has(option.targetId!);
                         const portKey = () => `${node().id}::${option.id}`;
                         const isTraversed = () =>
                           props.lastTraversedEdge?.nodeId === node().id &&
@@ -978,8 +964,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                 {option.text || "Untitled response…"}
                               </p>
                               {/* Compact effect chips: condition + State Mutations + Signal Hooks */}
-                              <Show when={option.condition || option.mutations.length > 0 || option.signals.length > 0 || option.toneTag}>
+                              <Show when={targetIsGone() || option.condition || option.mutations.length > 0 || option.signals.length > 0 || option.toneTag}>
                                 <div class="mt-1.5 flex flex-wrap gap-1.5">
+                                  <Show when={targetIsGone()}>
+                                    <span class="inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border border-vermilion-400/45 bg-vermilion-500/14 px-1.5 py-0.5 font-mono text-sm text-vermilion-400">
+                                      <Unlink class="h-3 w-3 shrink-0" />
+                                      <span class="truncate">leads to deleted “{targetTitle()}”</span>
+                                    </span>
+                                  </Show>
                                   <Show when={option.condition}>
                                     <span
                                       class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-psyche-400/40 bg-psyche-400/14 px-1.5 py-0.5 font-mono text-sm text-psyche-400"
@@ -1031,7 +1023,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                               data-port="out"
                               aria-label={
                                 hasLink()
-                                  ? `Option ${idx() + 1} link handle, connected to ${option.targetId}`
+                                  ? `Option ${idx() + 1} link handle, connected to ${targetTitle()}`
                                   : `Option ${idx() + 1} link handle, unconnected`
                               }
                               class="absolute top-1/2 -right-[8px] flex h-4 w-4 -translate-y-1/2 cursor-crosshair items-center justify-center rounded-full border-2 transition-transform hover:scale-125"
@@ -1041,7 +1033,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                               }}
                               title={
                                 hasLink()
-                                  ? `Linked to ${option.targetId} — drag to relink`
+                                  ? `Linked to ${targetTitle()} — drag to relink`
                                   : "Drag to another passage to link"
                               }
                               onPointerDown={(e) => beginLinkDrag(e, node(), option, accent())}

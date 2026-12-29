@@ -261,7 +261,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
   };
 
   return (
-    <div class="flex h-full flex-col overflow-y-auto px-4 pt-3.5 pb-10 space-y-5">
+    <div data-own-undo class="flex h-full flex-col overflow-y-auto px-4 pt-3.5 pb-10 space-y-5">
       {/* Typed & Scoped State Registry */}
       <section class="space-y-3">
         <div class="flex items-center justify-between gap-2">
@@ -448,7 +448,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                     {formatGdscriptEmit(evt.signalName, evt.payload)}
                   </code>
                   <div class="truncate font-mono text-sm text-bone-400">
-                    from {evt.sourceNodeId} · "{evt.sourceOptionText.slice(0, 34)}"
+                    from "{evt.sourceOptionText.slice(0, 34)}"
                   </div>
                 </div>
               )}

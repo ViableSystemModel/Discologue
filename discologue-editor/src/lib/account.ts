@@ -33,7 +33,14 @@ export function useAccount() {
     };
   }, { equals: (a, b) => a.displayName === b.displayName && a.imageUrl === b.imageUrl });
 
-  return { account, profile };
+  /** For reconnecting after a while, as each token only works for a short time. */
+  const freshToken = async () => {
+    const current = await auth.getToken();
+    if (!current) throw new Error("You're signed out.");
+    return current;
+  };
+
+  return { account, profile, freshToken };
 }
 
 /** Where to send someone who has to sign in first, so that they come back here after. */

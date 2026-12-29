@@ -159,11 +159,18 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           when={currentNode()}
           fallback={
             <div class="rounded-[2px] border border-dashed border-bone-300/20 bg-ink-950/60 p-5 text-center space-y-3">
-              <p class="font-serif text-xl italic text-bone-200">End of conversation</p>
-              <p class="text-sm leading-relaxed text-bone-300">
-                Inspect the State tab to verify scoped variables and emitted Signals, or
-                restart the scene.
-              </p>
+              <Show
+                when={props.currentNodeId === null}
+                fallback={
+                  <p class="font-serif text-xl italic text-vermilion-400">This leads to a deleted Passage</p>
+                }
+              >
+                <p class="font-serif text-xl italic text-bone-200">End of conversation</p>
+                <p class="text-sm leading-relaxed text-bone-300">
+                  Inspect the State tab to verify scoped variables and emitted Signals, or
+                  restart the scene.
+                </p>
+              </Show>
               <button
                 type="button"
                 class="inline-flex items-center gap-1.5 rounded-[2px] bg-brass-500/25 px-3 py-1.5 font-mono text-sm font-medium text-brass-400 hover:bg-brass-500/35"
