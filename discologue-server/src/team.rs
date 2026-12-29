@@ -107,6 +107,10 @@ pub trait TeamReadable: CtxDbRead {
     /// The Teams someone is on, and their place on each.
     fn memberships(&self, user_id: u64) -> Vec<(Team, TeamRole)>;
 
+    /// The highest Access any of someone's Teams in a Game gives them. It decides what they may do
+    /// with what the whole Game shares, like its Voices.
+    fn access_to_game(&self, game_id: u64, user_id: u64) -> Option<Access>;
+
     /// Every Team in the Games someone owns or has a Team in.
     fn teams_in_users_games(&self, user_id: u64) -> Vec<Team>;
 
@@ -150,6 +154,14 @@ impl<Db: CtxDbRead> TeamReadable for Db {
             .filter(user_id)
             .filter_map(|member| self.find_team(member.team_id).map(|team| (team, member.role)))
             .collect()
+    }
+
+    fn access_to_game(&self, game_id: u64, user_id: u64) -> Option<Access> {
+        self.memberships(user_id)
+            .into_iter()
+            .filter(|(team, _)| team.game_id == game_id)
+            .map(|(_, role)| role.access())
+            .max()
     }
 
     fn teams_in_users_games(&self, user_id: u64) -> Vec<Team> {

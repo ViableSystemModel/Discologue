@@ -38,25 +38,35 @@ import AcceptTeamInviteReducer from "./accept_team_invite_reducer";
 import AppendPassageTextUpdateReducer from "./append_passage_text_update_reducer";
 import CreateConversationReducer from "./create_conversation_reducer";
 import CreateGameReducer from "./create_game_reducer";
+import CreateStateVariableReducer from "./create_state_variable_reducer";
 import CreateTeamReducer from "./create_team_reducer";
 import CreateTeamInviteReducer from "./create_team_invite_reducer";
+import CreateVoiceReducer from "./create_voice_reducer";
 import DeletePassageReducer from "./delete_passage_reducer";
+import DeleteStateVariableReducer from "./delete_state_variable_reducer";
+import DeleteVoiceReducer from "./delete_voice_reducer";
 import JoinTeamReducer from "./join_team_reducer";
-import PublishPassageCursorReducer from "./publish_passage_cursor_reducer";
+import PublishPresenceReducer from "./publish_presence_reducer";
 import RemoveTeamMemberReducer from "./remove_team_member_reducer";
 import RestorePassageReducer from "./restore_passage_reducer";
+import RestoreStateVariableReducer from "./restore_state_variable_reducer";
+import RestoreVoiceReducer from "./restore_voice_reducer";
 import RevokeTeamInviteReducer from "./revoke_team_invite_reducer";
 import SetProfileReducer from "./set_profile_reducer";
 import SetTeamMemberRoleReducer from "./set_team_member_role_reducer";
 import ShareConversationReducer from "./share_conversation_reducer";
 import UnshareConversationReducer from "./unshare_conversation_reducer";
+import UpdateStateVariableReducer from "./update_state_variable_reducer";
+import UpdateVoiceReducer from "./update_voice_reducer";
 
 // Import all procedure arg schemas
 
 // Import all table schema definitions
-import ConversationCursorsRow from "./conversation_cursors_table";
 import ConversationPassageOptionsRow from "./conversation_passage_options_table";
 import ConversationPassagesRow from "./conversation_passages_table";
+import ConversationPresenceRow from "./conversation_presence_table";
+import ConversationStateVariablesRow from "./conversation_state_variables_table";
+import ConversationVoicesRow from "./conversation_voices_table";
 import ListMyConversationsRow from "./list_my_conversations_table";
 import ListMyGamesRow from "./list_my_games_table";
 import ListMyTeamInvitesRow from "./list_my_team_invites_table";
@@ -69,13 +79,6 @@ import PassageTextRow from "./passage_text_table";
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
-  conversationCursors: __table({
-    name: 'conversation_cursors',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, ConversationCursorsRow),
   conversationPassageOptions: __table({
     name: 'conversation_passage_options',
     indexes: [
@@ -90,6 +93,27 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ConversationPassagesRow),
+  conversationPresence: __table({
+    name: 'conversation_presence',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ConversationPresenceRow),
+  conversationStateVariables: __table({
+    name: 'conversation_state_variables',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ConversationStateVariablesRow),
+  conversationVoices: __table({
+    name: 'conversation_voices',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ConversationVoicesRow),
   listMyConversations: __table({
     name: 'list_my_conversations',
     indexes: [
@@ -147,18 +171,26 @@ const reducersSchema = __reducers(
   __reducerSchema("append_passage_text_update", AppendPassageTextUpdateReducer),
   __reducerSchema("create_conversation", CreateConversationReducer),
   __reducerSchema("create_game", CreateGameReducer),
+  __reducerSchema("create_state_variable", CreateStateVariableReducer),
   __reducerSchema("create_team", CreateTeamReducer),
   __reducerSchema("create_team_invite", CreateTeamInviteReducer),
+  __reducerSchema("create_voice", CreateVoiceReducer),
   __reducerSchema("delete_passage", DeletePassageReducer),
+  __reducerSchema("delete_state_variable", DeleteStateVariableReducer),
+  __reducerSchema("delete_voice", DeleteVoiceReducer),
   __reducerSchema("join_team", JoinTeamReducer),
-  __reducerSchema("publish_passage_cursor", PublishPassageCursorReducer),
+  __reducerSchema("publish_presence", PublishPresenceReducer),
   __reducerSchema("remove_team_member", RemoveTeamMemberReducer),
   __reducerSchema("restore_passage", RestorePassageReducer),
+  __reducerSchema("restore_state_variable", RestoreStateVariableReducer),
+  __reducerSchema("restore_voice", RestoreVoiceReducer),
   __reducerSchema("revoke_team_invite", RevokeTeamInviteReducer),
   __reducerSchema("set_profile", SetProfileReducer),
   __reducerSchema("set_team_member_role", SetTeamMemberRoleReducer),
   __reducerSchema("share_conversation", ShareConversationReducer),
   __reducerSchema("unshare_conversation", UnshareConversationReducer),
+  __reducerSchema("update_state_variable", UpdateStateVariableReducer),
+  __reducerSchema("update_voice", UpdateVoiceReducer),
 );
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
@@ -167,12 +199,16 @@ const proceduresSchema = __procedures(
 
 type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
   tables: typeof tablesSchema.schemaType.tables & {
-    /** @deprecated Use `conversationCursors` instead. This alias will be removed in the next major version. */
-    readonly "conversation_cursors": Omit<typeof tablesSchema.schemaType.tables["conversationCursors"], "accessorName"> & { readonly accessorName: "conversation_cursors" };
     /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
     readonly "conversation_passage_options": Omit<typeof tablesSchema.schemaType.tables["conversationPassageOptions"], "accessorName"> & { readonly accessorName: "conversation_passage_options" };
     /** @deprecated Use `conversationPassages` instead. This alias will be removed in the next major version. */
     readonly "conversation_passages": Omit<typeof tablesSchema.schemaType.tables["conversationPassages"], "accessorName"> & { readonly accessorName: "conversation_passages" };
+    /** @deprecated Use `conversationPresence` instead. This alias will be removed in the next major version. */
+    readonly "conversation_presence": Omit<typeof tablesSchema.schemaType.tables["conversationPresence"], "accessorName"> & { readonly accessorName: "conversation_presence" };
+    /** @deprecated Use `conversationStateVariables` instead. This alias will be removed in the next major version. */
+    readonly "conversation_state_variables": Omit<typeof tablesSchema.schemaType.tables["conversationStateVariables"], "accessorName"> & { readonly accessorName: "conversation_state_variables" };
+    /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */
+    readonly "conversation_voices": Omit<typeof tablesSchema.schemaType.tables["conversationVoices"], "accessorName"> & { readonly accessorName: "conversation_voices" };
     /** @deprecated Use `listMyConversations` instead. This alias will be removed in the next major version. */
     readonly "list_my_conversations": Omit<typeof tablesSchema.schemaType.tables["listMyConversations"], "accessorName"> & { readonly accessorName: "list_my_conversations" };
     /** @deprecated Use `listMyGames` instead. This alias will be removed in the next major version. */
@@ -196,7 +232,7 @@ const REMOTE_MODULE = {
     cliVersion: "2.19.0" as const,
   },
   tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
-  viewsWithArgs: ["conversation_cursors", "conversation_passage_options", "conversation_passages", "open_conversation", "passage_text"],
+  viewsWithArgs: ["conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_state_variables", "conversation_voices", "open_conversation", "passage_text"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
@@ -206,9 +242,11 @@ const REMOTE_MODULE = {
 >;
 
 const tableAccessorAliases = {
-  "conversation_cursors": "conversationCursors",
   "conversation_passage_options": "conversationPassageOptions",
   "conversation_passages": "conversationPassages",
+  "conversation_presence": "conversationPresence",
+  "conversation_state_variables": "conversationStateVariables",
+  "conversation_voices": "conversationVoices",
   "list_my_conversations": "listMyConversations",
   "list_my_games": "listMyGames",
   "list_my_team_invites": "listMyTeamInvites",
@@ -238,12 +276,16 @@ export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
 
 type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
-  /** @deprecated Use `conversationCursors` instead. This alias will be removed in the next major version. */
-  readonly "conversation_cursors": __TablesBase["conversationCursors"];
   /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
   readonly "conversation_passage_options": __TablesBase["conversationPassageOptions"];
   /** @deprecated Use `conversationPassages` instead. This alias will be removed in the next major version. */
   readonly "conversation_passages": __TablesBase["conversationPassages"];
+  /** @deprecated Use `conversationPresence` instead. This alias will be removed in the next major version. */
+  readonly "conversation_presence": __TablesBase["conversationPresence"];
+  /** @deprecated Use `conversationStateVariables` instead. This alias will be removed in the next major version. */
+  readonly "conversation_state_variables": __TablesBase["conversationStateVariables"];
+  /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */
+  readonly "conversation_voices": __TablesBase["conversationVoices"];
   /** @deprecated Use `listMyConversations` instead. This alias will be removed in the next major version. */
   readonly "list_my_conversations": __TablesBase["listMyConversations"];
   /** @deprecated Use `listMyGames` instead. This alias will be removed in the next major version. */

@@ -28,14 +28,12 @@ import {
 import {
   type ConversationGraph,
   type GodotSignalEvent,
-  type KvPrimitive,
   type PassageNode,
   type Position,
   type ResponseOption,
-  type Voice,
-  type StateVariableDef,
-  buildInitialStateFromSchema,
+  type StateValue,
   createId,
+  usable,
 } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { computeAutoLayout, estimateNodeHeight, NODE_WIDTH } from "~/domain/layout";
@@ -52,7 +50,7 @@ import {
   openConversation,
   type ConversationInfo,
   type ConversationSession,
-  type RemoteCursor,
+  type Presence,
 } from "~/backend/conversation";
 import type { Profile } from "~/backend/profile";
 import { server } from "~/backend/server";
@@ -81,7 +79,7 @@ export default function Home() {
   const { account, profile } = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
-  const runtime = createDialogueRuntime(EMPTY_GRAPH.stateSchema);
+  const runtime = createDialogueRuntime([]);
 
   const [graph, setGraph] = createSignal<ConversationGraph>(cloneGraph(EMPTY_GRAPH));
   const [past, setPast] = createSignal<ConversationGraph[]>([]);
@@ -94,9 +92,7 @@ export default function Home() {
   const [viewport, setViewport] = createSignal<Viewport>({ x: 56, y: 120, zoom: 0.56 });
 
   // Playtest & Effect runtime state
-  const [kvState, setKvState] = createSignal<Record<string, KvPrimitive>>(
-    buildInitialStateFromSchema(EMPTY_GRAPH.stateSchema)
-  );
+  const [kvState, setKvState] = createSignal<Record<string, StateValue>>({});
   const [signalLog, setSignalLog] = createSignal<ReadonlyArray<GodotSignalEvent>>([]);
   const [playtestNodeId, setPlaytestNodeId] = createSignal<string | null>(null);
   const [transcript, setTranscript] = createSignal<ReadonlyArray<TranscriptEntry>>([]);
@@ -115,7 +111,13 @@ export default function Home() {
   const [info, setInfo] = createSignal<ConversationInfo | undefined>(undefined);
   const [shut, setShut] = createSignal(false);
   const canWrite = createMemo(() => info()?.access.tag === "Write");
-  const [remoteCursors, setRemoteCursors] = createSignal<Record<string, RemoteCursor[]>>({});
+  const canWriteGame = createMemo(() => info()?.gameAccess.tag === "Write");
+  const [presence, setPresence] = createSignal<ReadonlyArray<Presence>>([]);
+  const presenceByPassage = createMemo(() => {
+    const byPassage: Record<string, Presence[]> = {};
+    for (const each of presence()) if (each.subject === "passage") (byPassage[each.id] ??= []).push(each);
+    return byPassage;
+  });
 
   let canvasFrameRef: HTMLDivElement | undefined;
   let toastTimer: number | undefined;
@@ -149,7 +151,7 @@ export default function Home() {
     setSelectedNodeIds([]);
     setPlaytestNodeId(null);
     setTranscript([]);
-    setRemoteCursors({});
+    setPresence([]);
   };
 
   /** Applies a change to the graph and to every step of undo, so that undoing doesn't reverse it. */
@@ -191,7 +193,7 @@ export default function Home() {
             setSelectedNodeIds(next.startNodeId ? [next.startNodeId] : []);
             setPlaytestNodeId(next.startNodeId || null);
             setBackendError("");
-            void runtime.syncSchema(next.stateSchema).then(setKvState);
+            void runtime.syncVariables(next.stateVariables).then(setKvState);
             requestAnimationFrame(() => fitView(next));
             remember(nextInfo);
           },
@@ -226,7 +228,12 @@ export default function Home() {
                 : prev,
             );
           },
-          cursors: setRemoteCursors,
+          definitions: (definitions) => {
+            // Undo doesn't cover these either. The whole Game may be using them.
+            adoptChange((prev) => ({ ...prev, ...definitions }));
+            void runtime.syncVariables(definitions.stateVariables).then(setKvState);
+          },
+          presence: setPresence,
           error: setBackendError,
         },
       );
@@ -265,11 +272,14 @@ export default function Home() {
 
   const commitGraph = (updater: (prev: ConversationGraph) => ConversationGraph) => {
     if (!canWrite()) return;
-    const prev = graph();
-    const next = updater(prev);
-    setPast((stack) => [...stack.slice(-39), cloneGraph(prev)]);
+    // Not graph(), which doesn't have changes made just before this one yet, and would undo them.
+    let before!: ConversationGraph;
+    setGraph((prev) => {
+      before = prev;
+      return updater(prev);
+    });
+    setPast((stack) => [...stack.slice(-39), cloneGraph(before)]);
     setFuture([]);
-    setGraph(next);
   };
 
   const handleUndo = () => {
@@ -281,7 +291,6 @@ export default function Home() {
     setPast(stack.slice(0, -1));
     setFuture((f) => [cloneGraph(graph()), ...f]);
     setGraph(previous);
-    void runtime.syncSchema(previous.stateSchema).then(setKvState);
   };
 
   const handleRedo = () => {
@@ -293,7 +302,6 @@ export default function Home() {
     setFuture(stack.slice(1));
     setPast((p) => [...p, cloneGraph(graph())]);
     setGraph(next);
-    void runtime.syncSchema(next.stateSchema).then(setKvState);
   };
 
   const fitView = (targetGraph?: ConversationGraph) => {
@@ -448,11 +456,10 @@ export default function Home() {
   const handleCreateNodeAt = (pos: Position) => {
     if (!canWrite()) return;
     const g = graph();
-    const defaultVoiceId = g.voices[0]?.id ?? "";
     const newNode: PassageNode = {
       id: createId("p"),
       title: `Passage ${g.nodes.length + 1}`,
-      voiceId: defaultVoiceId,
+      voiceId: usable(g.voices)[0]?.id ?? null,
       text: "",
       position: pos,
       options: [],
@@ -547,17 +554,6 @@ export default function Home() {
     commitGraph((prev) => ({ ...prev, startNodeId: nodeId }));
   };
 
-  const handleAddVoice = (voice: Voice) => {
-    commitGraph((prev) => ({ ...prev, voices: [...prev.voices, voice] }));
-  };
-
-  const handleUpdateVoice = (voice: Voice) => {
-    commitGraph((prev) => ({
-      ...prev,
-      voices: prev.voices.map((s) => (s.id === voice.id ? voice : s)),
-    }));
-  };
-
   const handleAutoLayout = () => {
     if (!canWrite()) return;
     const laidOut = computeAutoLayout(graph());
@@ -567,7 +563,7 @@ export default function Home() {
 
   // Playtest actions backed by Effect ManagedRuntime
   const startPlaytestFrom = async (nodeId: string) => {
-    const reset = await runtime.resetSession(graph().stateSchema);
+    const reset = await runtime.resetSession(graph().stateVariables);
     setKvState(reset.state);
     setSignalLog(reset.log);
     setTranscript([]);
@@ -581,6 +577,14 @@ export default function Home() {
     void startPlaytestFrom(graph().startNodeId);
   };
 
+  const handlePlayAgain = async () => {
+    setKvState(await runtime.revisit());
+    setTranscript([]);
+    setLastTraversedEdge(null);
+    setPlaytestNodeId(graph().startNodeId);
+    setSelectedNodeId(graph().startNodeId);
+  };
+
   const handleChooseOption = async (node: PassageNode, option: ResponseOption) => {
     const voice = graph().voices.find((s) => s.id === node.voiceId);
     const result = await runtime.executeOption(node.id, option);
@@ -592,8 +596,8 @@ export default function Home() {
       ...prev,
       {
         nodeId: node.id,
-        voiceName: voice?.name ?? "Unknown",
-        voiceAccent: voice?.accent ?? "#d4b054",
+        voiceName: voice?.name ?? "No Voice",
+        voiceAccent: voice?.color ?? "#d4b054",
         text: node.text,
         chosenText: option.text,
       },
@@ -610,25 +614,14 @@ export default function Home() {
     }
   };
 
-  const handleAddStateVar = async (def: StateVariableDef) => {
-    if (!canWrite()) return;
-    const nextSchema = [...graph().stateSchema, def];
-    commitGraph((prev) => ({ ...prev, stateSchema: nextSchema }));
-    const synced = await runtime.syncSchema(nextSchema);
-    setKvState(synced);
+  const handleSetValue = async (variableId: string, value: StateValue) => {
+    setKvState(await runtime.setValue(variableId, value));
   };
 
-  const handleRemoveStateVar = async (key: string) => {
-    if (!canWrite()) return;
-    const nextSchema = graph().stateSchema.filter((d) => d.key !== key);
-    commitGraph((prev) => ({ ...prev, stateSchema: nextSchema }));
-    const synced = await runtime.syncSchema(nextSchema);
-    setKvState(synced);
-  };
-
-  const handleSetKv = async (key: string, value: KvPrimitive) => {
-    const next = await runtime.setKv(key, value);
-    setKvState(next);
+  /** For what's saved straight away. The forms show the message when it fails. */
+  const opened = () => {
+    if (!session) throw new Error("The Conversation isn't open.");
+    return session;
   };
 
   const handleClearSignals = async () => {
@@ -678,7 +671,7 @@ export default function Home() {
             title="Mock branch badge — version control planned for a future milestone"
           >
             <GitBranch class="h-3 w-3 text-brass-400" />
-            {graph().branch} · {graph().revision}
+            main · draft · r12
           </span>
 
           <Show when={info() && !canWrite()}>
@@ -822,7 +815,7 @@ export default function Home() {
           <GraphCanvas
             canWrite={canWrite()}
             graph={graph()}
-            remoteCursors={remoteCursors()}
+            presence={presenceByPassage()}
             selectedNodeId={selectedNodeId()}
             selectedNodeIds={selectedNodeIds()}
             playtestActive={activeTab() === "playtest"}
@@ -935,12 +928,15 @@ export default function Home() {
                 onSetStartNode={handleSetStartNode}
                 onDuplicateNode={handleDuplicateNode}
                 onDeleteNode={handleDeleteNode}
-                onAddVoice={handleAddVoice}
-                onUpdateVoice={handleUpdateVoice}
+                canWriteGame={canWriteGame()}
+                onCreateVoice={async (voice) => opened().createVoice(voice)}
+                onUpdateVoice={async (id, change) => opened().updateVoice(id, change)}
+                onDeleteVoice={async (id) => opened().deleteVoice(id)}
+                onRestoreVoice={async (id) => opened().restoreVoice(id)}
                 onSelectNode={(id) => setSelectedNodeId(id)}
                 onPlayFromNode={(id) => void startPlaytestFrom(id)}
-                remoteCursors={selectedNode() ? remoteCursors()[selectedNode()!.id] ?? [] : []}
-                onPublishCursor={(id, anchor, head) => session?.setCursor(id, anchor, head)}
+                presence={presence()}
+                onPlace={(place) => session?.setPlace(place)}
               />
             </Show>
 
@@ -952,6 +948,7 @@ export default function Home() {
                 transcript={transcript()}
                 onChooseOption={(node, opt) => void handleChooseOption(node, opt)}
                 onRestart={handleRestartPlaytest}
+                onPlayAgain={() => void handlePlayAgain()}
                 onJumpToStart={(id) => void startPlaytestFrom(id)}
               />
             </Show>
@@ -959,14 +956,19 @@ export default function Home() {
             <Show when={activeTab() === "state"}>
               <StateAndSignalsPanel
                 canWrite={canWrite()}
-                stateSchema={graph().stateSchema}
+                canWriteGame={canWriteGame()}
+                stateVariables={graph().stateVariables}
                 voices={graph().voices}
                 kvState={kvState()}
                 signalLog={signalLog()}
                 diagnostics={diagnostics()}
-                onAddStateVar={(def) => void handleAddStateVar(def)}
-                onRemoveStateVar={(k) => void handleRemoveStateVar(k)}
-                onSetKv={(k, v) => void handleSetKv(k, v)}
+                presence={presence()}
+                onPlace={(place) => session?.setPlace(place)}
+                onCreateVariable={async (variable) => opened().createStateVariable(variable)}
+                onUpdateVariable={async (id, change) => opened().updateStateVariable(id, change)}
+                onDeleteVariable={async (id) => opened().deleteStateVariable(id)}
+                onRestoreVariable={async (id) => opened().restoreStateVariable(id)}
+                onSetValue={(id, value) => void handleSetValue(id, value)}
                 onResetSession={() => void startPlaytestFrom(graph().startNodeId)}
                 onClearSignals={() => void handleClearSignals()}
                 onSelectNode={(id) => {
@@ -980,7 +982,7 @@ export default function Home() {
           {/* Compact footer telemetry */}
           <div class="flex shrink-0 items-center justify-between border-t border-bone-300/14 bg-ink-950/80 px-4 py-2 font-mono text-sm text-bone-400">
             <span>
-              {graph().nodes.length} passages · {graph().voices.length} voices
+              {graph().nodes.length} passages · {usable(graph().voices).length} voices
             </span>
             <span>Solid 2 · Effect 4</span>
           </div>

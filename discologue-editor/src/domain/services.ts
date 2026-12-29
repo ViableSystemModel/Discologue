@@ -3,195 +3,146 @@ import {
   type ConversationGraph,
   type GodotSignalEvent,
   type GraphDiagnostic,
-  type KvPrimitive,
+  type Signal,
   type StateMutation,
-  type StateVariableDef,
+  type StateValue,
+  type StateVariable,
   StateTypeError,
-  buildInitialStateFromSchema,
-  buildStateSchemaMap,
-  coerceValueForDef,
+  buildInitialState,
+  buildVariableMap,
   createId,
   getAllowedMutationOps,
-  isValueValidForDef,
-  parseSignalPayload,
-  validateConditionExpr,
+  isValueValid,
+  signalPayload,
+  usable,
+  validateCondition,
 } from "./schema";
 
+/** Current values, by State Variable id. Deleted State Variables have none. */
+export type StateValues = Record<string, StateValue>;
+
 /**
- * In-memory, schema-typed Key-Value state store modeled as an Effect Context.Service.
- * Validates writes and mutations against the active StateVariableDef registry.
+ * Holds the values of State Variables during a playtest, as the game would during a playthrough.
+ * Only accepts values that a State Variable can have.
  */
 export interface StateStoreShape {
-  readonly getSnapshot: Effect.Effect<Record<string, KvPrimitive>>;
-  readonly syncSchema: (
-    defs: ReadonlyArray<StateVariableDef>
-  ) => Effect.Effect<Record<string, KvPrimitive>>;
-  readonly set: (
-    key: string,
-    value: KvPrimitive
-  ) => Effect.Effect<Record<string, KvPrimitive>, StateTypeError>;
-  readonly remove: (key: string) => Effect.Effect<Record<string, KvPrimitive>>;
-  readonly reset: (
-    defs: ReadonlyArray<StateVariableDef>
-  ) => Effect.Effect<Record<string, KvPrimitive>>;
+  /** Follows changes to the State Variables themselves, keeping every value that still fits. */
+  readonly syncVariables: (variables: ReadonlyArray<StateVariable>) => Effect.Effect<StateValues>;
+  readonly set: (variableId: string, value: StateValue) => Effect.Effect<StateValues, StateTypeError>;
+  /** A new playthrough. */
+  readonly reset: (variables: ReadonlyArray<StateVariable>) => Effect.Effect<StateValues>;
+  /** The Conversation starting again in the same playthrough. */
+  readonly revisit: Effect.Effect<StateValues>;
   readonly applyMutations: (
     mutations: ReadonlyArray<StateMutation>
-  ) => Effect.Effect<Record<string, KvPrimitive>, StateTypeError>;
+  ) => Effect.Effect<StateValues, StateTypeError>;
 }
 
 export class StateStore extends Context.Service<StateStore, StateStoreShape>()(
   "discologue/StateStore"
 ) {}
 
-export const makeStateStoreLayer = (initialSchema: ReadonlyArray<StateVariableDef>) =>
+export const makeStateStoreLayer = (initialVariables: ReadonlyArray<StateVariable>) =>
   Layer.effect(
     StateStore,
     Effect.gen(function* () {
-      const schemaRef = yield* Ref.make<ReadonlyArray<StateVariableDef>>([...initialSchema]);
-      const stateRef = yield* Ref.make<Record<string, KvPrimitive>>(
-        buildInitialStateFromSchema(initialSchema)
-      );
+      const variablesRef = yield* Ref.make(usable(initialVariables));
+      const stateRef = yield* Ref.make<StateValues>(buildInitialState(initialVariables));
 
-      const getSnapshot = Ref.get(stateRef);
+      const syncVariables = Effect.fnUntraced(function* (variables: ReadonlyArray<StateVariable>) {
+        const live = usable(variables);
+        yield* Ref.set(variablesRef, live);
+        return yield* Ref.updateAndGet(stateRef, (prev) =>
+          Object.fromEntries(live.map((variable) => {
+            const value = prev[variable.id];
+            const fits = value !== undefined && isValueValid(value, variable);
+            return [variable.id, fits ? value : variable.defaultValue];
+          }))
+        );
+      });
 
-      const syncSchema = (defs: ReadonlyArray<StateVariableDef>) =>
-        Effect.gen(function* () {
-          yield* Ref.set(schemaRef, [...defs]);
-          return yield* Ref.updateAndGet(stateRef, (prev) => {
-            const next: Record<string, KvPrimitive> = {};
-            for (const def of defs) {
-              if (!def.key.trim()) continue;
-              if (def.key in prev && isValueValidForDef(prev[def.key], def)) {
-                next[def.key] = prev[def.key];
-              } else {
-                next[def.key] = def.defaultValue;
-              }
-            }
-            return next;
+      const reset = Effect.fnUntraced(function* (variables: ReadonlyArray<StateVariable>) {
+        yield* Ref.set(variablesRef, usable(variables));
+        return yield* Ref.updateAndGet(stateRef, () => buildInitialState(variables));
+      });
+
+      const revisit = Effect.gen(function* () {
+        const resetting = (yield* Ref.get(variablesRef)).filter((variable) => variable.autoReset);
+        return yield* Ref.updateAndGet(stateRef, (prev) => ({ ...prev, ...buildInitialState(resetting) }));
+      });
+
+      const requireFit = (variable: StateVariable, value: StateValue) =>
+        isValueValid(value, variable)
+          ? Effect.succeed(value)
+          : Effect.fail(
+              new StateTypeError({
+                variableId: variable.id,
+                expected: variable.type === "enum" ? `enum(${(variable.enumValues ?? []).join("|")})` : variable.type,
+                received: value,
+                message: `Value ${JSON.stringify(value)} is invalid for ${variable.type} variable "${variable.name}".`,
+              })
+            );
+
+      const set = Effect.fnUntraced(function* (variableId: string, value: StateValue) {
+        const variable = (yield* Ref.get(variablesRef)).find((each) => each.id === variableId);
+        if (!variable) {
+          return yield* new StateTypeError({
+            variableId,
+            expected: "an existing State Variable",
+            received: value,
+            message: "This State Variable doesn't exist.",
           });
-        });
+        }
+        yield* requireFit(variable, value);
+        return yield* Ref.updateAndGet(stateRef, (prev) => ({ ...prev, [variableId]: value }));
+      });
 
-      const set = (key: string, value: KvPrimitive) =>
-        Effect.gen(function* () {
-          const clean = key.trim();
-          const schemaMap = buildStateSchemaMap(yield* Ref.get(schemaRef));
-          const def = schemaMap.get(clean);
-          if (!def) {
-            return yield* Effect.fail(
-              new StateTypeError({
-                key: clean,
-                expected: "defined state variable",
-                received: value,
-                message: `State variable "${clean}" is not defined in stateSchema.`,
-              })
-            );
+      const applyMutations = Effect.fnUntraced(function* (mutations: ReadonlyArray<StateMutation>) {
+        const variables = new Map((yield* Ref.get(variablesRef)).map((variable) => [variable.id, variable]));
+        const next = { ...(yield* Ref.get(stateRef)) };
+
+        for (const mutation of mutations) {
+          // Unfinished, or its State Variable was deleted. There's nothing to change, and the
+          // validator points it out.
+          const variable = mutation.variableId === null ? undefined : variables.get(mutation.variableId);
+          if (!variable) continue;
+
+          const allowedOps = getAllowedMutationOps(variable.type);
+          if (!allowedOps.includes(mutation.op)) {
+            return yield* new StateTypeError({
+              variableId: variable.id,
+              expected: allowedOps.join(" | "),
+              received: mutation.op,
+              message: `Operator "${mutation.op}" is invalid for ${variable.type} variable "${variable.name}".`,
+            });
           }
-          if (!isValueValidForDef(value, def)) {
-            return yield* Effect.fail(
-              new StateTypeError({
-                key: clean,
-                expected: def.type === "enum" ? `enum(${(def.enumValues ?? []).join("|")})` : def.type,
-                received: value,
-                message: `Value ${JSON.stringify(value)} is invalid for ${def.type} variable "${clean}".`,
-              })
-            );
+          switch (mutation.op) {
+            case "toggle":
+              next[variable.id] = !next[variable.id];
+              break;
+            case "increment":
+              next[variable.id] = Number(next[variable.id]) + (Number(mutation.value) || 0);
+              break;
+            case "set":
+              next[variable.id] = yield* requireFit(variable, mutation.value);
           }
-          return yield* Ref.updateAndGet(stateRef, (prev) => ({
-            ...prev,
-            [clean]: value,
-          }));
-        });
+        }
 
-      const remove = (key: string) =>
-        Ref.updateAndGet(stateRef, (prev) => {
-          const next = { ...prev };
-          delete next[key];
-          return next;
-        });
+        yield* Ref.set(stateRef, next);
+        return next;
+      });
 
-      const reset = (defs: ReadonlyArray<StateVariableDef>) =>
-        Effect.gen(function* () {
-          yield* Ref.set(schemaRef, [...defs]);
-          const fresh = buildInitialStateFromSchema(defs);
-          yield* Ref.set(stateRef, fresh);
-          return fresh;
-        });
-
-      const applyMutations = (mutations: ReadonlyArray<StateMutation>) =>
-        Effect.gen(function* () {
-          const schemaMap = buildStateSchemaMap(yield* Ref.get(schemaRef));
-          const current = { ...(yield* Ref.get(stateRef)) };
-
-          for (const mutation of mutations) {
-            const key = mutation.key.trim();
-            if (!key) continue;
-            const def = schemaMap.get(key);
-            if (!def) {
-              return yield* Effect.fail(
-                new StateTypeError({
-                  key,
-                  expected: "defined state variable",
-                  received: mutation.value,
-                  message: `Mutation targets undefined state variable "${key}".`,
-                })
-              );
-            }
-
-            const allowedOps = getAllowedMutationOps(def.type);
-            if (!allowedOps.includes(mutation.op)) {
-              return yield* Effect.fail(
-                new StateTypeError({
-                  key,
-                  expected: allowedOps.join(" | "),
-                  received: mutation.op,
-                  message: `Operator "${mutation.op}" is invalid for ${def.type} variable "${key}".`,
-                })
-              );
-            }
-
-            if (mutation.op === "toggle") {
-              current[key] = !Boolean(current[key]);
-            } else if (mutation.op === "increment") {
-              const prevNum = typeof current[key] === "number" ? (current[key] as number) : 0;
-              const delta =
-                typeof mutation.value === "number"
-                  ? mutation.value
-                  : Number(mutation.value) || 0;
-              current[key] = prevNum + delta;
-            } else {
-              if (!isValueValidForDef(mutation.value, def)) {
-                return yield* Effect.fail(
-                  new StateTypeError({
-                    key,
-                    expected:
-                      def.type === "enum"
-                        ? `enum(${(def.enumValues ?? []).join("|")})`
-                        : def.type,
-                    received: mutation.value,
-                    message: `Mutation value ${JSON.stringify(mutation.value)} does not match ${def.type} variable "${key}".`,
-                  })
-                );
-              }
-              current[key] = coerceValueForDef(mutation.value, def);
-            }
-          }
-
-          yield* Ref.set(stateRef, current);
-          return current;
-        });
-
-      return { getSnapshot, syncSchema, set, remove, reset, applyMutations };
+      return { syncVariables, set, reset, revisit, applyMutations };
     })
   );
 
 /**
  * Godot-ready Signal Bus service.
- * Records emitted signals with parsed payloads and source metadata.
+ * Records emitted Signals and where they came from.
  */
 export interface SignalBusShape {
   readonly emit: (input: {
-    signalName: string;
-    rawPayload: string;
+    signal: Signal;
     sourceNodeId: string;
     sourceOptionId: string;
     sourceOptionText: string;
@@ -219,8 +170,8 @@ export const SignalBusLive = Layer.effect(
             minute: "2-digit",
             second: "2-digit",
           }),
-          signalName: input.signalName.trim() || "unnamed_signal",
-          payload: parseSignalPayload(input.rawPayload),
+          signalName: input.signal.name.trim() || "unnamed_signal",
+          payload: signalPayload(input.signal),
           sourceNodeId: input.sourceNodeId,
           sourceOptionId: input.sourceOptionId,
           sourceOptionText: input.sourceOptionText,
@@ -252,53 +203,8 @@ export const GraphValidatorLive = Layer.succeed(GraphValidator, {
     Effect.sync(() => {
       const diagnostics: GraphDiagnostic[] = [];
       const nodeIds = new Set(graph.nodes.map((n) => n.id));
-      const voiceIds = new Set(graph.voices.map((s) => s.id));
-      const schemaMap = buildStateSchemaMap(graph.stateSchema);
-
-      // Validate state schema definitions
-      const seenKeys = new Set<string>();
-      for (const def of graph.stateSchema) {
-        if (!def.key.trim()) {
-          diagnostics.push({
-            id: `schema-empty-key`,
-            severity: "warning",
-            message: `State schema contains a variable with an empty key.`,
-          });
-          continue;
-        }
-        if (seenKeys.has(def.key)) {
-          diagnostics.push({
-            id: `schema-dup-${def.key}`,
-            severity: "error",
-            message: `Duplicate state variable key "${def.key}".`,
-          });
-        }
-        seenKeys.add(def.key);
-
-        if (def.type === "enum" && (!def.enumValues || def.enumValues.length === 0)) {
-          diagnostics.push({
-            id: `schema-enum-empty-${def.key}`,
-            severity: "error",
-            message: `Enum variable "${def.key}" has no allowed values.`,
-          });
-        }
-
-        if (!isValueValidForDef(def.defaultValue, def)) {
-          diagnostics.push({
-            id: `schema-default-${def.key}`,
-            severity: "error",
-            message: `Default value ${JSON.stringify(def.defaultValue)} does not match ${def.type} variable "${def.key}".`,
-          });
-        }
-
-        if (def.scope === "character" && (!def.voiceId || !voiceIds.has(def.voiceId))) {
-          diagnostics.push({
-            id: `schema-voice-${def.key}`,
-            severity: "error",
-            message: `Character-scoped variable "${def.key}" must reference an existing voice.`,
-          });
-        }
-      }
+      const voices = new Map(graph.voices.map((voice) => [voice.id, voice]));
+      const variables = buildVariableMap(graph);
 
       if (!nodeIds.has(graph.startNodeId)) {
         diagnostics.push({
@@ -330,12 +236,17 @@ export const GraphValidatorLive = Layer.succeed(GraphValidator, {
       }
 
       for (const node of graph.nodes) {
-        if (!voiceIds.has(node.voiceId)) {
+        const voice = node.voiceId === null ? undefined : voices.get(node.voiceId);
+        if (!voice || voice.deleted) {
           diagnostics.push({
             id: `voice-${node.id}`,
             severity: "warning",
             nodeId: node.id,
-            message: `Passage "${node.title}" references missing voice "${node.voiceId}".`,
+            message: voice
+              ? `Passage "${node.title}" uses the deleted Voice "${voice.name}".`
+              : node.voiceId === null
+                ? `Passage "${node.title}" has no Voice.`
+                : `Passage "${node.title}" uses a Voice that doesn't exist.`,
           });
         }
 
@@ -360,7 +271,7 @@ export const GraphValidatorLive = Layer.succeed(GraphValidator, {
           }
 
           if (opt.condition) {
-            const condErrors = validateConditionExpr(opt.condition, schemaMap);
+            const condErrors = validateCondition(opt.condition, variables);
             condErrors.forEach((msg, idx) => {
               diagnostics.push({
                 id: `cond-${opt.id}-${idx}`,
@@ -373,44 +284,41 @@ export const GraphValidatorLive = Layer.succeed(GraphValidator, {
           }
 
           for (const mutation of opt.mutations) {
-            if (!mutation.key.trim()) {
+            const at = { nodeId: node.id, optionId: opt.id };
+            if (mutation.variableId === null) {
               diagnostics.push({
+                ...at,
                 id: `empty-kv-${opt.id}-${mutation.id}`,
                 severity: "warning",
-                nodeId: node.id,
-                optionId: opt.id,
-                message: `Option in "${node.title}" has a state mutation with an empty key.`,
+                message: `Option in "${node.title}" has a State Mutation without a State Variable.`,
               });
               continue;
             }
-            const def = schemaMap.get(mutation.key);
-            if (!def) {
+            const variable = variables.get(mutation.variableId);
+            if (!variable || variable.deleted) {
               diagnostics.push({
+                ...at,
                 id: `undef-kv-${opt.id}-${mutation.id}`,
                 severity: "error",
-                nodeId: node.id,
-                optionId: opt.id,
-                message: `Mutation in "${node.title}" references undefined state variable "${mutation.key}".`,
+                message: variable
+                  ? `State Mutation in "${node.title}" uses the deleted State Variable "${variable.label}".`
+                  : `State Mutation in "${node.title}" uses a State Variable that doesn't exist.`,
               });
               continue;
             }
-            const allowedOps = getAllowedMutationOps(def.type);
-            if (!allowedOps.includes(mutation.op)) {
+            if (!getAllowedMutationOps(variable.type).includes(mutation.op)) {
               diagnostics.push({
+                ...at,
                 id: `badop-kv-${opt.id}-${mutation.id}`,
                 severity: "error",
-                nodeId: node.id,
-                optionId: opt.id,
-                message: `Operator "${mutation.op}" is invalid for ${def.type} variable "${def.key}".`,
+                message: `Operator "${mutation.op}" is invalid for ${variable.type} variable "${variable.label}".`,
               });
-            }
-            if (mutation.op === "set" && !isValueValidForDef(mutation.value, def)) {
+            } else if (mutation.op === "set" && !isValueValid(mutation.value, variable)) {
               diagnostics.push({
+                ...at,
                 id: `badval-kv-${opt.id}-${mutation.id}`,
                 severity: "error",
-                nodeId: node.id,
-                optionId: opt.id,
-                message: `Value ${JSON.stringify(mutation.value)} does not match ${def.type} variable "${def.key}".`,
+                message: `Value ${JSON.stringify(mutation.value)} does not match ${variable.type} variable "${variable.label}".`,
               });
             }
           }
@@ -423,6 +331,16 @@ export const GraphValidatorLive = Layer.succeed(GraphValidator, {
                 nodeId: node.id,
                 optionId: opt.id,
                 message: `Option in "${node.title}" emits a Signal Hook with an empty name.`,
+              });
+            }
+            const names = sig.fields.map((field) => field.name.trim());
+            if (names.includes("") || new Set(names).size < names.length) {
+              diagnostics.push({
+                id: `field-sig-${opt.id}-${sig.id}`,
+                severity: "warning",
+                nodeId: node.id,
+                optionId: opt.id,
+                message: `Each field of the Signal "${sig.name}" in "${node.title}" needs a name of its own.`,
               });
             }
           }

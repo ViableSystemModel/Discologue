@@ -9,11 +9,14 @@ use spacetimedb::{ConnectionId, ReducerContext, Table};
 use crate::access::Access::{self, Read, Write};
 use crate::conversation::*;
 use crate::game::*;
+use crate::presence::*;
+use crate::state_variable::*;
 use crate::team::TeamRole::{Owner, Reader, Writer};
 use crate::team::*;
 use crate::team_invite::*;
 use crate::user::set_profile;
 use crate::user_edit_event::UserEditEvent;
+use crate::voice::*;
 use crate::{AUTH_ISSUER_URL, identity_connected, identity_disconnected};
 
 const NO_ACCESS: &str = "This Conversation doesn't exist or you don't have access to it.";
@@ -114,7 +117,6 @@ impl World {
                 mutations: vec![],
                 signals: vec![],
                 tone_tag: None,
-                repeatable: false,
                 target_passage_id: None,
                 created: UserEditEvent::now(ctx)?,
                 updated: None,
@@ -137,6 +139,36 @@ impl World {
         self.user_id(person, team)
     }
 
+    fn voices(&self, person: Person, scene: &Scene) -> Vec<ConversationVoice> {
+        conversation_voices(&self.view(person), scene.conversation)
+    }
+
+    fn variables(&self, person: Person, scene: &Scene) -> Vec<StateVariable> {
+        conversation_state_variables(&self.view(person), scene.conversation)
+    }
+
+    fn try_voice(&self, person: Person, scene: &Scene, name: &str) -> Outcome {
+        self.act(person, |ctx| create_voice(ctx, scene.game, name.into(), None, "#5CB0D6".into(), None))
+    }
+
+    fn add_voice(&self, scene: &Scene, name: &str) -> u64 {
+        self.try_voice(OLA, scene, name).unwrap();
+        self.voices(OLA, scene).into_iter().map(|voice| voice.voice_id).max().unwrap()
+    }
+
+    /// A number that starts at 0.
+    fn try_variable(&self, person: Person, scene: &Scene, owner: StateVariableOwner, name: &str) -> Outcome {
+        self.act(person, |ctx| {
+            let (value_type, zero) = (StateVariableType::Number, StateValue::Number(0.0));
+            create_state_variable(ctx, scene.game, owner, name.into(), value_type, vec![], zero, false, None)
+        })
+    }
+
+    fn add_variable(&self, scene: &Scene, owner: StateVariableOwner, name: &str) -> u64 {
+        self.try_variable(OLA, scene, owner, name).unwrap();
+        self.variables(OLA, scene).into_iter().map(|variable| variable.state_variable_id).max().unwrap()
+    }
+
     fn share(&self, scene: &Scene, team: u64, access: Access) {
         self.act(OLA, |ctx| share_conversation(ctx, scene.conversation, team, access)).unwrap();
     }
@@ -149,7 +181,9 @@ impl World {
         assert!(conversation_passages(&view, scene.conversation).is_empty());
         assert!(conversation_passage_options(&view, scene.conversation).is_empty());
         assert!(passage_text(&view, scene.passage).is_empty());
-        assert!(conversation_cursors(&view, scene.conversation).is_empty());
+        assert!(conversation_presence(&view, scene.conversation).is_empty());
+        assert!(conversation_voices(&view, scene.conversation).is_empty());
+        assert!(conversation_state_variables(&view, scene.conversation).is_empty());
         self.assert_writes_refused(person, scene, NO_ACCESS);
     }
 
@@ -158,12 +192,24 @@ impl World {
             self.act(person, |ctx| append_passage_text_update(ctx, scene.passage, vec![1])),
             self.act(person, |ctx| delete_passage(ctx, scene.passage)),
             self.act(person, |ctx| restore_passage(ctx, scene.passage)),
-            self.act(person, |ctx| publish_passage_cursor(ctx, scene.passage, 0, 0)),
+            self.act(person, |ctx| publish_presence(ctx, scene.conversation, in_text(scene, 0, 0))),
         ] {
             assert_eq!(outcome, Err(message.to_string()));
         }
     }
 }
+
+fn at(subject: PresenceSubject, field: &str) -> Option<Place> {
+    Some(Place { subject, field: field.into(), anchor: 0, head: 0 })
+}
+
+fn in_text(scene: &Scene, anchor: u32, head: u32) -> Option<Place> {
+    Some(Place { subject: PresenceSubject::Passage(scene.passage), field: "text".into(), anchor, head })
+}
+
+const NO_CHANGE: VoiceChange = VoiceChange { name: None, title: None, color: None, portrait: PortraitChange::Keep };
+const SAME: StateVariableChange =
+    StateVariableChange { name: None, enum_values: None, default_value: None, auto_reset: None, description: None };
 
 struct Scene {
     game: u64,
@@ -187,7 +233,7 @@ fn a_new_game_comes_with_a_team_its_owner_can_write_in() {
 fn a_stranger_is_shut_out() {
     let (world, scene) = World::new();
     world.act(OLA, |ctx| append_passage_text_update(ctx, scene.passage, vec![1])).unwrap();
-    world.act(OLA, |ctx| publish_passage_cursor(ctx, scene.passage, 0, 0)).unwrap();
+    world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 0, 0))).unwrap();
     world.assert_shut_out(STRANGER, &scene);
     assert!(world.games(STRANGER).is_empty());
     assert!(world.teams(STRANGER).is_empty());
@@ -233,14 +279,14 @@ fn readers_see_everything_live_but_change_nothing() {
     let (world, scene) = World::new();
     world.join(ANA, scene.team, Read);
     world.act(OLA, |ctx| append_passage_text_update(ctx, scene.passage, vec![7])).unwrap();
-    world.act(OLA, |ctx| publish_passage_cursor(ctx, scene.passage, 2, 4)).unwrap();
+    world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 2, 4))).unwrap();
 
     let view = world.view(ANA);
     assert_eq!(world.access(ANA, scene.conversation), Some(Read));
     assert_eq!(conversation_passages(&view, scene.conversation).len(), 1);
     assert_eq!(conversation_passage_options(&view, scene.conversation).len(), 1);
     assert_eq!(passage_text(&view, scene.passage)[0].update, vec![7]);
-    assert_eq!(conversation_cursors(&view, scene.conversation).len(), 1);
+    assert_eq!(conversation_presence(&view, scene.conversation).len(), 1);
 
     world.assert_writes_refused(ANA, &scene, READ_ONLY);
     assert!(world.act(ANA, |ctx| create_conversation(ctx, scene.team, "Mine".into())).is_err());
@@ -465,17 +511,17 @@ fn text_typed_into_a_deleted_passage_is_kept() {
 #[test]
 fn a_cursor_carries_the_name_its_owner_signed_in_with() {
     let (world, scene) = World::new();
-    let cursors = |world: &World| conversation_cursors(&world.view(OLA), scene.conversation);
+    let cursors = |world: &World| conversation_presence(&world.view(OLA), scene.conversation);
     world.join(ANA, scene.team, Write);
     world
         .act(ANA, |ctx| set_profile(ctx, Some(" Ana ".into()), Some("javascript:alert(1)".into())))
         .unwrap();
-    world.act(ANA, |ctx| publish_passage_cursor(ctx, scene.passage, 1, 1)).unwrap();
-    world.act(ANA, |ctx| publish_passage_cursor(ctx, scene.passage, 3, 5)).unwrap();
+    world.act(ANA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 1, 1))).unwrap();
+    world.act(ANA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 3, 5))).unwrap();
     let shown = cursors(&world);
     assert_eq!(shown.len(), 1);
     assert_eq!((shown[0].label.as_str(), shown[0].image_url.as_deref()), ("Ana", None));
-    assert_eq!((shown[0].anchor, shown[0].head), (3, 5));
+    assert_eq!((shown[0].place.anchor, shown[0].place.head), (3, 5));
 
     world.act(ANA, |ctx| Ok(identity_disconnected(ctx))).unwrap();
     assert!(cursors(&world).is_empty());
@@ -485,9 +531,9 @@ fn a_cursor_carries_the_name_its_owner_signed_in_with() {
 fn a_cursor_disappears_with_its_owners_write() {
     let (world, scene) = World::new();
     let ana = world.join(ANA, scene.team, Write);
-    world.act(ANA, |ctx| publish_passage_cursor(ctx, scene.passage, 1, 1)).unwrap();
+    world.act(ANA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 1, 1))).unwrap();
     world.act(OLA, |ctx| set_team_member_role(ctx, scene.team, ana, Reader)).unwrap();
-    assert!(conversation_cursors(&world.view(OLA), scene.conversation).is_empty());
+    assert!(conversation_presence(&world.view(OLA), scene.conversation).is_empty());
 }
 
 #[test]
@@ -495,10 +541,261 @@ fn closing_an_editor_only_hides_its_own_cursor() {
     let (world, scene) = World::new();
     world.join(ANA, scene.team, Write);
     for person in [OLA, ANA] {
-        world.act(person, |ctx| publish_passage_cursor(ctx, scene.passage, 1, 1)).unwrap();
+        world.act(person, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 1, 1))).unwrap();
     }
     world.act(ANA, |ctx| Ok(identity_disconnected(ctx))).unwrap();
-    let shown = conversation_cursors(&world.view(OLA), scene.conversation);
+    let shown = conversation_presence(&world.view(OLA), scene.conversation);
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].connection_id, ConnectionId::from_u128(OLA.1));
+}
+
+// ---- Voices ----
+
+#[test]
+fn a_new_conversation_starts_without_a_voice() {
+    let (world, scene) = World::new();
+    assert_eq!(conversation_passages(&world.view(OLA), scene.conversation)[0].voice_id, None);
+    assert!(world.voices(OLA, &scene).is_empty());
+    assert!(world.variables(OLA, &scene).is_empty());
+}
+
+#[test]
+fn every_team_in_a_game_writes_with_the_same_voices() {
+    let (world, scene) = World::new();
+    let audio = world.add_team(scene.game, "Audio");
+    world.join(ANA, audio, Write);
+    let theirs = world.add_conversation(ANA, audio, "Radio Play");
+    let mara = world.add_voice(&scene, " Mara ");
+    world.act(ANA, |ctx| update_voice(ctx, mara, VoiceChange { title: Some("Operator".into()), ..NO_CHANGE })).unwrap();
+
+    let seen = world.voices(OLA, &scene);
+    assert_eq!((seen[0].name.as_str(), seen[0].title.as_deref(), seen[0].color.as_str()), ("Mara", Some("Operator"), "#5cb0d6"));
+    assert_eq!(world.voices(ANA, &theirs)[0].voice_id, mara);
+    // It isn't a way into the other Team's Conversations.
+    world.assert_shut_out(ANA, &scene);
+}
+
+#[test]
+fn changing_a_voice_takes_write_on_one_of_its_games_teams() {
+    let (world, scene) = World::new();
+    let mara = world.add_voice(&scene, "Mara");
+    world.join(ANA, scene.team, Read);
+    world.act(BEN, |ctx| create_game(ctx, "Elsewhere".into())).unwrap();
+    assert_eq!(world.voices(ANA, &scene).len(), 1);
+
+    let missing = world.act(ANA, |ctx| delete_voice(ctx, 999));
+    for person in [ANA, BEN, STRANGER] {
+        assert!(world.try_voice(person, &scene, "Mine").is_err());
+        assert_eq!(world.act(person, |ctx| delete_voice(ctx, mara)).is_err(), true);
+        assert!(world.act(person, |ctx| restore_voice(ctx, mara)).is_err());
+        assert!(world.act(person, |ctx| update_voice(ctx, mara, NO_CHANGE)).is_err());
+    }
+    assert_eq!(world.act(ANA, |ctx| delete_voice(ctx, mara)), missing);
+
+    // Read here and Write on another Team is enough, as the Voice is just as much that Team's.
+    world.join(ANA, world.add_team(scene.game, "Audio"), Write);
+    assert_eq!(world.open(ANA, scene.conversation).map(|open| (open.access, open.game_access)), Some((Read, Write)));
+    world.act(ANA, |ctx| delete_voice(ctx, mara)).unwrap();
+}
+
+#[test]
+fn two_people_changing_different_things_about_a_voice_both_keep_theirs() {
+    let (world, scene) = World::new();
+    let mara = world.add_voice(&scene, "Mara");
+    world.act(OLA, |ctx| update_voice(ctx, mara, VoiceChange { title: Some("Operator".into()), ..NO_CHANGE })).unwrap();
+    world.act(OLA, |ctx| update_voice(ctx, mara, VoiceChange { color: Some("#000000".into()), ..NO_CHANGE })).unwrap();
+    let seen = world.voices(OLA, &scene).pop().unwrap();
+    assert_eq!((seen.name.as_str(), seen.title.as_deref(), seen.color.as_str()), ("Mara", Some("Operator"), "#000000"));
+    world.act(OLA, |ctx| update_voice(ctx, mara, VoiceChange { title: Some(" ".into()), ..NO_CHANGE })).unwrap();
+    assert_eq!(world.voices(OLA, &scene)[0].title, None);
+    for change in [
+        VoiceChange { name: Some(" ".into()), ..NO_CHANGE },
+        VoiceChange { color: Some("red".into()), ..NO_CHANGE },
+        VoiceChange { portrait: PortraitChange::Replace(b"<svg/>".to_vec()), ..NO_CHANGE },
+    ] {
+        assert!(world.act(OLA, |ctx| update_voice(ctx, mara, change)).is_err());
+    }
+}
+
+#[test]
+fn a_deleted_voice_can_be_restored_with_its_state_variables() {
+    let (world, scene) = World::new();
+    let mara = world.add_voice(&scene, "Mara");
+    world.add_variable(&scene, StateVariableOwner::Voice(mara), "trust");
+    world.act(OLA, |ctx| delete_voice(ctx, mara)).unwrap();
+    assert!(world.voices(OLA, &scene)[0].deleted);
+    assert!(world.try_variable(OLA, &scene, StateVariableOwner::Voice(mara), "mood").is_err());
+    world.act(OLA, |ctx| restore_voice(ctx, mara)).unwrap();
+    assert!(!world.voices(OLA, &scene)[0].deleted);
+    assert_eq!(world.variables(OLA, &scene)[0].deleted, None);
+}
+
+// ---- State Variables ----
+
+#[test]
+fn a_conversations_own_state_variables_stay_in_it() {
+    let (world, scene) = World::new();
+    let other = world.add_conversation(OLA, scene.team, "Relay Room");
+    let mara = world.add_voice(&scene, "Mara");
+    world.add_variable(&scene, StateVariableOwner::Game, "clues");
+    world.add_variable(&scene, StateVariableOwner::Voice(mara), "trust");
+    world.add_variable(&scene, StateVariableOwner::Conversation(scene.conversation), "heard_humming");
+    let names = |scene| world.variables(OLA, scene).into_iter().map(|variable| variable.name).collect::<Vec<_>>();
+    assert_eq!(names(&scene), ["clues", "trust", "heard_humming"]);
+    assert_eq!(names(&other), ["clues", "trust"]);
+}
+
+#[test]
+fn a_conversations_own_state_variables_follow_its_access() {
+    let (world, scene) = World::new();
+    let own = StateVariableOwner::Conversation(scene.conversation);
+    let heard = world.add_variable(&scene, own.clone(), "heard");
+    let clues = world.add_variable(&scene, StateVariableOwner::Game, "clues");
+    let audio = world.add_team(scene.game, "Audio");
+    world.join(ANA, audio, Write);
+
+    // Write in the Game, but no Access to the Conversation, and then only Read.
+    for _ in 0..2 {
+        assert!(world.try_variable(ANA, &scene, own.clone(), "mine").is_err());
+        assert!(world.act(ANA, |ctx| delete_state_variable(ctx, heard)).is_err());
+        assert!(world.act(ANA, |ctx| update_state_variable(ctx, heard, SAME)).is_err());
+        assert!(world.act(ANA, |ctx| restore_state_variable(ctx, heard)).is_err());
+        world.share(&scene, audio, Read);
+    }
+    world.act(ANA, |ctx| delete_state_variable(ctx, clues)).unwrap();
+    for person in [BEN, STRANGER] {
+        assert!(world.act(person, |ctx| delete_state_variable(ctx, clues)).is_err());
+        assert!(world.try_variable(person, &scene, StateVariableOwner::Game, "mine").is_err());
+    }
+}
+
+#[test]
+fn a_state_variable_belongs_to_something_in_its_own_game() {
+    let (world, scene) = World::new();
+    let mara = world.add_voice(&scene, "Mara");
+    world.act(OLA, |ctx| create_game(ctx, "Another".into())).unwrap();
+    let team = world.teams(OLA).into_iter().find(|team| team.game_id != scene.game).unwrap().team_id;
+    let elsewhere = world.add_conversation(OLA, team, "Elsewhere");
+    assert!(world.try_variable(OLA, &elsewhere, StateVariableOwner::Voice(mara), "trust").is_err());
+    assert!(world.try_variable(OLA, &elsewhere, StateVariableOwner::Conversation(scene.conversation), "x").is_err());
+    assert!(world.voices(OLA, &elsewhere).is_empty());
+}
+
+#[test]
+fn names_are_unique_only_within_what_a_state_variable_belongs_to() {
+    let (world, scene) = World::new();
+    let (mara, ivo) = (world.add_voice(&scene, "Mara"), world.add_voice(&scene, "Ivo"));
+    for owner in [
+        StateVariableOwner::Voice(mara),
+        StateVariableOwner::Voice(ivo),
+        StateVariableOwner::Game,
+        StateVariableOwner::Conversation(scene.conversation),
+    ] {
+        world.add_variable(&scene, owner.clone(), "trust");
+        assert!(world.try_variable(OLA, &scene, owner, " Trust ").is_err());
+    }
+    for name in ["", " ", "2nd", "with space", "tröst", "a-b"] {
+        assert!(world.try_variable(OLA, &scene, StateVariableOwner::Game, name).is_err(), "accepted {name:?}");
+    }
+}
+
+#[test]
+fn a_deleted_state_variable_gives_up_its_name() {
+    let (world, scene) = World::new();
+    let old = world.add_variable(&scene, StateVariableOwner::Game, "trust");
+    world.act(OLA, |ctx| delete_state_variable(ctx, old)).unwrap();
+    let new = world.add_variable(&scene, StateVariableOwner::Game, "trust");
+    assert!(world.act(OLA, |ctx| restore_state_variable(ctx, old)).is_err());
+
+    let rename = |name: &str| StateVariableChange { name: Some(name.into()), ..SAME };
+    world.act(OLA, |ctx| update_state_variable(ctx, new, rename("faith"))).unwrap();
+    world.act(OLA, |ctx| restore_state_variable(ctx, old)).unwrap();
+    assert!(world.act(OLA, |ctx| update_state_variable(ctx, new, rename("TRUST"))).is_err());
+    world.act(OLA, |ctx| update_state_variable(ctx, new, rename("Faith"))).unwrap();
+}
+
+#[test]
+fn a_default_has_to_fit() {
+    use StateValue::{Boolean, Number, Text};
+    let (world, scene) = World::new();
+    let own = StateVariableOwner::Conversation(scene.conversation);
+    let create = |value_type, values: &[&str], default, auto_reset, owner: &StateVariableOwner| {
+        let name = format!("v{}", world.variables(OLA, &scene).len());
+        world.act(OLA, |ctx| {
+            let values = values.iter().map(|value| value.to_string()).collect();
+            create_state_variable(ctx, scene.game, owner.clone(), name, value_type, values, default, auto_reset, None)
+        })
+    };
+    for (value_type, values, default) in [
+        (StateVariableType::Boolean, &[][..], Number(1.0)),
+        (StateVariableType::Number, &[], Text("1".into())),
+        (StateVariableType::Number, &[], Number(f64::NAN)),
+        (StateVariableType::Text, &[], Boolean(true)),
+        (StateVariableType::Text, &["a"], Text("a".into())),
+        (StateVariableType::Enum, &[], Text("".into())),
+        (StateVariableType::Enum, &["calm"], Text("tense".into())),
+        (StateVariableType::Enum, &["calm", "Calm"], Text("calm".into())),
+    ] {
+        assert!(create(value_type, values, default.clone(), false, &own).is_err(), "{value_type:?} {values:?} {default:?}");
+    }
+    assert!(create(StateVariableType::Boolean, &[], Boolean(true), true, &StateVariableOwner::Game).is_err());
+    create(StateVariableType::Boolean, &[], Boolean(true), true, &own).unwrap();
+    create(StateVariableType::Enum, &[" calm ", "", "tense"], Text("calm".into()), false, &own).unwrap();
+
+    let mood = world.variables(OLA, &scene).pop().unwrap();
+    assert_eq!(mood.enum_values, ["calm", "tense"]);
+    let values = |values: &[&str]| Some(values.iter().map(|value| value.to_string()).collect());
+    let change = StateVariableChange { enum_values: values(&["tense"]), ..SAME };
+    assert!(world.act(OLA, |ctx| update_state_variable(ctx, mood.state_variable_id, change.clone())).is_err());
+    let change = StateVariableChange { default_value: Some(Text("tense".into())), ..change };
+    world.act(OLA, |ctx| update_state_variable(ctx, mood.state_variable_id, change)).unwrap();
+}
+
+// ---- Presence ----
+
+#[test]
+fn presence_on_what_the_game_shares_is_seen_across_it_but_the_rest_is_not() {
+    let (world, scene) = World::new();
+    let audio = world.add_team(scene.game, "Audio");
+    world.join(ANA, audio, Write);
+    let theirs = world.add_conversation(ANA, audio, "Radio Play");
+    let mara = world.add_voice(&scene, "Mara");
+    let trust = world.add_variable(&scene, StateVariableOwner::Voice(mara), "trust");
+    let heard = world.add_variable(&scene, StateVariableOwner::Conversation(scene.conversation), "heard");
+    let seen_by_ana = || conversation_presence(&world.view(ANA), theirs.conversation).len();
+    let seen_by_ola = || conversation_presence(&world.view(OLA), scene.conversation).len();
+
+    for (place, elsewhere) in [
+        (at(PresenceSubject::Voice(mara), "name"), 1),
+        (at(PresenceSubject::StateVariable(trust), "name"), 1),
+        (at(PresenceSubject::StateVariable(heard), "name"), 0),
+        (in_text(&scene, 0, 0), 0),
+        (None, 0),
+    ] {
+        world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, place.clone())).unwrap();
+        assert_eq!(seen_by_ana(), elsewhere, "{place:?}");
+        assert_eq!(seen_by_ola(), place.is_some() as usize, "{place:?}");
+    }
+
+    // Ana can't claim to be in what isn't hers, or in a Conversation she can't open.
+    for place in [at(PresenceSubject::StateVariable(heard), "name"), in_text(&scene, 0, 0), at(PresenceSubject::Voice(99), "name")] {
+        assert!(world.act(ANA, |ctx| publish_presence(ctx, theirs.conversation, place)).is_err());
+    }
+    let on_mara = || at(PresenceSubject::Voice(mara), "name");
+    assert!(world.act(ANA, |ctx| publish_presence(ctx, scene.conversation, on_mara())).is_err());
+    assert!(world.act(OLA, |ctx| publish_presence(ctx, theirs.conversation, in_text(&scene, 0, 0))).is_err());
+}
+
+#[test]
+fn presence_on_a_voice_takes_write_and_ends_with_it() {
+    let (world, scene) = World::new();
+    let ana = world.join(ANA, scene.team, Read);
+    let mara = world.add_voice(&scene, "Mara");
+    let publish = || world.act(ANA, |ctx| publish_presence(ctx, scene.conversation, at(PresenceSubject::Voice(mara), "name")));
+    assert!(publish().is_err());
+    world.act(OLA, |ctx| set_team_member_role(ctx, scene.team, ana, Writer)).unwrap();
+    publish().unwrap();
+    assert_eq!(conversation_presence(&world.view(OLA), scene.conversation).len(), 1);
+    world.act(OLA, |ctx| set_team_member_role(ctx, scene.team, ana, Reader)).unwrap();
+    assert!(conversation_presence(&world.view(OLA), scene.conversation).is_empty());
 }

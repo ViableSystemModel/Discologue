@@ -1,50 +1,75 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildVariableMap,
   evaluateCondition,
   formatCondition,
-  formatScopedVarPath,
-  getAllowedCompareOps,
+  validateCondition,
+  type CompareOp,
   type ConditionExpr,
-  type StateVariableDef,
-} from "./expressions";
+  type StateValue,
+  type StateVariable,
+} from "./schema";
 
-const schema: StateVariableDef[] = [
-  { key: "trust", type: "number", scope: "global", defaultValue: 2 },
-  { key: "name", type: "string", scope: "conversation", defaultValue: "Kim" },
+const stateVariables: StateVariable[] = [
+  { id: "1", name: "trust", type: "number", scope: "character", voiceId: "7", defaultValue: 2 },
+  { id: "2", name: "name", type: "string", scope: "conversation", defaultValue: "Kim" },
+  { id: "3", name: "mood", type: "enum", scope: "global", defaultValue: "calm", enumValues: ["calm", "tense"] },
+  { id: "4", name: "gone", type: "boolean", scope: "global", defaultValue: true, deleted: "itself" },
+  { id: "5", name: "trust", type: "number", scope: "character", voiceId: "8", defaultValue: 0, deleted: "voice" },
 ];
+const variables = buildVariableMap({
+  stateVariables,
+  voices: [{ id: "7", name: "Ivo", color: "#5cb0d6" }, { id: "8", name: "Mara", color: "#5cb0d6", deleted: true }],
+});
 
-describe("condition expressions", () => {
-  it("evaluates comparisons using current state and defaults", () => {
-    const compare: ConditionExpr = {
-      kind: "compare", id: "c1", key: "trust", op: "gte", value: 3,
-    };
+const compare = (variableId: string | null, op: CompareOp, value: StateValue): ConditionExpr =>
+  ({ kind: "compare", variableId, op, value });
+const all = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logic: "and", negate: false, rules });
+const any = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logic: "or", negate: false, rules });
+const not = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logic: "and", negate: true, rules });
+const passes = (expr: ConditionExpr, state = {}) => evaluateCondition(expr, state, variables).passed;
 
-    expect(evaluateCondition(compare, { trust: 4 }, new Map(schema.map((d) => [d.key, d]))).passed).toBe(true);
-    expect(evaluateCondition(compare, {}, new Map(schema.map((d) => [d.key, d])))).toMatchObject({
-      passed: false,
-      reason: "trust is 2 (need >= 3)",
+describe("Conditions", () => {
+  it("use current values, and defaults where there are none", () => {
+    expect(passes(compare("1", "gte", 3), { 1: 4 })).toBe(true);
+    expect(evaluateCondition(compare("1", "gte", 3), {}, variables)).toEqual({
+      passed: false, reason: "Ivo.trust is 2 (need >= 3)",
     });
   });
 
-  it("handles nested logic, negation, and case-insensitive contains", () => {
-    const expr: ConditionExpr = {
-      kind: "group", id: "g1", logic: "and", negate: true, rules: [
-        { kind: "compare", id: "c1", key: "name", op: "contains", value: "KIM" },
-        { kind: "compare", id: "c2", key: "trust", op: "gt", value: 5 },
-      ],
-    };
-
-    expect(evaluateCondition(expr, { name: "Kim", trust: 1 }, new Map(schema.map((d) => [d.key, d]))).passed).toBe(true);
-    expect(formatCondition(expr)).toBe('NOT (name contains "KIM" AND trust > 5)');
+  it("can nest groups and negate them", () => {
+    const expr = all(compare("1", "gt", 1), any(compare("2", "eq", "Ana"), not(compare("3", "eq", "tense"))));
+    expect(formatCondition(expr, variables)).toBe('Ivo.trust > 1 AND (name == "Ana" OR NOT (mood == "tense"))');
+    expect(passes(expr)).toBe(true);
+    expect(passes(expr, { 3: "tense" })).toBe(false);
+    expect(passes(expr, { 3: "tense", 2: "Ana" })).toBe(true);
+    expect(passes(expr, { 1: 1 })).toBe(false);
   });
 
-  it("reports unknown variables and formats scoped paths", () => {
-    expect(evaluateCondition(
-      { kind: "compare", id: "c", key: "missing", op: "eq", value: true },
-      {}, new Map(),
-    )).toEqual({ passed: false, reason: 'unknown state var "missing"' });
-    expect(formatScopedVarPath({ key: "mood", type: "string", scope: "character", voiceId: "spk_kim", defaultValue: "" }, "x"))
-      .toBe("char.kim.mood");
-    expect(getAllowedCompareOps("string")).toContain("contains");
+  it("compare text without regard to case", () => {
+    expect(passes(compare("2", "eq", "KIM"))).toBe(true);
+    expect(passes(compare("2", "neq", "KIM"))).toBe(false);
+    expect(passes(compare("2", "contains", "iM"))).toBe(true);
+  });
+
+  it.each([
+    ["an unfinished rule", compare(null, "eq", true), "missing a State Variable"],
+    ["a State Variable that doesn't exist", compare("99", "eq", true), "doesn't exist"],
+    ["a deleted State Variable", compare("4", "eq", true), 'deleted State Variable "gone"'],
+    ["one whose Voice was deleted", compare("5", "eq", 0), 'deleted State Variable "Mara.trust"'],
+    ["an operator that means nothing here", compare("2", "lt", "x"), "not valid"],
+    ["a value of the wrong type", compare("1", "eq", "2"), "does not match"],
+  ])("never pass with %s, not even negated or beside something true", (_what, rule, reason) => {
+    for (const expr of [rule, not(rule), any(compare("1", "eq", 2), rule), not(all(any(rule)))]) {
+      expect(evaluateCondition(expr, {}, variables)).toEqual({ passed: false, reason: expect.stringContaining(reason) });
+      expect(validateCondition(expr, variables)).toHaveLength(1);
+    }
+  });
+
+  it("point out a removed enum value, but can still be worked out", () => {
+    const furious = compare("3", "eq", "furious");
+    expect(validateCondition(furious, variables)).toEqual([expect.stringContaining('can no longer be "furious"')]);
+    expect(passes(furious)).toBe(false);
+    expect(passes(not(furious))).toBe(true);
   });
 });

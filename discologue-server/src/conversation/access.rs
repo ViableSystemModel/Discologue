@@ -46,14 +46,26 @@ pub fn read_passage(ctx: &ViewContext, passage_id: u64) -> Option<Reading<Passag
     Some(Reading { item, access, user_id })
 }
 
+pub fn write_conversation(ctx: &ReducerContext, conversation_id: u64) -> Result<Writing<Conversation>, String> {
+    let edit = UserEditEvent::now(ctx)?;
+    let item = find_conversation(ctx, conversation_id).ok_or(NO_ACCESS)?;
+    require_write(ctx, &item, edit.by)?;
+    Ok(Writing { item, edit })
+}
+
 /// Deleted Passages can still be written to. They can be restored, and text typed into one by
 /// someone who hadn't yet seen it go is part of its history.
 pub fn write_passage(ctx: &ReducerContext, passage_id: u64) -> Result<Writing<Passage>, String> {
     let edit = UserEditEvent::now(ctx)?;
     let item = ctx.db_read_only().passage().passage_id().find(passage_id).ok_or(NO_ACCESS)?;
     let conversation = find_conversation(ctx, item.conversation_id).ok_or(NO_ACCESS)?;
-    match access_to(ctx, &conversation, edit.by) {
-        Some(Access::Write) => Ok(Writing { item, edit }),
+    require_write(ctx, &conversation, edit.by)?;
+    Ok(Writing { item, edit })
+}
+
+fn require_write(db: &impl CtxDbRead, conversation: &Conversation, user_id: u64) -> Result<(), String> {
+    match access_to(db, conversation, user_id) {
+        Some(Access::Write) => Ok(()),
         Some(Access::Read) => Err(READ_ONLY.to_string()),
         None => Err(NO_ACCESS.to_string()),
     }
@@ -89,12 +101,18 @@ pub fn access_to(db: &impl CtxDbRead, conversation: &Conversation, user_id: u64)
     shared.chain(owned).max()
 }
 
+/// The Game a Conversation is part of: that of the Team owning it.
+pub fn game_of(db: &impl CtxDbRead, conversation: &Conversation) -> Option<u64> {
+    db.find_team(conversation.team_id).map(|team| team.game_id)
+}
+
 fn access_through(db: &impl CtxDbRead, team_id: u64, user_id: u64) -> Option<Access> {
     let team = db.find_team(team_id)?;
     db.find_team_member(team.team_id, user_id).map(|member| member.role.access())
 }
 
-fn find_conversation(db: &impl CtxDbRead, conversation_id: u64) -> Option<Conversation> {
+/// Without asking who wants to know. Only for deciding what they may see or do.
+pub fn find_conversation(db: &impl CtxDbRead, conversation_id: u64) -> Option<Conversation> {
     db.db_read_only()
         .conversation()
         .conversation_id()

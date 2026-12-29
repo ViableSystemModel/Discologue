@@ -1,88 +1,68 @@
 import { Schema } from "effect";
 
-export type StateVarType = "boolean" | "number" | "string" | "enum";
+export const StateValueSchema = Schema.Union([Schema.String, Schema.Number, Schema.Boolean]);
+export type StateValue = typeof StateValueSchema.Type;
 
-export type StateVarScope = "global" | "character" | "conversation";
+export const StateVariableTypeSchema = Schema.Literals(["boolean", "number", "string", "enum"]);
+export type StateVariableType = typeof StateVariableTypeSchema.Type;
 
-export type KvPrimitive = string | number | boolean;
+export const StateVariableScopeSchema = Schema.Literals(["global", "character", "conversation"]);
+export type StateVariableScope = typeof StateVariableScopeSchema.Type;
 
-export interface StateVariableDef {
-  readonly key: string;
-  readonly type: StateVarType;
-  readonly scope: StateVarScope;
-  readonly voiceId?: string;
-  readonly defaultValue: KvPrimitive;
-  readonly enumValues?: ReadonlyArray<string>;
-  readonly description?: string;
-}
+export const StateVariableSchema = Schema.Struct({
+  /** Stays the same when it's renamed. */
+  id: Schema.String,
+  name: Schema.String,
+  type: StateVariableTypeSchema,
+  scope: StateVariableScopeSchema,
+  /** The Voice it belongs to, when character-scoped. */
+  voiceId: Schema.optional(Schema.String),
+  defaultValue: StateValueSchema,
+  enumValues: Schema.optional(Schema.Array(Schema.String)),
+  description: Schema.optional(Schema.String),
+  /** Returns to its default each time the Conversation starts. Only when conversation-scoped. */
+  autoReset: Schema.optional(Schema.Boolean),
+  /** Whether it was deleted by itself, or went away with its Voice. */
+  deleted: Schema.optional(Schema.Literals(["itself", "voice"])),
+});
+export type StateVariable = typeof StateVariableSchema.Type;
 
-export function formatScopedVarPath(
-  def: StateVariableDef | undefined,
-  fallbackKey: string
-): string {
-  if (!def) return fallbackKey || "?";
-  if (def.scope === "global") return `global.${def.key}`;
-  if (def.scope === "conversation") return `conv.${def.key}`;
-  const spk = def.voiceId ? def.voiceId.replace(/^spk_/, "") : "unassigned";
-  return `char.${spk}.${def.key}`;
-}
+/** A State Variable, with a name that tells it apart from those of other Voices. */
+export type KnownVariable = StateVariable & { readonly label: string };
+/** By id, and including deleted ones. */
+export type VariableMap = ReadonlyMap<string, KnownVariable>;
 
-export type CompareOp = "eq" | "neq" | "lt" | "lte" | "gt" | "gte" | "contains";
+export const CompareOpSchema = Schema.Literals(["eq", "neq", "lt", "lte", "gt", "gte", "contains"]);
+export type CompareOp = typeof CompareOpSchema.Type;
 
-export type ConditionLogic = "and" | "or";
+export const ConditionLogicSchema = Schema.Literals(["and", "or"]);
+export type ConditionLogic = typeof ConditionLogicSchema.Type;
 
-export interface CompareExpr {
-  readonly kind: "compare";
-  readonly id: string;
-  readonly key: string;
-  readonly op: CompareOp;
-  readonly value: KvPrimitive;
-}
+export const CompareExprSchema = Schema.Struct({
+  kind: Schema.Literal("compare"),
+  /** Null while unfinished. */
+  variableId: Schema.NullOr(Schema.String),
+  op: CompareOpSchema,
+  value: StateValueSchema,
+});
+export type CompareExpr = typeof CompareExprSchema.Type;
 
 export interface GroupExpr {
   readonly kind: "group";
-  readonly id: string;
   readonly logic: ConditionLogic;
-  readonly negate?: boolean;
+  readonly negate: boolean;
   readonly rules: ReadonlyArray<ConditionExpr>;
 }
 
 export type ConditionExpr = CompareExpr | GroupExpr;
-
-export const CompareOpSchema = Schema.Literals([
-  "eq",
-  "neq",
-  "lt",
-  "lte",
-  "gt",
-  "gte",
-  "contains",
-]);
-
-export const ConditionLogicSchema = Schema.Literals(["and", "or"]);
-
-export const KvPrimitiveSchema = Schema.Union([
-  Schema.String,
-  Schema.Number,
-  Schema.Boolean,
-]);
-
-export const CompareExprSchema = Schema.Struct({
-  kind: Schema.Literal("compare"),
-  id: Schema.String,
-  key: Schema.String,
-  op: CompareOpSchema,
-  value: KvPrimitiveSchema,
-});
 
 export const ConditionExprSchema: Schema.Codec<ConditionExpr> = Schema.suspend(() =>
   Schema.Union([
     CompareExprSchema,
     Schema.Struct({
       kind: Schema.Literal("group"),
-      id: Schema.String,
       logic: ConditionLogicSchema,
-      negate: Schema.optional(Schema.Boolean),
+      negate: Schema.Boolean,
       rules: Schema.Array(ConditionExprSchema),
     }),
   ])
@@ -98,7 +78,7 @@ export const COMPARE_OP_LABELS: Record<CompareOp, string> = {
   contains: "contains",
 };
 
-export function getAllowedCompareOps(type: StateVarType): ReadonlyArray<CompareOp> {
+export function getAllowedCompareOps(type: StateVariableType): ReadonlyArray<CompareOp> {
   switch (type) {
     case "boolean":
       return ["eq", "neq"];
@@ -112,7 +92,7 @@ export function getAllowedCompareOps(type: StateVarType): ReadonlyArray<CompareO
 }
 
 export function getAllowedMutationOps(
-  type: StateVarType
+  type: StateVariableType
 ): ReadonlyArray<"set" | "increment" | "toggle"> {
   switch (type) {
     case "boolean":
@@ -125,46 +105,25 @@ export function getAllowedMutationOps(
   }
 }
 
-export function defaultValueForDef(def: StateVariableDef): KvPrimitive {
-  return def.defaultValue;
-}
+type ValueRule = Pick<StateVariable, "type" | "enumValues">;
 
-export function defaultValueForType(
-  type: StateVarType,
-  enumValues?: ReadonlyArray<string>
-): KvPrimitive {
-  switch (type) {
-    case "boolean":
-      return true;
-    case "number":
-      return 0;
-    case "enum":
-      return enumValues?.[0] ?? "";
-    case "string":
-      return "";
-  }
-}
-
-export function coerceValueForDef(
-  raw: string | number | boolean,
-  def: StateVariableDef
-): KvPrimitive {
-  if (def.type === "boolean") {
+export function coerceValue(raw: StateValue, variable: ValueRule): StateValue {
+  if (variable.type === "boolean") {
     return typeof raw === "boolean" ? raw : String(raw) === "true";
   }
-  if (def.type === "number") {
+  if (variable.type === "number") {
     const n = typeof raw === "number" ? raw : Number(raw);
     return Number.isFinite(n) ? n : 0;
   }
   const str = String(raw);
-  if (def.type === "enum" && def.enumValues && def.enumValues.length > 0) {
-    return def.enumValues.includes(str) ? str : def.enumValues[0];
+  if (variable.type === "enum" && variable.enumValues && variable.enumValues.length > 0) {
+    return variable.enumValues.includes(str) ? str : variable.enumValues[0];
   }
   return str;
 }
 
-export function isValueValidForDef(value: KvPrimitive, def: StateVariableDef): boolean {
-  switch (def.type) {
+export function isValueValid(value: StateValue, variable: ValueRule): boolean {
+  switch (variable.type) {
     case "boolean":
       return typeof value === "boolean";
     case "number":
@@ -172,57 +131,49 @@ export function isValueValidForDef(value: KvPrimitive, def: StateVariableDef): b
     case "string":
       return typeof value === "string";
     case "enum":
-      return (
-        typeof value === "string" &&
-        Boolean(def.enumValues && def.enumValues.includes(value))
-      );
+      return typeof value === "string" && Boolean(variable.enumValues?.includes(value));
   }
 }
 
-export function createCompareRule(def: StateVariableDef | undefined, makeId: (p: string) => string): CompareExpr {
-  const ops = def ? getAllowedCompareOps(def.type) : (["eq"] as const);
+export function createCompareRule(variable: StateVariable | undefined): CompareExpr {
   return {
     kind: "compare",
-    id: makeId("cmp"),
-    key: def?.key ?? "",
-    op: ops[0],
-    value: def ? def.defaultValue : true,
+    variableId: variable?.id ?? null,
+    op: "eq",
+    value: variable ? variable.defaultValue : true,
   };
 }
 
-export function createGroupRule(
-  logic: ConditionLogic,
-  initialRules: ReadonlyArray<ConditionExpr>,
-  makeId: (p: string) => string
-): GroupExpr {
-  return {
-    kind: "group",
-    id: makeId("grp"),
-    logic,
-    negate: false,
-    rules: initialRules,
-  };
+export function createGroupRule(logic: ConditionLogic, rules: ReadonlyArray<ConditionExpr>): GroupExpr {
+  return { kind: "group", logic, negate: false, rules };
 }
 
-function formatLiteral(value: KvPrimitive): string {
+function formatLiteral(value: StateValue): string {
   return typeof value === "string" ? `"${value}"` : String(value);
+}
+
+/** What to call a State Variable that something refers to, whatever has become of it. */
+export function variableLabel(variableId: string | null, variables: VariableMap): string {
+  if (variableId === null) return "?";
+  const variable = variables.get(variableId);
+  if (!variable) return "missing variable";
+  return variable.deleted ? `${variable.label} (deleted)` : variable.label;
 }
 
 /**
  * Renders a ConditionExpr into a concise, human-readable boolean expression
  * suitable for node chips, playtest badges, and tooltips.
  */
-export function formatCondition(expr: ConditionExpr | undefined): string {
+export function formatCondition(expr: ConditionExpr | undefined, variables: VariableMap): string {
   if (!expr) return "";
   if (expr.kind === "compare") {
-    const key = expr.key.trim() || "?";
-    return `${key} ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)}`;
+    return `${variableLabel(expr.variableId, variables)} ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)}`;
   }
   if (expr.rules.length === 0) return expr.negate ? "false" : "true";
   const joiner = expr.logic === "and" ? " AND " : " OR ";
   const inner = expr.rules.map((r) => {
-    const text = formatCondition(r);
-    return r.kind === "group" && r.rules.length > 1 ? `(${text})` : text;
+    const text = formatCondition(r, variables);
+    return r.kind === "group" && !r.negate && r.rules.length > 1 ? `(${text})` : text;
   }).join(joiner);
   return expr.negate ? `NOT (${inner})` : inner;
 }
@@ -233,64 +184,39 @@ export interface ConditionEvalResult {
 }
 
 /**
- * Evaluates a typed ConditionExpr against the current State Variable snapshot.
+ * Evaluates a Condition against the current values of the State Variables, by id. One that can't
+ * be worked out never passes, not even when negated.
  */
 export function evaluateCondition(
   expr: ConditionExpr | undefined,
-  state: Record<string, KvPrimitive>,
-  schemaMap: ReadonlyMap<string, StateVariableDef>
+  state: Readonly<Record<string, StateValue>>,
+  variables: VariableMap
 ): ConditionEvalResult {
   if (!expr) return { passed: true, reason: "always visible" };
+  const [obstacle] = findObstacles(expr, variables);
+  return obstacle ? { passed: false, reason: obstacle } : evaluate(expr, state, variables);
+}
 
+/** Only for a Condition without obstacles. */
+function evaluate(
+  expr: ConditionExpr,
+  state: Readonly<Record<string, StateValue>>,
+  variables: VariableMap
+): ConditionEvalResult {
   if (expr.kind === "compare") {
-    const key = expr.key.trim();
-    const def = schemaMap.get(key);
-    if (!key || !def) {
-      return { passed: false, reason: `unknown state var "${key || "?"}"` };
-    }
-    const actual = key in state ? state[key] : def.defaultValue;
-    const expected = expr.value;
-    let passed = false;
-
-    switch (expr.op) {
-      case "eq":
-        passed = actual === expected;
-        break;
-      case "neq":
-        passed = actual !== expected;
-        break;
-      case "lt":
-        passed = typeof actual === "number" && typeof expected === "number" && actual < expected;
-        break;
-      case "lte":
-        passed = typeof actual === "number" && typeof expected === "number" && actual <= expected;
-        break;
-      case "gt":
-        passed = typeof actual === "number" && typeof expected === "number" && actual > expected;
-        break;
-      case "gte":
-        passed = typeof actual === "number" && typeof expected === "number" && actual >= expected;
-        break;
-      case "contains":
-        passed =
-          typeof actual === "string" &&
-          typeof expected === "string" &&
-          actual.toLowerCase().includes(expected.toLowerCase());
-        break;
-    }
-
+    const variable = variables.get(expr.variableId!)!;
+    const actual = state[variable.id] ?? variable.defaultValue;
     return {
-      passed,
-      reason: `${key} is ${formatLiteral(actual)} (need ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expected)})`,
+      passed: compare(actual, expr.op, expr.value),
+      reason: `${variable.label} is ${formatLiteral(actual)} (need ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)})`,
     };
   }
 
   if (expr.rules.length === 0) {
-    const emptyPassed = expr.negate ? false : true;
-    return { passed: emptyPassed, reason: emptyPassed ? "empty group" : "negated empty group" };
+    return { passed: !expr.negate, reason: expr.negate ? "negated empty group" : "empty group" };
   }
 
-  const results = expr.rules.map((r) => evaluateCondition(r, state, schemaMap));
+  const results = expr.rules.map((r) => evaluate(r, state, variables));
   const rawPassed =
     expr.logic === "and"
       ? results.every((r) => r.passed)
@@ -299,60 +225,62 @@ export function evaluateCondition(
 
   const failingReasons = results.filter((r) => !r.passed).map((r) => r.reason);
   const reason = passed
-    ? formatCondition(expr)
+    ? formatCondition(expr, variables)
     : expr.negate
-      ? `NOT condition matched (${formatCondition({ ...expr, negate: false })})`
-      : failingReasons.join(expr.logic === "and" ? " & " : " | ") || formatCondition(expr);
+      ? `NOT condition matched (${formatCondition({ ...expr, negate: false }, variables)})`
+      : failingReasons.join(expr.logic === "and" ? " & " : " | ");
 
   return { passed, reason };
 }
 
-/**
- * Collects type/schema errors anywhere inside a ConditionExpr tree.
- */
-export function validateConditionExpr(
-  expr: ConditionExpr,
-  schemaMap: ReadonlyMap<string, StateVariableDef>
-): string[] {
-  const errors: string[] = [];
-
-  if (expr.kind === "compare") {
-    const key = expr.key.trim();
-    if (!key) {
-      errors.push("Condition rule is missing a state variable.");
-      return errors;
-    }
-    const def = schemaMap.get(key);
-    if (!def) {
-      errors.push(`Condition references undefined state variable "${key}".`);
-      return errors;
-    }
-    const allowedOps = getAllowedCompareOps(def.type);
-    if (!allowedOps.includes(expr.op)) {
-      errors.push(
-        `Operator "${COMPARE_OP_LABELS[expr.op]}" is not valid for ${def.type} variable "${key}".`
-      );
-    }
-    if (!isValueValidForDef(expr.value, def)) {
-      errors.push(
-        `Condition value ${formatLiteral(expr.value)} does not match ${def.type} variable "${key}".`
-      );
-    }
-    return errors;
+function compare(actual: StateValue, op: CompareOp, expected: StateValue): boolean {
+  const [a, b] = [foldCase(actual), foldCase(expected)];
+  switch (op) {
+    case "eq": return a === b;
+    case "neq": return a !== b;
+    case "lt": return a < b;
+    case "lte": return a <= b;
+    case "gt": return a > b;
+    case "gte": return a >= b;
+    case "contains": return String(a).includes(String(b));
   }
-
-  for (const child of expr.rules) {
-    errors.push(...validateConditionExpr(child, schemaMap));
-  }
-  return errors;
 }
 
-export function buildInitialStateFromSchema(
-  defs: ReadonlyArray<StateVariableDef>
-): Record<string, KvPrimitive> {
-  const out: Record<string, KvPrimitive> = {};
-  for (const def of defs) {
-    if (def.key.trim()) out[def.key] = def.defaultValue;
+/** Text is compared without regard to upper and lower case. */
+const foldCase = (value: StateValue) => (typeof value === "string" ? value.toLowerCase() : value);
+
+/** What keeps a Condition from being worked out at all. */
+function findObstacles(expr: ConditionExpr, variables: VariableMap): string[] {
+  if (expr.kind === "group") return expr.rules.flatMap((rule) => findObstacles(rule, variables));
+  if (expr.variableId === null) return ["Condition rule is missing a State Variable."];
+  const variable = variables.get(expr.variableId);
+  if (!variable) return ["Condition uses a State Variable that doesn't exist."];
+  if (variable.deleted) return [`Condition uses the deleted State Variable "${variable.label}".`];
+  if (!getAllowedCompareOps(variable.type).includes(expr.op)) {
+    return [`Operator "${COMPARE_OP_LABELS[expr.op]}" is not valid for ${variable.type} variable "${variable.label}".`];
   }
-  return out;
+  if (!isValueValid(expr.value, { type: variable.type === "enum" ? "string" : variable.type })) {
+    return [`Condition value ${formatLiteral(expr.value)} does not match ${variable.type} variable "${variable.label}".`];
+  }
+  return [];
+}
+
+/** Everything someone should fix in a Condition. */
+export function validateCondition(expr: ConditionExpr, variables: VariableMap): string[] {
+  return [...findObstacles(expr, variables), ...findRemovedEnumValues(expr, variables)];
+}
+
+/** These can still be worked out: a State Variable never has a value that was removed from it. */
+function findRemovedEnumValues(expr: ConditionExpr, variables: VariableMap): string[] {
+  if (expr.kind === "group") return expr.rules.flatMap((rule) => findRemovedEnumValues(rule, variables));
+  const variable = expr.variableId === null ? undefined : variables.get(expr.variableId);
+  if (variable?.type !== "enum" || variable.deleted || isValueValid(expr.value, variable)) return [];
+  return [`"${variable.label}" can no longer be ${formatLiteral(expr.value)}, which a Condition compares it to.`];
+}
+
+/** The State Variables a Condition refers to. */
+export function conditionVariableIds(expr: ConditionExpr | undefined): string[] {
+  if (!expr) return [];
+  if (expr.kind === "group") return expr.rules.flatMap(conditionVariableIds);
+  return expr.variableId === null ? [] : [expr.variableId];
 }

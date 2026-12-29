@@ -24,17 +24,20 @@ Said of a **Conversation** that its owning **Team** has opened to another Team i
 A dialogue scene made up of connected **Passages**. A Conversation is owned by exactly one **Team** and may be **Shared** with others in the same **Game**. Each time the engine receives a Passage, the Conversation pauses until the engine resumes it, leaving pacing and continuation behavior to the game.
 
 **Voice**:
-The source or identity associated with a **Passage** line, such as a character, narrator, or skill. A Voice may have a color used to identify it in the editor; game-specific skill mechanics are defined by each game.
+The source or identity associated with a **Passage** line, such as a character, narrator, or skill. A Voice belongs to a **Game**, so every **Team** working on that Game writes with the same Voices. It has a name, and may have a title, a color, and a portrait; game-specific skill mechanics are defined by each game.
 _Avoid_: Speaker
 
 **Passage**:
 A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**.
 
 **Condition**:
-A rule evaluated against game state to determine whether a **Response Option** is available.
+A rule evaluated against **State Variables** to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable was deleted, leaves the Response Option unavailable, even when negated. Text is compared without regard to upper and lower case.
 
 **State Variable**:
-A named value maintained by a game and used by Discologue conditions and mutations. State variables may be global, character-scoped, or conversation-scoped.
+A named value that **Conditions** check and **State Mutations** change. **Developers** define State Variables in Discologue; the running game holds their current values. A State Variable is global (belonging to the **Game**), character-scoped (belonging to one **Voice**), or conversation-scoped (belonging to one **Conversation**). Its name is unique only within what it belongs to, so two Voices may each have a "trust". Renaming one doesn't affect the Conditions and State Mutations that use it. Values last for the whole playthrough, except that a conversation-scoped State Variable may be set to **Auto-reset**.
+
+**Auto-reset**:
+Said of a conversation-scoped **State Variable** that returns to its default each time its **Conversation** starts. Off unless chosen.
 
 **State Mutation**:
 A change to a **State Variable** caused by selecting a **Response Option**.
@@ -45,6 +48,12 @@ The wait after the game engine receives a **Passage** and before it resumes the 
 **Response Option**:
 A possible continuation from a **Passage**, represented in the graph with a target **Passage** or a conversation-ending outcome. A player may select one, or the game engine may select one after the **Conversation** pauses.
 _Avoid_: Player Choice
+
+**Skill Check**:
+A label on a **Passage** saying which check it reflects and how it went, such as "Empathy, Medium, Success". It is only shown; the game performs any actual check, and selects the **Response Option** for its outcome.
+
+**Tone Tag**:
+A short label on a **Response Option** hinting at its skill or tone. It is only shown, and has no effect on whether the Response Option is available.
 
 **Entry Point**:
 The **Passage** where a **Conversation** begins.
@@ -58,4 +67,4 @@ _Avoid_: Google Docs-style merging
 A programmer-defined integration point exposed to Discologue for a game engine to handle. Signal Hooks are defined for a **Game** and shared across its **Teams**. The Game keeps a working catalog that writers can assign to dialogue lifecycle points in the inspector; syncing that catalog from source is a discrete event. If a sync changes or removes an assigned hook, Discologue flags the assignment for attention and lets the developer remove it immediately or review it manually.
 
 **Signal**:
-An engine-neutral event that a **Signal Hook** makes available for assignment to dialogue lifecycle points. Hooks are available when a **Passage** is reached and when a **Response Option** is selected.
+An engine-neutral event that a **Signal Hook** makes available for assignment to dialogue lifecycle points. Hooks are available when a **Passage** is reached and when a **Response Option** is selected. A Signal may carry named fields, each a boolean, a number, or text.

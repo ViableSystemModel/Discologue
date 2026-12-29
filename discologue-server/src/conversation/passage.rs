@@ -16,8 +16,10 @@ pub struct Passage {
 
     pub title: String,
 
-    pub voice_id: String,
+    /// Empty until someone picks a Voice.
+    pub voice_id: Option<u64>,
 
+    /// Only shown. The game does any actual check.
     pub skill_check: Option<String>,
 
     pub position_x: f64,

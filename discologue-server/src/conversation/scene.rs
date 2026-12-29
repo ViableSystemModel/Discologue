@@ -11,9 +11,6 @@ use crate::team::TeamReadable;
 use crate::user::UserReadable;
 use crate::user_edit_event::UserEditEvent;
 
-/// Voices aren't stored yet. This is one of the editor's built-in ones.
-const FIRST_VOICE_ID: &str = "spk_mara";
-
 #[derive(Clone)]
 #[table(accessor = conversation)]
 pub struct Conversation {
@@ -46,6 +43,8 @@ pub struct MyConversation {
     pub name: String,
     pub entry_point: Option<u64>,
     pub access: Access,
+    /// What the caller may do with what the whole Game shares, like its Voices.
+    pub game_access: Access,
     pub can_share: bool,
     pub shared_with: Vec<SharedTeam>,
 }
@@ -76,7 +75,7 @@ pub fn create_conversation(ctx: &ReducerContext, team_id: u64, name: String) -> 
         passage_id: 0,
         conversation_id: conversation.conversation_id,
         title: "Opening".to_string(),
-        voice_id: FIRST_VOICE_ID.to_string(),
+        voice_id: None,
         skill_check: None,
         position_x: 120.0,
         position_y: 220.0,
@@ -104,6 +103,7 @@ pub fn open_conversation(ctx: &ViewContext, conversation_id: u64) -> Option<MyCo
         .map(|share| SharedTeam { team_id: share.team_id, access: share.access })
         .collect();
     Some(MyConversation {
+        game_access: ctx.access_to_game(team.game_id, user_id)?,
         can_share: may_share(ctx, &conversation, user_id),
         conversation_id,
         game_id: team.game_id,

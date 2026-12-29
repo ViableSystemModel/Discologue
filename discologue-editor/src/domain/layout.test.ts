@@ -8,8 +8,8 @@ const node = (id: string, targetId: string | null = null): PassageNode => ({
 });
 
 const graph = (nodes: PassageNode[]): ConversationGraph => ({
-  schemaVersion: 2, title: "Test", subtitle: "", branch: "", revision: "1",
-  startNodeId: "a", stateSchema: [], voices: [], nodes,
+  schemaVersion: 3, title: "Test", subtitle: "",
+  startNodeId: "a", stateVariables: [], voices: [], nodes,
 });
 
 describe("computeAutoLayout", () => {

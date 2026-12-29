@@ -1,16 +1,13 @@
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
 import {
-  type ConditionEvalResult,
-  type ConditionExpr,
   type ConversationGraph,
   ConversationGraphSchema,
   type GodotSignalEvent,
   type GraphDiagnostic,
-  type KvPrimitive,
   type ResponseOption,
-  type StateVariableDef,
-  buildStateSchemaMap,
-  evaluateCondition,
+  type StateValue,
+  type StateVariable,
+  conversationForExport,
 } from "./schema";
 import {
   GraphValidator,
@@ -18,11 +15,12 @@ import {
   SignalBus,
   SignalBusLive,
   StateStore,
+  type StateValues,
   makeStateStoreLayer,
 } from "./services";
 
 export interface OptionExecutionResult {
-  readonly nextState: Record<string, KvPrimitive>;
+  readonly nextState: StateValues;
   readonly emittedSignals: ReadonlyArray<GodotSignalEvent>;
   readonly nextLog: ReadonlyArray<GodotSignalEvent>;
   readonly nextNodeId: string | null;
@@ -32,9 +30,9 @@ export interface OptionExecutionResult {
  * Dedicated Effect 4 ManagedRuntime combining the schema-typed KV StateStore,
  * Godot SignalBus, and GraphValidator layers for an editing/playtest session.
  */
-export function createDialogueRuntime(initialSchema: ReadonlyArray<StateVariableDef>) {
+export function createDialogueRuntime(initialVariables: ReadonlyArray<StateVariable>) {
   const AppLayer = Layer.mergeAll(
-    makeStateStoreLayer(initialSchema),
+    makeStateStoreLayer(initialVariables),
     SignalBusLive,
     GraphValidatorLive
   );
@@ -53,8 +51,7 @@ export function createDialogueRuntime(initialSchema: ReadonlyArray<StateVariable
         for (const sig of option.signals) {
           if (!sig.name.trim()) continue;
           const event = yield* bus.emit({
-            signalName: sig.name,
-            rawPayload: sig.payload,
+            signal: sig,
             sourceNodeId,
             sourceOptionId: option.id,
             sourceOptionText: option.text,
@@ -73,40 +70,26 @@ export function createDialogueRuntime(initialSchema: ReadonlyArray<StateVariable
       })
     );
 
-  const syncSchema = (defs: ReadonlyArray<StateVariableDef>) =>
-    runtime.runPromise(
-      Effect.gen(function* () {
-        const store = yield* StateStore;
-        return yield* store.syncSchema(defs);
-      })
-    );
+  const syncVariables = (variables: ReadonlyArray<StateVariable>) =>
+    runtime.runPromise(StateStore.use((store) => store.syncVariables(variables)));
 
-  const setKv = (key: string, value: KvPrimitive) =>
-    runtime.runPromise(
-      Effect.gen(function* () {
-        const store = yield* StateStore;
-        return yield* store.set(key, value);
-      })
-    );
+  const setValue = (variableId: string, value: StateValue) =>
+    runtime.runPromise(StateStore.use((store) => store.set(variableId, value)));
 
-  const removeKv = (key: string) =>
-    runtime.runPromise(
-      Effect.gen(function* () {
-        const store = yield* StateStore;
-        return yield* store.remove(key);
-      })
-    );
-
-  const resetSession = (defs: ReadonlyArray<StateVariableDef>) =>
+  /** Starts a new playthrough. */
+  const resetSession = (variables: ReadonlyArray<StateVariable>) =>
     runtime.runPromise(
       Effect.gen(function* () {
         const store = yield* StateStore;
         const bus = yield* SignalBus;
-        const state = yield* store.reset(defs);
+        const state = yield* store.reset(variables);
         yield* bus.clear;
         return { state, log: [] as ReadonlyArray<GodotSignalEvent> };
       })
     );
+
+  /** Starts the Conversation again in the same playthrough. */
+  const revisit = () => runtime.runPromise(StateStore.use((store) => store.revisit));
 
   const clearSignals = () =>
     runtime.runPromise(
@@ -115,13 +98,6 @@ export function createDialogueRuntime(initialSchema: ReadonlyArray<StateVariable
         yield* bus.clear;
       })
     );
-
-  const evaluateOptionCondition = (
-    condition: ConditionExpr | undefined,
-    state: Record<string, KvPrimitive>,
-    defs: ReadonlyArray<StateVariableDef>
-  ): ConditionEvalResult =>
-    evaluateCondition(condition, state, buildStateSchemaMap(defs));
 
   const validateGraph = (graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> =>
     runtime.runSync(
@@ -133,19 +109,18 @@ export function createDialogueRuntime(initialSchema: ReadonlyArray<StateVariable
 
   const encodeGraphJson = (graph: ConversationGraph): Promise<string> =>
     runtime.runPromise(
-      Schema.encodeUnknownEffect(ConversationGraphSchema)(graph).pipe(
+      Schema.encodeUnknownEffect(ConversationGraphSchema)(conversationForExport(graph)).pipe(
         Effect.map((encoded) => JSON.stringify(encoded, null, 2))
       )
     );
 
   return {
     executeOption,
-    syncSchema,
-    setKv,
-    removeKv,
+    syncVariables,
+    setValue,
     resetSession,
+    revisit,
     clearSignals,
-    evaluateOptionCondition,
     validateGraph,
     encodeGraphJson,
     dispose: () => runtime.dispose(),

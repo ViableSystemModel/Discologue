@@ -2,57 +2,88 @@ use spacetimedb::{SpacetimeType, ViewContext, table, view};
 
 use super::access::read_conversation;
 use super::passage::passage__view;
-use crate::user_edit_event::{UserEditEvent};
+use crate::state_variable::StateValue;
+use crate::user_edit_event::UserEditEvent;
 
-#[derive(SpacetimeType, Clone)]
-pub enum ConditionLogic { And, Or }
+/// Whether all of a group's rules have to hold, or any one of them.
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub enum ConditionLogic {
+    And,
+    Or,
+}
 
-#[derive(SpacetimeType, Clone)]
-pub enum CompareOperator { Eq, Neq, Gte, Gt, Lte, Lt }
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub enum CompareOperator {
+    Eq,
+    Neq,
+    Gte,
+    Gt,
+    Lte,
+    Lt,
+    Contains,
+}
 
-#[derive(SpacetimeType, Clone)]
-pub enum StatePrimitive { Boolean(bool), Number(f64), Text(String) }
-
-#[derive(SpacetimeType, Clone)]
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct ConditionComparison {
-    pub id: String,
-    pub key: String,
+    /// Empty while unfinished, which leaves the Response Option unavailable.
+    pub state_variable_id: Option<u64>,
     pub operator: CompareOperator,
-    pub value: StatePrimitive,
+    pub value: StateValue,
 }
 
-#[derive(SpacetimeType, Clone)]
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct ConditionGroup {
-    pub id: String,
     pub logic: ConditionLogic,
-    pub rules: Vec<ConditionComparison>,
+    pub negated: bool,
 }
 
-#[derive(SpacetimeType, Clone)]
-pub enum MutationOperation { Set, Increment, Toggle }
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub enum ConditionRule {
+    Group(ConditionGroup),
+    Comparison(ConditionComparison),
+}
 
-#[derive(SpacetimeType, Clone)]
+/// A rule, and the group it's in, as a position in the same list. That group always comes earlier.
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct ConditionPart {
+    /// Empty for the first part only, which holds all the others.
+    pub within: Option<u32>,
+    pub rule: ConditionRule,
+}
+
+/// Groups can be in groups to any depth, but a column can't hold a type that contains itself. So
+/// this is a list, with each group ahead of what's in it.
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct Condition {
+    pub parts: Vec<ConditionPart>,
+}
+
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub enum StateChange {
+    Set(StateValue),
+    Increment(f64),
+    Toggle,
+}
+
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct StateMutation {
     pub id: String,
-    pub key: String,
-    pub operation: MutationOperation,
-    pub value: Option<StatePrimitive>,
+    /// Empty while unfinished. It then changes nothing.
+    pub state_variable_id: Option<u64>,
+    pub change: StateChange,
 }
 
-#[derive(SpacetimeType, Clone)]
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct SignalField {
-    pub key: String,
-    pub value: StatePrimitive,
+    pub name: String,
+    pub value: StateValue,
 }
 
-#[derive(SpacetimeType, Clone)]
-pub struct SignalPayload { pub fields: Vec<SignalField> }
-
-#[derive(SpacetimeType, Clone)]
-pub struct SignalTrigger {
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct Signal {
     pub id: String,
     pub name: String,
-    pub payload: SignalPayload,
+    pub fields: Vec<SignalField>,
 }
 
 #[table(accessor = passage_option)]
@@ -66,15 +97,14 @@ pub struct PassageOption {
 
     pub text: String,
 
-    pub condition: Option<ConditionGroup>,
+    pub condition: Option<Condition>,
 
     pub mutations: Vec<StateMutation>,
 
-    pub signals: Vec<SignalTrigger>,
+    pub signals: Vec<Signal>,
 
+    /// Only shown.
     pub tone_tag: Option<String>,
-
-    pub repeatable: bool,
 
     pub target_passage_id: Option<u64>,
 

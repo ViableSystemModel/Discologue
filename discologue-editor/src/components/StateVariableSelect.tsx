@@ -1,99 +1,59 @@
 import { createMemo, For, Show } from "solid-js";
-import {
-  type Voice,
-  type StateVariableDef,
-  STATE_TYPE_META,
-} from "~/domain/schema";
+import { type StateVariable, type VariableMap, STATE_TYPE_META, usable, variableLabel } from "~/domain/schema";
 
 interface StateVariableSelectProps {
-  stateSchema: ReadonlyArray<StateVariableDef>;
-  voices: ReadonlyArray<Voice>;
-  value: string;
-  onChange: (key: string) => void;
+  variables: VariableMap;
+  value: string | null;
+  onChange: (variable: StateVariable) => void;
   class?: string;
 }
 
+const GROUPS = [
+  { scope: "global", label: "Global State" },
+  { scope: "character", label: "Character State" },
+  { scope: "conversation", label: "Conversation State" },
+] as const;
+
 export function StateVariableSelect(props: StateVariableSelectProps) {
-  const voiceNameMap = createMemo(() => {
-    const map = new Map<string, string>();
-    for (const s of props.voices) map.set(s.id, s.name);
-    return map;
-  });
-
-  const grouped = createMemo(() => {
-    const globalVars: StateVariableDef[] = [];
-    const charVars: StateVariableDef[] = [];
-    const convVars: StateVariableDef[] = [];
-
-    for (const def of props.stateSchema) {
-      if (def.scope === "global") globalVars.push(def);
-      else if (def.scope === "character") charVars.push(def);
-      else convVars.push(def);
-    }
-
-    return { globalVars, charVars, convVars };
-  });
-
-  const formatLabel = (def: StateVariableDef) => {
-    const typeShort = STATE_TYPE_META[def.type].short;
-    if (def.scope === "character") {
-      const spkName = def.voiceId ? voiceNameMap().get(def.voiceId) : undefined;
-      const shortSpk = spkName ? spkName.split(/\s+/)[0] : "unassigned";
-      return `${def.key} · ${shortSpk} (${typeShort})`;
-    }
-    return `${def.key} (${typeShort})`;
-  };
-
-  const hasCurrent = () =>
-    props.stateSchema.some((d) => d.key === props.value);
+  const choices = createMemo(() => usable([...props.variables.values()]));
+  /** Set when what's chosen can't be chosen again: it's deleted, or nothing was picked yet. */
+  const lost = () =>
+    choices().some((variable) => variable.id === props.value) ? undefined : variableLabel(props.value, props.variables);
 
   return (
     <select
-      value={props.value}
-      onChange={(e) => props.onChange(e.currentTarget.value)}
+      aria-label="State Variable"
+      value={props.value ?? ""}
+      onChange={(e) => {
+        const variable = props.variables.get(e.currentTarget.value);
+        if (variable) props.onChange(variable);
+      }}
       class={
         props.class ??
         "min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
       }
     >
-      <Show when={!hasCurrent() && props.value}>
-        <option value={props.value} selected>
-          {props.value} (undefined!)
-        </option>
+      <Show when={lost()}>
+        {(label) => <option value={props.value ?? ""} selected>{label()}</option>}
       </Show>
-      <Show when={grouped().globalVars.length > 0}>
-        <optgroup label="Global State">
-          <For each={grouped().globalVars}>
-            {(def) => (
-              <option value={def.key} selected={props.value === def.key}>
-                {formatLabel(def)}
-              </option>
-            )}
-          </For>
-        </optgroup>
-      </Show>
-      <Show when={grouped().charVars.length > 0}>
-        <optgroup label="Character State">
-          <For each={grouped().charVars}>
-            {(def) => (
-              <option value={def.key} selected={props.value === def.key}>
-                {formatLabel(def)}
-              </option>
-            )}
-          </For>
-        </optgroup>
-      </Show>
-      <Show when={grouped().convVars.length > 0}>
-        <optgroup label="Conversation State">
-          <For each={grouped().convVars}>
-            {(def) => (
-              <option value={def.key} selected={props.value === def.key}>
-                {formatLabel(def)}
-              </option>
-            )}
-          </For>
-        </optgroup>
-      </Show>
+      <For each={GROUPS}>
+        {(group) => {
+          const members = () => choices().filter((variable) => variable.scope === group.scope);
+          return (
+            <Show when={members().length > 0}>
+              <optgroup label={group.label}>
+                <For each={members()} keyed={(variable) => variable.id}>
+                  {(variable) => (
+                    <option value={variable().id} selected={props.value === variable().id}>
+                      {variable().label} ({STATE_TYPE_META[variable().type].short})
+                    </option>
+                  )}
+                </For>
+              </optgroup>
+            </Show>
+          );
+        }}
+      </For>
     </select>
   );
 }

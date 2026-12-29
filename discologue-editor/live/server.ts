@@ -40,8 +40,9 @@ export default async function setup(project: TestProject) {
   const port = await freePort();
   const uri = `http://127.0.0.1:${port}`;
   let log = "";
+  // On disk, because SpacetimeDB can't store portraits with --in-memory.
   const server = spawn("spacetime", [
-    "start", "--in-memory", "--listen-addr", `127.0.0.1:${port}`, "--data-dir", join(dir, "data"),
+    "start", "--non-interactive", "--listen-addr", `127.0.0.1:${port}`, "--data-dir", join(dir, "data"),
     "--jwt-pub-key-path", publicKey, "--jwt-priv-key-path", privateKey,
   ], { detached: true });
   server.stdout.on("data", (chunk) => (log += chunk));

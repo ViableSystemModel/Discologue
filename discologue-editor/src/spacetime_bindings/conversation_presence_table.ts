@@ -9,9 +9,16 @@ import {
   type AlgebraicTypeType as __AlgebraicTypeType,
   type Infer as __Infer,
 } from "spacetimedb";
+import {
+  Place,
+} from "./types";
 
-export default {
-  passageId: __t.u64(),
-  anchor: __t.u32(),
-  head: __t.u32(),
-};
+
+export default __t.row({
+  connectionId: __t.connectionId().name("connection_id"),
+  label: __t.string(),
+  imageUrl: __t.option(__t.string()).name("image_url"),
+  get place() {
+    return Place;
+  },
+});

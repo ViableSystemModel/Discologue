@@ -4,11 +4,14 @@ mod access;
 mod conversation;
 mod game;
 mod helpers;
+mod presence;
+mod state_variable;
 mod team;
 mod team_invite;
 mod user;
 mod user_edit_event;
 mod user_identity;
+mod voice;
 
 #[cfg(test)]
 mod tests;
@@ -42,5 +45,5 @@ pub fn identity_connected(ctx: &ReducerContext) {
 
 #[reducer(client_disconnected)]
 pub fn identity_disconnected(ctx: &ReducerContext) {
-    conversation::forget_cursor(ctx);
+    presence::forget_presence(ctx);
 }

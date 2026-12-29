@@ -109,7 +109,7 @@ function cmd-cargo-server {
   cd ..
 }
 
-declare "check-server" "test the server's access rules (needs no running database)"
+declare "check-server" "test the server's rules (needs no running database)"
 function cmd-check-server {
   AUTH_ISSUER_URL="https://sign-in.invalid" cargo test --manifest-path ./discologue-server/Cargo.toml $@
 }

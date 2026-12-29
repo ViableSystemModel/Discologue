@@ -8,6 +8,7 @@ import {
   Globe,
   Info,
   MessageSquare,
+  Pencil,
   Plus,
   Radio,
   RotateCcw,
@@ -17,43 +18,49 @@ import {
 import {
   type GodotSignalEvent,
   type GraphDiagnostic,
-  type KvPrimitive,
+  type StateValue,
+  type StateVariable,
   type Voice,
-  type StateVarScope,
-  type StateVarType,
-  type StateVariableDef,
-  STATE_SCOPE_META,
   STATE_TYPE_META,
-  coerceValueForDef,
-  defaultValueForType,
+  buildVariableMap,
+  coerceValue,
   formatGdscriptEmit,
+  usable,
 } from "~/domain/schema";
+import type { NewStateVariable, Place, Presence, StateVariableChange } from "~/backend/conversation";
+import { createTask } from "~/lib/task";
+import { DeletedList } from "./DeletedList";
 import { Portrait } from "./Portrait";
+import { PresenceAvatars } from "./PresenceAvatars";
+import { StateVariableForm } from "./StateVariableForm";
+import { ErrorNote } from "./StatusNote";
 
 interface StateAndSignalsPanelProps {
   /** Whether the person has Write. Without it, they can still set values for their own playtest. */
   canWrite: boolean;
-  stateSchema: ReadonlyArray<StateVariableDef>;
+  /** Whether they have Write on one of the Game's Teams, which lets them change what it shares. */
+  canWriteGame: boolean;
+  stateVariables: ReadonlyArray<StateVariable>;
   voices: ReadonlyArray<Voice>;
-  kvState: Record<string, KvPrimitive>;
+  kvState: Record<string, StateValue>;
   signalLog: ReadonlyArray<GodotSignalEvent>;
   diagnostics: ReadonlyArray<GraphDiagnostic>;
-  onAddStateVar: (def: StateVariableDef) => void;
-  onRemoveStateVar: (key: string) => void;
-  onSetKv: (key: string, value: KvPrimitive) => void;
+  presence: ReadonlyArray<Presence>;
+  onPlace: (place: Place | undefined) => void;
+  onCreateVariable: (variable: NewStateVariable) => Promise<void>;
+  onUpdateVariable: (variableId: string, change: StateVariableChange) => Promise<void>;
+  onDeleteVariable: (variableId: string) => Promise<void>;
+  onRestoreVariable: (variableId: string) => Promise<void>;
+  onSetValue: (variableId: string, value: StateValue) => void;
   onResetSession: () => void;
   onClearSignals: () => void;
   onSelectNode: (nodeId: string) => void;
 }
 
 export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
-  const [showAddForm, setShowAddForm] = createSignal(false);
-  const [newKey, setNewKey] = createSignal("");
-  const [newType, setNewType] = createSignal<StateVarType>("boolean");
-  const [newScope, setNewScope] = createSignal<StateVarScope>("conversation");
-  const [newVoiceId, setNewVoiceId] = createSignal("");
-  const [newDefault, setNewDefault] = createSignal("false");
-  const [newEnumRaw, setNewEnumRaw] = createSignal("neutral, warm, cold");
+  /** A State Variable's id, or "new". */
+  const [inForm, setInForm] = createSignal<string>();
+  const deletion = createTask();
   const [stateSearch, setStateSearch] = createSignal("");
   const [collapsedCategories, setCollapsedCategories] = createSignal<Record<string, boolean>>({});
 
@@ -66,12 +73,24 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
     return map;
   });
 
-  const grouped = createMemo(() => {
-    const globalVars: StateVariableDef[] = [];
-    const charVars = new Map<string, StateVariableDef[]>();
-    const convVars: StateVariableDef[] = [];
+  const mayChange = (variable: StateVariable) =>
+    variable.scope === "conversation" ? props.canWrite : props.canWriteGame;
 
-    for (const def of props.stateSchema) {
+  /** Those that went away with their Voice come back with it. */
+  const restorable = createMemo(() => {
+    const labels = buildVariableMap(props);
+    return props.stateVariables
+      .filter((variable) => variable.deleted === "itself" && mayChange(variable))
+      .filter((variable) => variable.voiceId === undefined || !voiceMap().get(variable.voiceId)?.deleted)
+      .map(({ id }) => ({ id, name: labels.get(id)!.label }));
+  });
+
+  const grouped = createMemo(() => {
+    const globalVars: StateVariable[] = [];
+    const charVars = new Map<string, StateVariable[]>();
+    const convVars: StateVariable[] = [];
+
+    for (const def of usable(props.stateVariables)) {
       if (def.scope === "global") {
         globalVars.push(def);
       } else if (def.scope === "character") {
@@ -95,8 +114,8 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
     const query = stateSearch().trim().toLocaleLowerCase();
     if (!query) return grouped();
 
-    const matchesKey = (def: StateVariableDef) =>
-      def.key.toLocaleLowerCase().includes(query);
+    const matchesKey = (def: StateVariable) =>
+      def.name.toLocaleLowerCase().includes(query);
     return {
       globalVars: grouped().globalVars.filter(matchesKey),
       convVars: grouped().convVars.filter(matchesKey),
@@ -109,108 +128,84 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
     };
   });
 
-  const openAddForm = () => {
-    setNewKey("");
-    setNewType("boolean");
-    setNewScope("conversation");
-    setNewVoiceId(props.voices[0]?.id ?? "");
-    setNewDefault("false");
-    setNewEnumRaw("neutral, warm, cold");
-    setShowAddForm(true);
-  };
+  const form = (variable: () => StateVariable | undefined) => (
+    <StateVariableForm
+      variable={variable()}
+      voices={usable(props.voices)}
+      canWrite={props.canWrite}
+      presence={props.presence}
+      onPlace={props.onPlace}
+      onCreate={props.onCreateVariable}
+      onUpdate={props.onUpdateVariable}
+      onClose={() => setInForm(undefined)}
+    />
+  );
 
-  const handleCreateVar = () => {
-    const key = newKey()
-      .trim()
-      .replace(/\s+/g, "_")
-      .replace(/[^a-zA-Z0-9_]/g, "");
-    if (!key) return;
-    if (props.stateSchema.some((d) => d.key === key)) return;
-
-    const type = newType();
-    const scope = newScope();
-    const enumValues =
-      type === "enum"
-        ? newEnumRaw()
-            .split(",")
-            .map((v) => v.trim())
-            .filter(Boolean)
-        : undefined;
-
-    const candidate: StateVariableDef = {
-      key,
-      type,
-      scope,
-      voiceId: scope === "character" ? newVoiceId() || props.voices[0]?.id : undefined,
-      enumValues: type === "enum" ? (enumValues?.length ? enumValues : ["default"]) : undefined,
-      defaultValue: defaultValueForType(
-        type,
-        type === "enum" ? (enumValues?.length ? enumValues : ["default"]) : undefined
-      ),
-    };
-
-    const def: StateVariableDef = {
-      ...candidate,
-      defaultValue: coerceValueForDef(newDefault(), candidate),
-    };
-
-    props.onAddStateVar(def);
-    setShowAddForm(false);
-  };
-
-  const renderVarRow = (def: StateVariableDef) => {
-    const meta = STATE_TYPE_META[def.type];
+  const renderVarRow = (def: () => StateVariable) => {
+    const meta = () => STATE_TYPE_META[def().type];
     const currentValue = () =>
-      def.key in props.kvState ? props.kvState[def.key] : def.defaultValue;
+      props.kvState[def().id] ?? def().defaultValue;
 
     return (
+      <>
       <div class="flex items-center gap-2 px-3 py-2">
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5">
-            <span class="truncate font-mono text-sm text-bone-100">{def.key}</span>
+            <span class="truncate font-mono text-sm text-bone-100">{def().name}</span>
             <span
               class="shrink-0 rounded-[2px] border px-1.5 py-[1px] font-mono text-sm uppercase"
               style={{
-                color: meta.color,
-                background: meta.bg,
-                "border-color": meta.border,
+                color: meta().color,
+                background: meta().bg,
+                "border-color": meta().border,
               }}
             >
-              {meta.short}
+              {meta().short}
             </span>
+            <Show when={def().autoReset}>
+              <span
+                class="shrink-0 rounded-[2px] border border-bone-300/25 px-1.5 py-[1px] font-mono text-sm text-bone-300"
+                title="Returns to its default each time the Conversation starts"
+              >
+                auto-reset
+              </span>
+            </Show>
+            <PresenceAvatars
+              people={props.presence.filter((each) => each.subject === "stateVariable" && each.id === def().id)}
+            />
           </div>
-          <Show when={def.description}>
-            <p class="truncate text-sm text-bone-400" title={def.description}>
-              {def.description}
+          <Show when={def().description}>
+            <p class="truncate text-sm text-bone-400" title={def().description}>
+              {def().description}
             </p>
           </Show>
         </div>
 
         <Show
-          when={def.type === "boolean"}
+          when={def().type === "boolean"}
           fallback={
             <Show
-              when={def.type === "enum" && (def.enumValues?.length ?? 0) > 0}
+              when={def().type === "enum" && (def().enumValues?.length ?? 0) > 0}
               fallback={
                 <input
-                  aria-label={`${def.key} value`}
-                  type={def.type === "number" ? "number" : "text"}
+                  aria-label={`${def().name} value`}
+                  type={def().type === "number" ? "number" : "text"}
                   value={String(currentValue())}
                   onInput={(e) =>
-                    props.onSetKv(def.key, coerceValueForDef(e.currentTarget.value, def))
+                    props.onSetValue(def().id, coerceValue(e.currentTarget.value, def()))
                   }
-                  placeholder={def.type === "string" ? '""' : "0"}
+                  placeholder={def().type === "string" ? '""' : "0"}
                   class="w-24 shrink-0 rounded-[2px] border border-bone-300/20 bg-ink-900 px-2 py-1 text-right font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
                 />
               }
             >
               <select
-                aria-label={`${def.key} value`}
+                aria-label={`${def().name} value`}
                 value={String(currentValue())}
-                onChange={(e) => props.onSetKv(def.key, e.currentTarget.value)}
+                onChange={(e) => props.onSetValue(def().id, e.currentTarget.value)}
                 class="max-w-[136px] shrink-0 rounded-[2px] border border-psyche-400/40 bg-ink-900 px-2 py-1 font-mono text-sm text-psyche-400 outline-none focus:border-psyche-400"
               >
-                <For each={def.enumValues ?? []}>
+                <For each={def().enumValues ?? []}>
                   {(opt) => (
                     <option value={opt} selected={String(currentValue()) === opt}>
                       {opt}
@@ -223,31 +218,45 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
         >
           <button
             type="button"
-            aria-label={`Toggle ${def.key} (currently ${String(currentValue() === true)})`}
+            aria-label={`Toggle ${def().name} (currently ${String(currentValue() === true)})`}
             aria-pressed={(currentValue() === true) ? "true" : "false"}
             class={`w-20 shrink-0 rounded-[2px] border px-2 py-1 font-mono text-sm transition ${
               currentValue() === true
                 ? "border-intellect-400/55 bg-intellect-400/20 text-intellect-400"
                 : "border-bone-400/25 bg-ink-900 text-bone-300"
             }`}
-            onClick={() => props.onSetKv(def.key, !(currentValue() === true))}
+            onClick={() => props.onSetValue(def().id, !(currentValue() === true))}
           >
             {String(currentValue() === true)}
           </button>
         </Show>
 
-        <Show when={props.canWrite}>
+        <Show when={mayChange(def())}>
+          <button
+            type="button"
+            class="shrink-0 rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-intellect-400"
+            title={`Edit "${def().name}"`}
+            aria-label={`Edit State Variable ${def().name}`}
+            onClick={() => setInForm(def().id)}
+          >
+            <Pencil class="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             class="shrink-0 rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-vermilion-400"
-            title={`Delete state variable "${def.key}"`}
-            aria-label={`Delete state variable ${def.key}`}
-            onClick={() => props.onRemoveStateVar(def.key)}
+            title={`Delete "${def().name}". What uses it keeps it, marked as deleted, and you can restore it.`}
+            aria-label={`Delete State Variable ${def().name}`}
+            disabled={deletion.busy()}
+            onClick={() => void deletion.run(() => props.onDeleteVariable(def().id), "Deleted.")}
           >
             <Trash2 class="h-3.5 w-3.5" />
           </button>
         </Show>
       </div>
+      <Show when={mayChange(def()) && inForm() === def().id}>
+        <div class="p-1.5">{form(def)}</div>
+      </Show>
+      </>
     );
   };
 
@@ -262,7 +271,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
               Typed State
             </h3>
             <span class="rounded-[2px] bg-ink-800 px-1.5 py-0.5 font-mono text-sm text-bone-300">
-              {props.stateSchema.length}
+              {usable(props.stateVariables).length}
             </span>
           </div>
           <div class="flex items-center gap-2">
@@ -275,11 +284,12 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
               <RotateCcw class="h-3.5 w-3.5" />
               Reset
             </button>
-            <Show when={props.canWrite}>
+            <Show when={props.canWriteGame}>
               <button
                 type="button"
                 class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/45 bg-intellect-400/15 px-2 py-0.5 font-mono text-sm text-intellect-400 hover:bg-intellect-400/25"
-                onClick={openAddForm}
+                aria-label="New State Variable"
+                onClick={() => setInForm("new")}
               >
                 <Plus class="h-3 w-3" />
                 Var
@@ -297,151 +307,8 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
           class="w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-2.5 py-1.5 font-mono text-sm text-bone-100 outline-none placeholder:text-bone-500 focus:border-intellect-400"
         />
 
-        {/* Add Typed & Scoped Variable Form */}
-        <Show when={props.canWrite && showAddForm()}>
-          <div class="space-y-2.5 rounded-[2px] border border-intellect-400/35 bg-ink-850 p-3">
-            <div class="flex items-center justify-between">
-              <span class="font-mono text-sm font-medium tracking-wider text-intellect-400 uppercase">
-                New State Variable
-              </span>
-              <button
-                type="button"
-                class="font-mono text-sm text-bone-300 hover:text-bone-100"
-                onClick={() => setShowAddForm(false)}
-              >
-                cancel
-              </button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-1.5">
-              <input
-                type="text"
-                aria-label="Variable key"
-                value={newKey()}
-                onInput={(e) => setNewKey(e.currentTarget.value)}
-                placeholder="variable_key"
-                class="rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
-              />
-              <select
-                aria-label="Variable type"
-                value={newType()}
-                onChange={(e) => {
-                  const t = e.currentTarget.value as StateVarType;
-                  setNewType(t);
-                  setNewDefault(String(defaultValueForType(t, ["neutral"])));
-                }}
-                class="rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
-              >
-                <option value="boolean" selected={newType() === "boolean"}>
-                  boolean
-                </option>
-                <option value="number" selected={newType() === "number"}>
-                  number
-                </option>
-                <option value="string" selected={newType() === "string"}>
-                  string
-                </option>
-                <option value="enum" selected={newType() === "enum"}>
-                  enum
-                </option>
-              </select>
-            </div>
-
-            {/* Scope Picker */}
-            <div class="grid grid-cols-3 gap-1">
-              {(["global", "character", "conversation"] as const).map((scope) => {
-                const sm = STATE_SCOPE_META[scope];
-                return (
-                  <button
-                    type="button"
-                    aria-pressed={(newScope() === scope) ? "true" : "false"}
-                    class={`rounded-[2px] border py-1 font-mono text-sm uppercase transition ${
-                      newScope() === scope
-                        ? "text-bone-100"
-                        : "border-bone-300/20 bg-ink-950 text-bone-400 hover:text-bone-200"
-                    }`}
-                    style={
-                      newScope() === scope
-                        ? {
-                            background: sm.bg,
-                            "border-color": sm.border,
-                            color: sm.color,
-                          }
-                        : undefined
-                    }
-                    onClick={() => setNewScope(scope)}
-                  >
-                    {sm.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Character picker when scope === character */}
-            <Show when={newScope() === "character"}>
-              <select
-                aria-label="Character owner"
-                value={newVoiceId()}
-                onChange={(e) => setNewVoiceId(e.currentTarget.value)}
-                class="w-full rounded-[2px] border border-psyche-400/40 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none"
-              >
-                <For each={props.voices}>
-                  {(spk) => (
-                    <option value={spk.id} selected={newVoiceId() === spk.id}>
-                      Owner: {spk.name}
-                    </option>
-                  )}
-                </For>
-              </select>
-            </Show>
-
-            {/* Enum allowed values */}
-            <Show when={newType() === "enum"}>
-              <input
-                type="text"
-                aria-label="Allowed enum values"
-                value={newEnumRaw()}
-                onInput={(e) => setNewEnumRaw(e.currentTarget.value)}
-                placeholder="comma-separated values (e.g. calm, tense, hostile)"
-                class="w-full rounded-[2px] border border-psyche-400/35 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none"
-              />
-            </Show>
-
-            {/* Default value + Add */}
-            <div class="flex items-center gap-1.5">
-              <span class="font-mono text-sm text-bone-300 uppercase">Default</span>
-              <Show
-                when={newType() === "boolean"}
-                fallback={
-                  <input
-                    aria-label="Default value"
-                    type={newType() === "number" ? "number" : "text"}
-                    value={newDefault()}
-                    onInput={(e) => setNewDefault(e.currentTarget.value)}
-                    class="min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none"
-                  />
-                }
-              >
-                <select
-                  aria-label="Default boolean value"
-                  value={newDefault()}
-                  onChange={(e) => setNewDefault(e.currentTarget.value)}
-                  class="flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none"
-                >
-                  <option value="true">true</option>
-                  <option value="false">false</option>
-                </select>
-              </Show>
-              <button
-                type="button"
-                class="rounded-[2px] bg-intellect-400/25 px-3 py-1 font-mono text-sm font-medium text-intellect-400 hover:bg-intellect-400/35"
-                onClick={handleCreateVar}
-              >
-                Create
-              </button>
-            </div>
-          </div>
-        </Show>
+        <Show when={props.canWriteGame && inForm() === "new"}>{form(() => undefined)}</Show>
+        <ErrorNote message={deletion.status()?.kind === "error" ? deletion.status()!.text : ""} />
 
         {/* Global Scope */}
         <div class="space-y-1.5">
@@ -458,7 +325,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                 <p class="px-3 py-2.5 font-mono text-sm text-bone-400">No global variables</p>
               }
             >
-              <For each={filteredGrouped().globalVars}>{renderVarRow}</For>
+              <For each={filteredGrouped().globalVars} keyed={(variable) => variable.id}>{renderVarRow}</For>
             </Show>
           </div>
           </Show>
@@ -491,13 +358,13 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                         <Portrait voice={spk()} size="sm" class="!h-6 !w-6" />
                         <span
                           class="text-sm font-semibold tracking-wider uppercase"
-                          style={{ color: readableAccent(spk()?.accent ?? "#b89bf0") }}
+                          style={{ color: readableAccent(spk()?.color ?? "#b89bf0") }}
                         >
                           {spk()?.name ?? "Unassigned"}
                         </span>
                       </div>
                       <div class="divide-y divide-bone-300/12">
-                        <For each={vars()}>{renderVarRow}</For>
+                        <For each={vars()} keyed={(variable) => variable.id}>{renderVarRow}</For>
                       </div>
                     </div>
                   );
@@ -525,11 +392,12 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                 </p>
               }
             >
-              <For each={filteredGrouped().convVars}>{renderVarRow}</For>
+              <For each={filteredGrouped().convVars} keyed={(variable) => variable.id}>{renderVarRow}</For>
             </Show>
           </div>
           </Show>
         </div>
+        <DeletedList items={restorable()} onRestore={props.onRestoreVariable} />
       </section>
 
       {/* Godot Signal Bus Log */}

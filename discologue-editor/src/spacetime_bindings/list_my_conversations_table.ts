@@ -24,6 +24,9 @@ export default __t.row({
   get access() {
     return Access;
   },
+  get gameAccess() {
+    return Access.name("game_access");
+  },
   canShare: __t.bool().name("can_share"),
   get sharedWith() {
     return __t.array(SharedTeam).name("shared_with");

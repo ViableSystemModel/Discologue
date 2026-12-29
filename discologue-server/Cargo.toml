@@ -18,6 +18,8 @@ crate-type = ["cdylib"]
 spacetimedb = { git = "https://github.com/ClockworkLabs/SpacetimeDB" }
 log = "0.4"
 rand = "0.8.5"
+# Checks that an uploaded portrait really is a picture.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [dev-dependencies]
 # Runs reducers and views against an in-memory database: `cargo test`, no server needed.

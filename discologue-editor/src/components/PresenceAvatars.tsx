@@ -1,28 +1,28 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
-import type { RemoteCursor } from "~/backend/conversation";
+import type { Presence } from "~/backend/conversation";
 
 interface PresenceAvatarsProps {
-  cursors: RemoteCursor[];
+  people: ReadonlyArray<Presence>;
   size?: "sm" | "md";
 }
 
-function PresenceAvatar(props: { cursor: RemoteCursor; sizeClass: string; zIndex: number }) {
+function PresenceAvatar(props: { person: Presence; sizeClass: string; zIndex: number }) {
   const [imageFailed, setImageFailed] = createSignal(false);
-  createEffect(() => props.cursor.imageUrl, () => { setImageFailed(false); });
-  const label = () => props.cursor.label || props.cursor.sessionId;
-  const initial = () => (props.cursor.label || props.cursor.sessionId || "?").trim().charAt(0).toUpperCase();
-  const showImage = () => Boolean(props.cursor.imageUrl) && !imageFailed();
+  createEffect(() => props.person.imageUrl, () => { setImageFailed(false); });
+  const label = () => props.person.label || props.person.sessionId;
+  const initial = () => (props.person.label || props.person.sessionId || "?").trim().charAt(0).toUpperCase();
+  const showImage = () => Boolean(props.person.imageUrl) && !imageFailed();
 
   return (
     <span
       class={`relative inline-flex ${props.sizeClass} items-center justify-center overflow-hidden rounded-full border-2 border-ink-900 font-mono font-semibold uppercase text-ink-950 shadow-sm`}
-      style={{ background: props.cursor.color, "z-index": props.zIndex }}
+      style={{ background: props.person.color, "z-index": props.zIndex }}
       title={label()}
       aria-label={label()}
     >
       <Show when={showImage()} fallback={initial()}>
         <img
-          src={props.cursor.imageUrl}
+          src={props.person.imageUrl}
           alt={label()}
           class="h-full w-full object-cover"
           onError={() => setImageFailed(true)}
@@ -34,16 +34,16 @@ function PresenceAvatar(props: { cursor: RemoteCursor; sizeClass: string; zIndex
 
 export function PresenceAvatars(props: PresenceAvatarsProps) {
   const sizeClass = () => props.size === "md" ? "h-9 w-9 text-sm" : "h-7 w-7 text-xs";
-  const cursors = () => props.cursors;
+  const people = () => props.people;
   return (
-    <Show when={cursors().length > 0}>
-      <div class="flex items-center" aria-label={`${cursors().length} editor${cursors().length === 1 ? "" : "s"} active`}>
-        <For each={cursors()} keyed={(cursor) => cursor.sessionId}>
-          {(cursorAccessor, index) => (
+    <Show when={people().length > 0}>
+      <div class="flex items-center" aria-label={`${people().length} editor${people().length === 1 ? "" : "s"} active`}>
+        <For each={people()} keyed={(person) => person.sessionId}>
+          {(person, index) => (
             <PresenceAvatar
-              cursor={cursorAccessor()}
+              person={person()}
               sizeClass={sizeClass()}
-              zIndex={cursors().length - index()}
+              zIndex={people().length - index()}
             />
           )}
         </For>

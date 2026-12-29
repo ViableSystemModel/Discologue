@@ -10,11 +10,6 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 
-export default __t.row({
-  connectionId: __t.connectionId().name("connection_id"),
-  passageId: __t.u64().name("passage_id"),
-  label: __t.string(),
-  imageUrl: __t.option(__t.string()).name("image_url"),
-  anchor: __t.u32(),
-  head: __t.u32(),
-});
+export default {
+  voiceId: __t.u64(),
+};

@@ -5,68 +5,60 @@ import {
   type CompareOp,
   type ConditionExpr,
   type GroupExpr,
-  type Voice,
-  type StateVariableDef,
+  type StateVariable,
+  type VariableMap,
   COMPARE_OP_LABELS,
   STATE_TYPE_META,
-  coerceValueForDef,
+  coerceValue,
   createCompareRule,
   createGroupRule,
-  createId,
   formatCondition,
   getAllowedCompareOps,
+  usable,
 } from "~/domain/schema";
 import { StateVariableSelect } from "./StateVariableSelect";
 
 interface ConditionBuilderProps {
   condition: ConditionExpr | undefined;
-  stateSchema: ReadonlyArray<StateVariableDef>;
-  voices: ReadonlyArray<Voice>;
+  variables: VariableMap;
   onChange: (next: ConditionExpr | undefined) => void;
 }
 
 interface GroupEditorProps {
   group: GroupExpr;
   depth: number;
-  stateSchema: ReadonlyArray<StateVariableDef>;
-  voices: ReadonlyArray<Voice>;
-  schemaMap: ReadonlyMap<string, StateVariableDef>;
+  variables: VariableMap;
   onUpdate: (next: GroupExpr) => void;
   onRemove?: () => void;
 }
 
 function CompareRow(props: {
   rule: CompareExpr;
-  stateSchema: ReadonlyArray<StateVariableDef>;
-  voices: ReadonlyArray<Voice>;
-  schemaMap: ReadonlyMap<string, StateVariableDef>;
+  variables: VariableMap;
   onUpdate: (next: CompareExpr) => void;
   onRemove: () => void;
 }) {
-  const def = () => props.schemaMap.get(props.rule.key);
+  const def = () => props.rule.variableId === null ? undefined : props.variables.get(props.rule.variableId);
   const allowedOps = () =>
     def() ? getAllowedCompareOps(def()!.type) : (["eq", "neq"] as const);
   const typeMeta = () => (def() ? STATE_TYPE_META[def()!.type] : undefined);
 
-  const handleKeyChange = (nextKey: string) => {
-    const nextDef = props.schemaMap.get(nextKey);
-    if (!nextDef) {
-      props.onUpdate({ ...props.rule, key: nextKey });
-      return;
-    }
-    const nextOps = getAllowedCompareOps(nextDef.type);
-    const nextOp = nextOps.includes(props.rule.op) ? props.rule.op : nextOps[0];
-    const nextValue = coerceValueForDef(props.rule.value, nextDef);
-    props.onUpdate({ ...props.rule, key: nextKey, op: nextOp, value: nextValue });
+  const handleVariableChange = (next: StateVariable) => {
+    const nextOps = getAllowedCompareOps(next.type);
+    props.onUpdate({
+      ...props.rule,
+      variableId: next.id,
+      op: nextOps.includes(props.rule.op) ? props.rule.op : nextOps[0],
+      value: coerceValue(props.rule.value, next),
+    });
   };
 
   return (
     <div class="flex items-center gap-1">
       <StateVariableSelect
-        stateSchema={props.stateSchema}
-        voices={props.voices}
-        value={props.rule.key}
-        onChange={handleKeyChange}
+        variables={props.variables}
+        value={props.rule.variableId}
+        onChange={handleVariableChange}
         class="min-w-0 flex-1 rounded-[2px] border border-psyche-400/30 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
       />
 
@@ -102,7 +94,7 @@ function CompareRow(props: {
                 onInput={(e) => {
                   const raw = e.currentTarget.value;
                   const nextDef = def();
-                  const val = nextDef ? coerceValueForDef(raw, nextDef) : raw;
+                  const val = nextDef ? coerceValue(raw, nextDef) : raw;
                   props.onUpdate({ ...props.rule, value: val });
                 }}
                 placeholder="value"
@@ -121,6 +113,9 @@ function CompareRow(props: {
               }
               class="max-w-[128px] rounded-[2px] border border-psyche-400/40 bg-ink-950 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
             >
+              <Show when={!def()?.enumValues?.includes(String(props.rule.value))}>
+                <option value={String(props.rule.value)} selected>{String(props.rule.value)} (removed)</option>
+              </Show>
               <For each={def()?.enumValues ?? []}>
                 {(opt) => (
                   <option value={opt} selected={String(props.rule.value) === opt}>
@@ -166,7 +161,7 @@ function CompareRow(props: {
 }
 
 function GroupEditor(props: GroupEditorProps) {
-  const defaultDef = () => props.stateSchema[0];
+  const defaultDef = () => usable([...props.variables.values()])[0];
 
   const updateRule = (idx: number, next: ConditionExpr) => {
     const nextRules = props.group.rules.map((r, i) => (i === idx ? next : r));
@@ -179,13 +174,13 @@ function GroupEditor(props: GroupEditorProps) {
   };
 
   const addCompare = () => {
-    const rule = createCompareRule(defaultDef(), createId);
+    const rule = createCompareRule(defaultDef());
     props.onUpdate({ ...props.group, rules: [...props.group.rules, rule] });
   };
 
   const addSubGroup = () => {
     const nextLogic = props.group.logic === "and" ? "or" : "and";
-    const sub = createGroupRule(nextLogic, [createCompareRule(defaultDef(), createId)], createId);
+    const sub = createGroupRule(nextLogic, [createCompareRule(defaultDef())]);
     props.onUpdate({ ...props.group, rules: [...props.group.rules, sub] });
   };
 
@@ -202,7 +197,7 @@ function GroupEditor(props: GroupEditorProps) {
         <div class="flex items-center gap-1">
           <button
             type="button"
-            aria-pressed={(Boolean(props.group.negate)) ? "true" : "false"}
+            aria-pressed={props.group.negate ? "true" : "false"}
             class={`rounded-[2px] border px-2 py-0.5 font-mono text-sm font-semibold tracking-wider uppercase transition ${
               props.group.negate
                 ? "border-vermilion-400/60 bg-vermilion-500/22 text-vermilion-400"
@@ -287,29 +282,25 @@ function GroupEditor(props: GroupEditorProps) {
         }
       >
         <div class="space-y-1.5">
-          <For each={props.group.rules}>
+          <For each={props.group.rules} keyed={false}>
             {(rule, idx) => (
               <Show
-                when={rule.kind === "compare"}
+                when={rule().kind === "compare"}
                 fallback={
                   <GroupEditor
-                    group={rule as GroupExpr}
+                    group={rule() as GroupExpr}
                     depth={props.depth + 1}
-                    stateSchema={props.stateSchema}
-                    voices={props.voices}
-                    schemaMap={props.schemaMap}
-                    onUpdate={(next) => updateRule(idx(), next)}
-                    onRemove={() => removeRule(idx())}
+                    variables={props.variables}
+                    onUpdate={(next) => updateRule(idx, next)}
+                    onRemove={() => removeRule(idx)}
                   />
                 }
               >
                 <CompareRow
-                  rule={rule as CompareExpr}
-                  stateSchema={props.stateSchema}
-                  voices={props.voices}
-                  schemaMap={props.schemaMap}
-                  onUpdate={(next) => updateRule(idx(), next)}
-                  onRemove={() => removeRule(idx())}
+                  rule={rule() as CompareExpr}
+                  variables={props.variables}
+                  onUpdate={(next) => updateRule(idx, next)}
+                  onRemove={() => removeRule(idx)}
                 />
               </Show>
             )}
@@ -321,25 +312,16 @@ function GroupEditor(props: GroupEditorProps) {
 }
 
 export function ConditionBuilder(props: ConditionBuilderProps) {
-  const schemaMap = createMemo(() => {
-    const map = new Map<string, StateVariableDef>();
-    for (const def of props.stateSchema) map.set(def.key, def);
-    return map;
-  });
-
   const rootGroup = createMemo<GroupExpr | null>(() => {
     const cond = props.condition;
     if (!cond) return null;
     if (cond.kind === "group") return cond;
-    return createGroupRule("and", [cond], createId);
+    return createGroupRule("and", [cond]);
   });
 
-  const enableCondition = () => {
-    const firstDef = props.stateSchema[0];
-    props.onChange(
-      createGroupRule("and", [createCompareRule(firstDef, createId)], createId)
-    );
-  };
+  const firstVariable = createMemo(() => usable([...props.variables.values()])[0]);
+  const enableCondition = () =>
+    props.onChange(createGroupRule("and", [createCompareRule(firstVariable())]));
 
   return (
     <div class="space-y-2 border-t border-bone-300/12 pt-2.5">
@@ -354,7 +336,7 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
             <button
               type="button"
               class="font-mono text-sm text-psyche-400 hover:underline disabled:opacity-40"
-              disabled={props.stateSchema.length === 0}
+              disabled={!firstVariable()}
               onClick={enableCondition}
             >
               + if
@@ -377,18 +359,16 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
             <GroupEditor
               group={group()}
               depth={0}
-              stateSchema={props.stateSchema}
-              voices={props.voices}
-              schemaMap={schemaMap()}
+              variables={props.variables}
               onUpdate={(next) => {
                 if (next.rules.length === 0) props.onChange(undefined);
                 else props.onChange(next);
               }}
             />
             <div class="truncate rounded-[2px] bg-ink-950/85 px-2.5 py-1.5 font-mono text-sm text-psyche-400"
-              title={formatCondition(props.condition)}
+              title={formatCondition(props.condition, props.variables)}
             >
-              IF {formatCondition(props.condition)}
+              IF {formatCondition(props.condition, props.variables)}
             </div>
           </>
         )}

@@ -11,9 +11,9 @@ import {
 } from "spacetimedb";
 import {
   UserEditEvent,
-  ConditionGroup,
+  Condition,
   StateMutation,
-  SignalTrigger,
+  Signal,
 } from "./types";
 
 
@@ -22,16 +22,15 @@ export default __t.row({
   passageId: __t.u64().name("passage_id"),
   text: __t.string(),
   get condition() {
-    return __t.option(ConditionGroup);
+    return __t.option(Condition);
   },
   get mutations() {
     return __t.array(StateMutation);
   },
   get signals() {
-    return __t.array(SignalTrigger);
+    return __t.array(Signal);
   },
   toneTag: __t.option(__t.string()).name("tone_tag"),
-  repeatable: __t.bool(),
   targetPassageId: __t.option(__t.u64()).name("target_passage_id"),
   get created() {
     return UserEditEvent;

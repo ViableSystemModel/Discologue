@@ -6,11 +6,9 @@ import {
   Copy,
   Database,
   Flag,
-  ImagePlus,
   Link2,
   Play,
   Plus,
-  Radio,
   Trash2,
   UserPlus,
   X,
@@ -19,25 +17,29 @@ import {
   type ConversationGraph,
   type PassageNode,
   type ResponseOption,
-  type SignalEmission,
   type Voice,
   type StateMutation,
-  buildStateSchemaMap,
-  coerceValueForDef,
+  buildVariableMap,
+  coerceValue,
   createId,
   getAllowedMutationOps,
+  usable,
 } from "~/domain/schema";
-import { GODOT_SIGNAL_PRESETS, PORTRAIT_PRESETS } from "~/domain/seed";
 import { Portrait } from "./Portrait";
 import { ConditionBuilder } from "./ConditionBuilder";
 import { StateVariableSelect } from "./StateVariableSelect";
 import { Textarea } from "~/components/ui/textarea";
 import { PresenceAvatars } from "./PresenceAvatars";
-import type { RemoteCursor } from "~/backend/conversation";
+import type { NewVoice, Place, Presence, VoiceChange } from "~/backend/conversation";
+import { DeletedList } from "./DeletedList";
+import { SignalEditor } from "./SignalEditor";
+import { VoiceForm } from "./VoiceForm";
 
 interface InspectorPanelProps {
   /** Whether the person has Write. Without it, everything can still be read and playtested. */
   canWrite: boolean;
+  /** Whether they have Write on one of the Game's Teams, which lets them change its Voices. */
+  canWriteGame: boolean;
   graph: ConversationGraph;
   node: PassageNode | undefined;
   selectedNodeCount: number;
@@ -45,12 +47,16 @@ interface InspectorPanelProps {
   onSetStartNode: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
-  onAddVoice: (voice: Voice) => void;
-  onUpdateVoice: (voice: Voice) => void;
+  /** Gives the new Voice's id. */
+  onCreateVoice: (voice: NewVoice) => Promise<string | undefined>;
+  onUpdateVoice: (voiceId: string, change: VoiceChange) => Promise<void>;
+  onDeleteVoice: (voiceId: string) => Promise<void>;
+  onRestoreVoice: (voiceId: string) => Promise<void>;
   onSelectNode: (nodeId: string) => void;
   onPlayFromNode: (nodeId: string) => void;
-  remoteCursors: RemoteCursor[];
-  onPublishCursor: (passageId: string, anchor: number, head: number) => void;
+  /** Where everyone else is. */
+  presence: ReadonlyArray<Presence>;
+  onPlace: (place: Place | undefined) => void;
 }
 
 type ProseDecoration =
@@ -64,21 +70,20 @@ export function InspectorPanel(props: InspectorPanelProps) {
   onCleanup(() => clearInterval(cursorHeartbeat));
   const [localSelection, setLocalSelection] = createSignal({ start: 0, end: 0 });
   const [textScrollTop, setTextScrollTop] = createSignal(0);
-  const [showVoiceEditor, setShowVoiceEditor] = createSignal(false);
-  const [editingVoiceId, setEditingVoiceId] = createSignal<string | null>(null);
-  const [spkName, setSpkName] = createSignal("");
-  const [spkTitle, setSpkTitle] = createSignal("");
-  const [spkAccent, setSpkAccent] = createSignal("#cfc5b0");
-  const [spkPortrait, setSpkPortrait] = createSignal<string>(PORTRAIT_PRESETS[0].url);
+  /** A Voice's id, or "new". */
+  const [voiceInForm, setVoiceInForm] = createSignal<string>();
 
-  const schemaMap = createMemo(() => buildStateSchemaMap(props.graph.stateSchema));
+  const variables = createMemo(() => buildVariableMap(props.graph));
+  const firstVariable = createMemo(() => usable(props.graph.stateVariables)[0]);
+  const passagePresence = createMemo(() =>
+    props.presence.filter((each) => each.subject === "passage" && each.id === props.node?.id));
   // Carets and selections are measured on the page, which gets new text only after memos have run.
   // So measure again once it's there.
   const [textShown, setTextShown] = createSignal(0);
   createEffect(() => props.node?.text, () => { setTextShown((count) => count + 1); });
   const proseDecorations = createMemo<ProseDecoration[]>(() => {
     textShown();
-    const cursors = props.remoteCursors;
+    const cursors = passagePresence().filter((each) => each.field === "text");
     const local = localSelection();
     textScrollTop();
     const layer = proseTextLayer;
@@ -143,7 +148,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
   const reportLocalCursor = (element: HTMLTextAreaElement) => {
     setLocalSelection({ start: element.selectionStart, end: element.selectionEnd });
-    if (props.node) props.onPublishCursor(props.node.id, element.selectionStart, element.selectionEnd);
+    if (!props.node) return;
+    props.onPlace({
+      subject: "passage", id: props.node.id, field: "text", anchor: element.selectionStart, head: element.selectionEnd,
+    });
   };
 
   const voiceMap = createMemo(() => {
@@ -153,75 +161,13 @@ export function InspectorPanel(props: InspectorPanelProps) {
   });
 
   const currentVoice = createMemo(() =>
-    props.node ? voiceMap().get(props.node.voiceId) : undefined
+    props.node ? voiceMap().get(props.node.voiceId ?? "") : undefined
   );
 
-  const openNewVoice = () => {
-    setEditingVoiceId(null);
-    setSpkName("");
-    setSpkTitle("Character");
-    setSpkAccent("#cfc5b0");
-    setSpkPortrait(PORTRAIT_PRESETS[0].url);
-    setShowVoiceEditor(true);
-  };
-
-  const openEditVoice = () => {
-    const sp = currentVoice();
-    if (!sp) return;
-    setEditingVoiceId(sp.id);
-    setSpkName(sp.name);
-    setSpkTitle(sp.title);
-    setSpkAccent(sp.accent);
-    setSpkPortrait(sp.portraitUrl);
-    setShowVoiceEditor(true);
-  };
-
-  const saveVoice = () => {
-    const name = spkName().trim();
-    if (!name) return;
-    const category = editingVoiceId()
-      ? props.graph.voices.find((voice) => voice.id === editingVoiceId())?.category ?? "neutral"
-      : "neutral";
-    const accent = spkAccent();
-    const existingId = editingVoiceId();
-
-    if (existingId) {
-      props.onUpdateVoice({
-        id: existingId,
-        name,
-        title: spkTitle().trim(),
-        category,
-        accent,
-        portraitUrl: spkPortrait().trim(),
-      });
-    } else {
-      const created: Voice = {
-        id: createId("spk"),
-        name,
-        title: spkTitle().trim(),
-        category,
-        accent,
-        portraitUrl: spkPortrait().trim(),
-      };
-      props.onAddVoice(created);
-      if (props.node) {
-        props.onUpdateNode(props.node.id, (n) => ({ ...n, voiceId: created.id }));
-      }
-    }
-    setShowVoiceEditor(false);
-  };
-
-  const handlePortraitUpload = (e: Event) => {
-    const input = e.currentTarget as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setSpkPortrait(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+  const createVoice = async (voice: NewVoice) => {
+    const nodeId = props.node?.id;
+    const voiceId = await props.onCreateVoice(voice);
+    if (nodeId && voiceId) props.onUpdateNode(nodeId, (n) => ({ ...n, voiceId }));
   };
 
   const addOption = () => {
@@ -272,12 +218,13 @@ export function InspectorPanel(props: InspectorPanelProps) {
   };
 
   const addMutation = (optionId: string) => {
-    const firstDef = props.graph.stateSchema[0];
+    const variable = firstVariable();
+    if (!variable) return;
     const mutation: StateMutation = {
       id: createId("mut"),
-      key: firstDef?.key ?? "",
+      variableId: variable.id,
       op: "set",
-      value: firstDef ? firstDef.defaultValue : true,
+      value: variable.defaultValue,
     };
     updateOption(optionId, (o) => ({ ...o, mutations: [...o.mutations, mutation] }));
   };
@@ -300,33 +247,6 @@ export function InspectorPanel(props: InspectorPanelProps) {
     }));
   };
 
-  const addSignal = (optionId: string, preset?: { name: string; payload: string }) => {
-    const sig: SignalEmission = {
-      id: createId("sig"),
-      name: preset?.name ?? "audio.play_sting",
-      payload: preset?.payload ?? '{"cue": "ping"}',
-    };
-    updateOption(optionId, (o) => ({ ...o, signals: [...o.signals, sig] }));
-  };
-
-  const updateSignal = (
-    optionId: string,
-    signalId: string,
-    patch: Partial<SignalEmission>
-  ) => {
-    updateOption(optionId, (o) => ({
-      ...o,
-      signals: o.signals.map((s) => (s.id === signalId ? { ...s, ...patch } : s)),
-    }));
-  };
-
-  const removeSignal = (optionId: string, signalId: string) => {
-    updateOption(optionId, (o) => ({
-      ...o,
-      signals: o.signals.filter((s) => s.id !== signalId),
-    }));
-  };
-
   return (
     <Show
       when={props.node}
@@ -346,7 +266,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
     >
       {(nodeAccessor) => {
         const isStart = () => props.graph.startNodeId === nodeAccessor().id;
-        const accent = () => currentVoice()?.accent ?? "#d4b054";
+        const accent = () => currentVoice()?.color ?? "#d4b054";
         const trackedProseDecorations = createMemo(() => proseDecorations());
 
         return (
@@ -417,48 +337,63 @@ export function InspectorPanel(props: InspectorPanelProps) {
               />
             </div>
 
-            {/* Voice & Portrait */}
+            </fieldset>
+
+            {/* Voice & Portrait. The Voices are the Game's, so changing them doesn't take Write here. */}
             <div class="mt-4 space-y-2 border-t border-bone-300/10 pt-3">
               <div class="flex items-center justify-between">
-                <label class="font-mono text-sm tracking-[0.12em] text-bone-400 uppercase">
+                <label for="inspector-passage-voice" class="font-mono text-sm tracking-[0.12em] text-bone-400 uppercase">
                   Voice & Portrait
                 </label>
-                <div class="flex items-center gap-1.5">
-                  <Show when={currentVoice()}>
+                <Show when={props.canWriteGame}>
+                  <div class="flex items-center gap-1.5">
+                    <Show when={currentVoice() && !currentVoice()!.deleted}>
+                      <PresenceAvatars
+                        people={props.presence.filter((each) => each.subject === "voice" && each.id === currentVoice()?.id)}
+                      />
+                      <button
+                        type="button"
+                        class="font-mono text-sm text-bone-300 underline-offset-2 hover:text-brass-400 hover:underline"
+                        aria-label="Edit Voice"
+                        onClick={() => setVoiceInForm(currentVoice()?.id)}
+                      >
+                        Edit
+                      </button>
+                    </Show>
                     <button
                       type="button"
-                      class="font-mono text-sm text-bone-300 underline-offset-2 hover:text-brass-400 hover:underline"
-                      onClick={openEditVoice}
+                      class="inline-flex items-center gap-1 font-mono text-sm text-brass-400 hover:underline"
+                      aria-label="New Voice"
+                      onClick={() => setVoiceInForm("new")}
                     >
-                      Edit
+                      <UserPlus class="h-3 w-3" />
+                      New
                     </button>
-                  </Show>
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 font-mono text-sm text-brass-400 hover:underline"
-                    onClick={openNewVoice}
-                  >
-                    <UserPlus class="h-3 w-3" />
-                    New
-                  </button>
-                </div>
+                  </div>
+                </Show>
               </div>
 
               <div class="flex items-center gap-3 rounded-[2px] border border-bone-300/14 bg-ink-950/75 p-2">
                 <Portrait voice={currentVoice()} size="lg" />
                 <div class="min-w-0 flex-1 space-y-1.5">
                   <select
-                    value={nodeAccessor().voiceId}
+                    id="inspector-passage-voice"
+                    disabled={!props.canWrite}
+                    value={nodeAccessor().voiceId ?? ""}
                     onChange={(e) => {
-                      const voiceId = e.currentTarget.value;
+                      const voiceId = e.currentTarget.value || null;
                       props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, voiceId }));
                     }}
                     class="w-full rounded-[2px] border border-bone-300/20 bg-ink-850 px-2 py-1 text-[19px] font-medium text-bone-100 outline-none focus:border-brass-400/70"
                   >
-                    <For each={props.graph.voices} keyed={(voice) => voice.id}>
-                      {(spk) => (
-                        <option value={spk().id} selected={nodeAccessor().voiceId === spk().id}>
-                          {spk().name}
+                    <option value="" selected={!nodeAccessor().voiceId}>— No Voice —</option>
+                    <Show when={currentVoice()?.deleted ? currentVoice() : undefined}>
+                      {(voice) => <option value={voice().id} selected>{voice().name} (deleted)</option>}
+                    </Show>
+                    <For each={usable(props.graph.voices)} keyed={(voice) => voice.id}>
+                      {(voice) => (
+                        <option value={voice().id} selected={nodeAccessor().voiceId === voice().id}>
+                          {voice().name}
                         </option>
                       )}
                     </For>
@@ -473,117 +408,26 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </div>
               </div>
 
-              {/* Inline Create / Edit Voice Form */}
-              <Show when={showVoiceEditor()}>
-                <div class="space-y-2.5 rounded-[2px] border border-brass-400/35 bg-ink-850 p-3">
-                  <div class="flex items-center justify-between">
-                    <span class="font-mono text-sm font-medium tracking-wider text-brass-400 uppercase">
-                      {editingVoiceId() ? "Edit Voice" : "New Voice"}
-                    </span>
-                    <button
-                      type="button"
-                      class="text-bone-400 hover:text-bone-100"
-                      aria-label="Close voice editor" onClick={() => setShowVoiceEditor(false)}
-                    >
-                      <X class="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  <div class="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={createMemo(() => spkName())()}
-                      onInput={(e) => setSpkName(e.currentTarget.value)}
-                      placeholder="Voice name"
-                      class="rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 text-sm text-bone-100 outline-none focus:border-brass-400/70"
-                    />
-                    <input
-                      type="text"
-                      value={createMemo(() => spkTitle())()}
-                      onInput={(e) => setSpkTitle(e.currentTarget.value)}
-                      placeholder="Role / skill tag"
-                      class="rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 text-sm text-bone-100 outline-none focus:border-brass-400/70"
-                    />
-                  </div>
-
-                  <label class="flex items-center justify-between font-mono text-sm text-bone-400 uppercase">
-                    Voice color
-                    <input
-                      aria-label="Voice color"
-                      type="color"
-                      value={spkAccent()}
-                      onInput={(e) => setSpkAccent(e.currentTarget.value)}
-                      class="h-7 w-10 cursor-pointer rounded-[2px] border border-bone-300/20 bg-ink-950 p-0.5"
-                    />
-                  </label>
-
-                  {/* Portrait Presets + Upload + URL */}
-                  <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                      <span class="font-mono text-sm text-bone-400 uppercase">Portrait</span>
-                      <label class="inline-flex cursor-pointer items-center gap-1 font-mono text-sm text-brass-400 hover:underline">
-                        <ImagePlus class="h-3 w-3" />
-                        Upload image
-                        <input
-                          type="file"
-                          accept="image/*"
-                          class="hidden"
-                          onChange={handlePortraitUpload}
-                        />
-                      </label>
-                    </div>
-                    <div class="flex items-center gap-1.5">
-                      <For each={PORTRAIT_PRESETS}>
-                        {(preset) => (
-                          <button
-                            type="button"
-                            class={`h-9 w-9 overflow-hidden rounded-[2px] border transition ${
-                              spkPortrait() === preset.url
-                                ? "border-brass-400 ring-1 ring-brass-400/60"
-                                : "border-bone-300/20 opacity-70 hover:opacity-100"
-                            }`}
-                            title={preset.label}
-                            onClick={() => setSpkPortrait(preset.url)}
-                          >
-                            <img
-                              src={preset.url}
-                              alt={preset.label}
-                              class="h-full w-full object-cover"
-                            />
-                          </button>
-                        )}
-                      </For>
-                      <input
-                        type="text"
-                        value={spkPortrait()}
-                        onInput={(e) => setSpkPortrait(e.currentTarget.value)}
-                        placeholder="Image URL or leave empty"
-                        class="min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
-                      />
-                    </div>
-                  </div>
-
-                  <div class="flex justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      class="rounded-[2px] px-2.5 py-1 font-mono text-sm text-bone-300 hover:text-bone-100"
-                      aria-label="Close voice editor" onClick={() => setShowVoiceEditor(false)}
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      class="rounded-[2px] bg-brass-500/25 px-3 py-1 font-mono text-sm font-medium text-brass-400 hover:bg-brass-500/35"
-                      onClick={saveVoice}
-                    >
-                      Save Voice
-                    </button>
-                  </div>
-                </div>
+              <Show when={props.canWriteGame ? voiceInForm() : undefined} keyed>
+                {(voiceId) => (
+                  <VoiceForm
+                    voice={voiceMap().get(voiceId)}
+                    presence={props.presence}
+                    onPlace={props.onPlace}
+                    onCreate={createVoice}
+                    onUpdate={props.onUpdateVoice}
+                    onDelete={props.onDeleteVoice}
+                    onClose={() => setVoiceInForm(undefined)}
+                  />
+                )}
+              </Show>
+              <Show when={props.canWriteGame}>
+                <DeletedList
+                  items={props.graph.voices.filter((voice) => voice.deleted)}
+                  onRestore={props.onRestoreVoice}
+                />
               </Show>
             </div>
-
-            </fieldset>
 
             {/* Editorial Prose Editor. Read-only rather than disabled, so it can be scrolled and copied. */}
             <div class="mt-4 space-y-2 border-t border-bone-300/10 pt-3">
@@ -623,7 +467,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   value={nodeAccessor().text}
                   onFocus={() => {
                     if (passageTextArea) reportLocalCursor(passageTextArea);
-                    const publish = () => { if (passageTextArea) reportLocalCursor(passageTextArea); };
+                    // Once someone is in another field, that's where they are.
+                    const publish = () => {
+                      if (passageTextArea && document.activeElement === passageTextArea) reportLocalCursor(passageTextArea);
+                    };
                     if (cursorHeartbeat !== undefined) window.clearInterval(cursorHeartbeat);
                     cursorHeartbeat = window.setInterval(publish, 2000);
                   }}
@@ -646,7 +493,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </Textarea>
               </div>
               <div class="flex min-h-7 items-center">
-                <PresenceAvatars cursors={props.remoteCursors} />
+                <PresenceAvatars people={passagePresence()} />
               </div>
               <input
                 type="text"
@@ -702,7 +549,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 }
               >
                 <div class="space-y-2.5">
-                  <For each={nodeAccessor().options}>
+                  <For each={nodeAccessor().options} keyed={(option) => option.id}>
                     {(option, index) => (
                       <div class="rounded-[2px] border border-bone-300/16 bg-ink-950/80 p-2.5 space-y-2">
                         {/* Option header & reorder */}
@@ -716,10 +563,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
                           <div class="flex items-center gap-0.5">
                             <input
                               type="text"
-                              value={option.toneTag ?? ""}
+                              value={option().toneTag ?? ""}
                               onInput={(e) => {
                                 const val = e.currentTarget.value;
-                                updateOption(option.id, (o) => ({
+                                updateOption(option().id, (o) => ({
                                   ...o,
                                   toneTag: val.trim() ? val : undefined,
                                 }));
@@ -749,7 +596,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                             <button
                               type="button"
                               class="rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-vermilion-400"
-                              onClick={() => deleteOption(option.id)}
+                              onClick={() => deleteOption(option().id)}
                               title="Remove option" aria-label="Remove option"
                             >
                               <Trash2 class="h-3 w-3" />
@@ -760,10 +607,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         {/* Option label */}
                         <Textarea
                           rows={2}
-                          value={option.text}
+                          value={option().text}
                           onInput={(e) => {
                             const text = e.currentTarget.value;
-                            updateOption(option.id, (o) => ({ ...o, text }));
+                            updateOption(option().id, (o) => ({ ...o, text }));
                           }}
                           placeholder="Player dialogue choice…"
                           class="w-full resize-none rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1.5 font-serif text-[19px] leading-[1.55] text-bone-100 outline-none focus:border-brass-400/70"
@@ -777,28 +624,28 @@ export function InspectorPanel(props: InspectorPanelProps) {
                             Link
                           </span>
                           <select
-                            value={option.targetId ?? ""}
+                            value={option().targetId ?? ""}
                             onChange={(e) => {
                               const targetId = e.currentTarget.value || null;
-                              updateOption(option.id, (o) => ({ ...o, targetId }));
+                              updateOption(option().id, (o) => ({ ...o, targetId }));
                             }}
                             class="min-w-0 flex-1 rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
                           >
-                            <option value="" selected={!option.targetId}>
+                            <option value="" selected={!option().targetId}>
                               — None (end conversation) —
                             </option>
                             <For each={props.graph.nodes.filter((n) => n.id !== nodeAccessor().id)} keyed={(target) => target.id}>
                               {(target) => (
                                 <option
                                   value={target().id}
-                                  selected={option.targetId === target().id}
+                                  selected={option().targetId === target().id}
                                 >
                                   {target().title} ({target().id})
                                 </option>
                               )}
                             </For>
                           </select>
-                          <Show when={option.targetId}>
+                          <Show when={option().targetId}>
                             {(tid) => (
                               <button
                                 type="button"
@@ -814,11 +661,10 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
                         {/* Conditional Display Expression Builder */}
                         <ConditionBuilder
-                          condition={option.condition}
-                          stateSchema={props.graph.stateSchema}
-                          voices={props.graph.voices}
+                          condition={option().condition}
+                          variables={variables()}
                           onChange={(nextCondition) =>
-                            updateOption(option.id, (o) => ({
+                            updateOption(option().id, (o) => ({
                               ...o,
                               condition: nextCondition,
                             }))
@@ -835,16 +681,16 @@ export function InspectorPanel(props: InspectorPanelProps) {
                             <button
                               type="button"
                               class="font-mono text-sm text-intellect-400 hover:underline disabled:opacity-40"
-                              disabled={props.graph.stateSchema.length === 0}
-                              onClick={() => addMutation(option.id)}
+                              disabled={!firstVariable()}
+                              onClick={() => addMutation(option().id)}
                             >
                               + state
                             </button>
                           </div>
 
-                          <For each={option.mutations}>
+                          <For each={option().mutations} keyed={(mutation) => mutation.id}>
                             {(mut) => {
-                              const def = () => schemaMap().get(mut.key);
+                              const def = () => variables().get(mut().variableId ?? "");
                               const allowedOps = () =>
                                 def()
                                   ? getAllowedMutationOps(def()!.type)
@@ -853,37 +699,31 @@ export function InspectorPanel(props: InspectorPanelProps) {
                               return (
                                 <div class="flex items-center gap-1">
                                   <StateVariableSelect
-                                    stateSchema={props.graph.stateSchema}
-                                    voices={props.graph.voices}
-                                    value={mut.key}
-                                    onChange={(nextKey) => {
-                                      const nextDef = schemaMap().get(nextKey);
-                                      if (!nextDef) {
-                                        updateMutation(option.id, mut.id, { key: nextKey });
-                                        return;
-                                      }
-                                      const nextOps = getAllowedMutationOps(nextDef.type);
-                                      const nextOp = nextOps.includes(mut.op) ? mut.op : nextOps[0];
-                                      updateMutation(option.id, mut.id, {
-                                        key: nextKey,
+                                    variables={variables()}
+                                    value={mut().variableId}
+                                    onChange={(next) => {
+                                      const nextOps = getAllowedMutationOps(next.type);
+                                      const nextOp = nextOps.includes(mut().op) ? mut().op : nextOps[0];
+                                      updateMutation(option().id, mut().id, {
+                                        variableId: next.id,
                                         op: nextOp,
                                         value:
                                           nextOp === "increment"
                                             ? 1
                                             : nextOp === "toggle"
                                               ? true
-                                              : coerceValueForDef(mut.value, nextDef),
+                                              : coerceValue(mut().value, next),
                                       });
                                     }}
                                     class="min-w-0 flex-1 rounded-[2px] border border-intellect-400/25 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
                                   />
 
                                   <select
-                                    value={mut.op}
+                                    value={mut().op}
                                     onChange={(e) => {
                                       const op = e.currentTarget.value as StateMutation["op"];
                                       const curDef = def();
-                                      updateMutation(option.id, mut.id, {
+                                      updateMutation(option().id, mut().id, {
                                         op,
                                         value:
                                           op === "increment"
@@ -892,66 +732,69 @@ export function InspectorPanel(props: InspectorPanelProps) {
                                               ? true
                                               : curDef
                                                 ? curDef.defaultValue
-                                                : mut.value,
+                                                : mut().value,
                                       });
                                     }}
                                     class="rounded-[2px] border border-bone-300/15 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-200 outline-none"
                                   >
                                     <For each={allowedOps()}>
                                       {(op) => (
-                                        <option value={op} selected={mut.op === op}>
+                                        <option value={op} selected={mut().op === op}>
                                           {op === "set" ? "=" : op === "increment" ? "+=" : "!"}
                                         </option>
                                       )}
                                     </For>
                                   </select>
 
-                                  <Show when={mut.op !== "toggle"}>
+                                  <Show when={mut().op !== "toggle"}>
                                     <Show
-                                      when={def()?.type === "boolean" && mut.op === "set"}
+                                      when={def()?.type === "boolean" && mut().op === "set"}
                                       fallback={
                                         <Show
                                           when={
                                             def()?.type === "enum" &&
-                                            mut.op === "set" &&
+                                            mut().op === "set" &&
                                             (def()?.enumValues?.length ?? 0) > 0
                                           }
                                           fallback={
                                             <input
                                               type={
-                                                def()?.type === "number" || mut.op === "increment"
+                                                def()?.type === "number" || mut().op === "increment"
                                                   ? "number"
                                                   : "text"
                                               }
-                                              value={String(mut.value)}
+                                              value={String(mut().value)}
                                               onInput={(e) => {
                                                 const raw = e.currentTarget.value;
                                                 const val =
-                                                  mut.op === "increment"
+                                                  mut().op === "increment"
                                                     ? Number(raw) || 0
                                                     : def()
-                                                      ? coerceValueForDef(raw, def()!)
+                                                      ? coerceValue(raw, def()!)
                                                       : raw;
-                                                updateMutation(option.id, mut.id, { value: val });
+                                                updateMutation(option().id, mut().id, { value: val });
                                               }}
                                               class="w-24 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none"
                                             />
                                           }
                                         >
                                           <select
-                                            value={String(mut.value)}
+                                            value={String(mut().value)}
                                             onChange={(e) =>
-                                              updateMutation(option.id, mut.id, {
+                                              updateMutation(option().id, mut().id, {
                                                 value: e.currentTarget.value,
                                               })
                                             }
                                             class="max-w-[128px] rounded-[2px] border border-psyche-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
                                           >
+                                            <Show when={!def()?.enumValues?.includes(String(mut().value))}>
+                                              <option value={String(mut().value)} selected>{String(mut().value)} (removed)</option>
+                                            </Show>
                                             <For each={def()?.enumValues ?? []}>
                                               {(val) => (
                                                 <option
                                                   value={val}
-                                                  selected={String(mut.value) === val}
+                                                  selected={String(mut().value) === val}
                                                 >
                                                   {val}
                                                 </option>
@@ -962,18 +805,18 @@ export function InspectorPanel(props: InspectorPanelProps) {
                                       }
                                     >
                                       <select
-                                        value={String(mut.value)}
+                                        value={String(mut().value)}
                                         onChange={(e) =>
-                                          updateMutation(option.id, mut.id, {
+                                          updateMutation(option().id, mut().id, {
                                             value: e.currentTarget.value === "true",
                                           })
                                         }
                                         class="w-[78px] rounded-[2px] border border-intellect-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
                                       >
-                                        <option value="true" selected={mut.value === true}>
+                                        <option value="true" selected={mut().value === true}>
                                           true
                                         </option>
-                                        <option value="false" selected={mut.value === false}>
+                                        <option value="false" selected={mut().value === false}>
                                           false
                                         </option>
                                       </select>
@@ -983,7 +826,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                                   <button
                                     type="button"
                                     class="shrink-0 p-0.5 text-bone-400 hover:text-vermilion-400"
-                                    aria-label="Remove state mutation" onClick={() => removeMutation(option.id, mut.id)}
+                                    aria-label="Remove state mutation" onClick={() => removeMutation(option().id, mut().id)}
                                   >
                                     <X class="h-3 w-3" />
                                   </button>
@@ -993,78 +836,12 @@ export function InspectorPanel(props: InspectorPanelProps) {
                           </For>
                         </div>
 
-                        {/* Signal Hooks */}
-                        <div class="space-y-1.5 border-t border-bone-300/10 pt-2">
-                          <div class="flex flex-wrap items-center justify-between gap-2">
-                            <span class="inline-flex items-center gap-1 font-mono text-sm text-brass-400 uppercase">
-                              <Radio class="h-3 w-3" />
-                              Signal Hooks
-                            </span>
-                            <div class="flex items-center gap-1.5">
-                              <select
-                                value=""
-                                onChange={(e) => {
-                                  const idx = Number(e.currentTarget.value);
-                                  if (!Number.isNaN(idx) && GODOT_SIGNAL_PRESETS[idx]) {
-                                    addSignal(option.id, GODOT_SIGNAL_PRESETS[idx]);
-                                  }
-                                  e.currentTarget.value = "";
-                                }}
-                                class="rounded-[2px] border border-brass-400/25 bg-ink-900 px-1 py-1 font-mono text-sm text-brass-400 outline-none"
-                              >
-                                <option value="">+ preset…</option>
-                                <For each={GODOT_SIGNAL_PRESETS}>
-                                  {(p, i) => <option value={i()}>{p.name}</option>}
-                                </For>
-                              </select>
-                              <button
-                                type="button"
-                                class="font-mono text-sm text-brass-400 hover:underline"
-                                onClick={() => addSignal(option.id)}
-                              >
-                                + signal
-                              </button>
-                            </div>
-                          </div>
-
-                          <For each={option.signals}>
-                            {(sig) => (
-                              <div class="space-y-1 rounded-[2px] border border-brass-400/18 bg-ink-900/90 p-1.5">
-                                <div class="flex items-center gap-1">
-                                  <input
-                                    type="text"
-                                    value={sig.name}
-                                    onInput={(e) =>
-                                      updateSignal(option.id, sig.id, {
-                                        name: e.currentTarget.value,
-                                      })
-                                    }
-                                    placeholder="signal.name"
-                                    class="min-w-0 flex-1 rounded-[2px] border border-bone-300/15 bg-ink-950 px-1.5 py-1 font-mono text-sm text-brass-400 outline-none focus:border-brass-400"
-                                  />
-                                  <button
-                                    type="button"
-                                    class="p-0.5 text-bone-400 hover:text-vermilion-400"
-                                    aria-label="Remove Signal Hook" onClick={() => removeSignal(option.id, sig.id)}
-                                  >
-                                    <X class="h-3 w-3" />
-                                  </button>
-                                </div>
-                                <input
-                                  type="text"
-                                  value={sig.payload}
-                                  onInput={(e) =>
-                                    updateSignal(option.id, sig.id, {
-                                      payload: e.currentTarget.value,
-                                    })
-                                  }
-                                  placeholder='{"target": "lt_kim"}'
-                                  class="w-full rounded-[2px] border border-bone-300/10 bg-ink-950 px-1.5 py-1 font-mono text-sm text-bone-300 outline-none focus:border-brass-400/60"
-                                />
-                              </div>
-                            )}
-                          </For>
-                        </div>
+                        <SignalEditor
+                          signals={option().signals}
+                          onChange={(change) =>
+                            updateOption(option().id, (o) => ({ ...o, signals: change(o.signals) }))
+                          }
+                        />
                       </div>
                     )}
                   </For>

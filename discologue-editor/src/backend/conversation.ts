@@ -1,23 +1,54 @@
 import * as Y from "yjs";
 import { computeAutoLayout } from "../domain/layout";
-import type { CompareOp, ConversationGraph, KvPrimitive, PassageNode, StateMutation } from "../domain/schema";
+import type { ConversationGraph, Definitions, PassageNode, StateValue, StateVariableScope, StateVariableType } from "../domain/schema";
 import { EMPTY_GRAPH } from "../domain/seed";
 import { DbConnection } from "../spacetime_bindings";
-import type { MyConversation, Passage, PassageOption } from "../spacetime_bindings/types";
+import type { MyConversation, Passage, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
+import { readPassage, readStateVariable, readVoice, storeValue, storeVariableType } from "./dialogue";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
 /** What the server says about a Conversation, to someone with Access to it. */
 export type ConversationInfo = MyConversation;
 
-export type RemoteCursor = {
+/** A field someone can be in, and what they have selected there if it's text. */
+export type Place = {
+  subject: "passage" | "voice" | "stateVariable";
+  id: string;
+  field: string;
+  anchor?: number;
+  head?: number;
+};
+
+/** Someone else editing this Conversation, or something it uses. */
+export type Presence = Required<Place> & {
   sessionId: string;
   label: string;
   imageUrl?: string;
   color: string;
-  anchor: number;
-  head: number;
 };
+
+export type NewVoice = { name: string; title?: string; color: string; portrait?: Uint8Array };
+
+/** Only what changed. A portrait of null is taken away. */
+export type VoiceChange = { name?: string; title?: string; color?: string; portrait?: Uint8Array | null };
+
+export type NewStateVariable = {
+  name: string;
+  type: StateVariableType;
+  scope: StateVariableScope;
+  /** Which Voice it belongs to, when character-scoped. */
+  voiceId?: string;
+  enumValues?: ReadonlyArray<string>;
+  defaultValue: StateValue;
+  autoReset?: boolean;
+  description?: string;
+};
+
+/** Only what changed. */
+export type StateVariableChange = Partial<
+  Pick<NewStateVariable, "name" | "enumValues" | "defaultValue" | "autoReset" | "description">
+>;
 
 export type ConversationHandlers = {
   /** The whole Conversation, once all of its text is here. */
@@ -29,21 +60,34 @@ export type ConversationHandlers = {
   passageDeleted: (passageId: string) => void;
   passageRestored: (passage: PassageNode) => void;
   text: (passageId: string, text: string) => void;
-  /** Everyone else's cursors, by Passage. */
-  cursors: (cursors: Record<string, RemoteCursor[]>) => void;
+  /** The Voices or State Variables changed. */
+  definitions: (definitions: Definitions) => void;
+  /** Where everyone else is. */
+  presence: (presence: Presence[]) => void;
   error: (message: string) => void;
 };
 
 export type ConversationSession = {
   setText: (passageId: string, text: string) => void;
-  setCursor: (passageId: string, anchor: number, head: number) => void;
+  /** Shows others where the person is. Without a place, they're hidden. */
+  setPlace: (place: Place | undefined) => void;
   deletePassage: (passageId: string) => void;
   restorePassage: (passageId: string) => void;
+  // These fail with a message for the person when the server refuses.
+  /** Gives the new Voice's id. */
+  createVoice: (voice: NewVoice) => Promise<string | undefined>;
+  updateVoice: (voiceId: string, change: VoiceChange) => Promise<void>;
+  deleteVoice: (voiceId: string) => Promise<void>;
+  restoreVoice: (voiceId: string) => Promise<void>;
+  createStateVariable: (variable: NewStateVariable) => Promise<void>;
+  updateStateVariable: (variableId: string, change: StateVariableChange) => Promise<void>;
+  deleteStateVariable: (variableId: string) => Promise<void>;
+  restoreStateVariable: (variableId: string) => Promise<void>;
   setProfile: (profile: Profile) => void;
   close: () => void;
 };
 
-const CURSOR_COLORS = ["#e6bb62", "#73c7e8", "#c29bf2", "#ed8973"];
+const PRESENCE_COLORS = ["#e6bb62", "#73c7e8", "#c29bf2", "#ed8973"];
 
 /** Passages made in the editor have made-up ids until the server can store them. */
 const isStored = (passageId: string) => /^\d+$/.test(passageId);
@@ -63,12 +107,13 @@ export function openConversation(
   let state: "loading" | "open" | "shut" = "loading";
   let info: ConversationInfo | undefined;
   let livePassages = new Set<string>();
+  let definitions = "";
 
   let profile = target.profile;
   let connected = false;
   let closed = false;
   let syncing = false;
-  let lastCursor = "";
+  let lastPlace = "";
 
   const passages = () => [...connection.db.conversationPassages.iter()];
   const options = () => [...connection.db.conversationPassageOptions.iter()];
@@ -100,7 +145,17 @@ export function openConversation(
   };
 
   const toNode = (passage: Passage, live: Set<string>): PassageNode =>
-    passageNode(passage, docs.get(String(passage.passageId))?.getText("text").toString() ?? "", options(), live);
+    readPassage(passage, docs.get(String(passage.passageId))?.getText("text").toString() ?? "", options(), live);
+
+  const readDefinitions = (): Definitions => {
+    const voices = [...connection.db.conversationVoices.iter()].map((row) => readVoice(row, target.uri));
+    const deletedVoices = new Set(voices.filter((voice) => voice.deleted).map((voice) => voice.id));
+    const stateVariables = [...connection.db.conversationStateVariables.iter()]
+      .map((row) => readStateVariable(row, deletedVoices));
+    // In the order they were made. The server doesn't promise one.
+    const byAge = (a: { id: string }, b: { id: string }) => Number(a.id) - Number(b.id);
+    return { voices: voices.sort(byAge), stateVariables: stateVariables.sort(byAge) };
+  };
 
   /** Compares what the server has with what the page was last told, and tells it the difference. */
   const sync = () => {
@@ -109,7 +164,7 @@ export function openConversation(
       if (state === "shut") return;
       state = "shut";
       info = undefined;
-      lastCursor = "";
+      lastPlace = "";
       dropTexts();
       on.shut();
       return;
@@ -137,19 +192,23 @@ export function openConversation(
 
     const live = ready.filter((passage) => passage.deleted === undefined);
     const liveIds = new Set(live.map((passage) => String(passage.passageId)));
-    if (current.access.tag !== info?.access.tag) lastCursor = "";
+    if (current.access.tag !== info?.access.tag || current.gameAccess.tag !== info.gameAccess.tag) lastPlace = "";
     const changed = info !== undefined && fingerprint(info) !== fingerprint(current);
     info = current;
+    const nextDefinitions = readDefinitions();
+    const definitionsChanged = JSON.stringify(nextDefinitions) !== definitions;
+    definitions = JSON.stringify(nextDefinitions);
 
     if (state !== "open") {
       state = "open";
       livePassages = liveIds;
-      on.opened(conversationGraph(current, live.map((passage) => toNode(passage, liveIds))), current);
+      on.opened(conversationGraph(current, nextDefinitions, live.map((passage) => toNode(passage, liveIds))), current);
       return;
     }
     const before = livePassages;
     livePassages = liveIds;
     if (changed) on.changed(current);
+    if (definitionsChanged) on.definitions(nextDefinitions);
     for (const id of before) if (!liveIds.has(id)) on.passageDeleted(id);
     for (const passage of live) {
       if (!before.has(String(passage.passageId))) on.passageRestored(toNode(passage, liveIds));
@@ -166,23 +225,20 @@ export function openConversation(
     });
   };
 
-  const emitCursors = () => {
+  const emitPresence = () => {
     if (closed) return;
     const mine = connection.connectionId.toHexString();
-    const byPassage: Record<string, RemoteCursor[]> = {};
-    for (const row of connection.db.conversationCursors.iter()) {
+    on.presence([...connection.db.conversationPresence.iter()].flatMap((row) => {
       const sessionId = row.connectionId.toHexString();
-      if (sessionId === mine) continue;
-      (byPassage[String(row.passageId)] ??= []).push({
+      if (sessionId === mine) return [];
+      return [{
+        ...readPlace(row.place),
         sessionId,
         label: row.label,
         imageUrl: row.imageUrl,
-        color: CURSOR_COLORS[parseInt(sessionId.slice(-2), 16) % CURSOR_COLORS.length],
-        anchor: row.anchor,
-        head: row.head,
-      });
-    }
-    on.cursors(byPassage);
+        color: PRESENCE_COLORS[parseInt(sessionId.slice(-2), 16) % PRESENCE_COLORS.length],
+      }];
+    }));
   };
 
   const connection: DbConnection = DbConnection.builder()
@@ -195,29 +251,46 @@ export function openConversation(
       conn
         .subscriptionBuilder()
         .onApplied(() => {
-          for (const view of [conn.db.openConversation, conn.db.conversationPassages]) {
+          for (const view of [
+            conn.db.openConversation,
+            conn.db.conversationPassages,
+            conn.db.conversationVoices,
+            conn.db.conversationStateVariables,
+          ]) {
             view.onInsert(scheduleSync);
             view.onDelete(scheduleSync);
           }
-          conn.db.conversationCursors.onInsert(emitCursors);
-          conn.db.conversationCursors.onDelete(emitCursors);
+          conn.db.conversationPresence.onInsert(emitPresence);
+          conn.db.conversationPresence.onDelete(emitPresence);
           conn.db.passageText.onInsert((_ctx, row) => {
             const doc = docs.get(String(row.passageId));
             if (doc) Y.applyUpdate(doc, row.update, "remote");
           });
           scheduleSync();
-          emitCursors();
+          emitPresence();
         })
         .onError((ctx) => on.error(`SpacetimeDB subscription failed: ${ctx.event?.message ?? "unknown error"}`))
         .subscribe([
           `SELECT * FROM open_conversation(${conversationId})`,
           `SELECT * FROM conversation_passages(${conversationId})`,
           `SELECT * FROM conversation_passage_options(${conversationId})`,
-          `SELECT * FROM conversation_cursors(${conversationId})`,
+          `SELECT * FROM conversation_voices(${conversationId})`,
+          `SELECT * FROM conversation_state_variables(${conversationId})`,
+          `SELECT * FROM conversation_presence(${conversationId})`,
         ]);
     })
     .onConnectError((_ctx, error) => on.error(`SpacetimeDB connection failed: ${error.message}`))
     .build();
+
+  /** The server decides. This only avoids asking for what it would refuse. */
+  const mayShow = (place: Place) =>
+    place.subject === "passage" ? canWrite() && isStored(place.id) : info?.gameAccess.tag === "Write" || canWrite();
+
+  /** Changes to what the whole Game shares, or to the Conversation's own State Variables. */
+  const define = async (change: (gameId: bigint) => Promise<void>) => {
+    if (closed || state !== "open" || !info) throw new Error("The Conversation isn't open.");
+    await change(info.gameId);
+  };
 
   const canWrite = () => !closed && state === "open" && info?.access.tag === "Write";
 
@@ -226,13 +299,14 @@ export function openConversation(
       const doc = docs.get(passageId);
       if (doc && canWrite()) replaceText(doc, text);
     },
-    setCursor: (passageId, anchor, head) => {
-      const cursor = `${passageId}:${anchor}:${head}`;
-      if (!canWrite() || !isStored(passageId) || cursor === lastCursor) return;
-      lastCursor = cursor;
-      connection.reducers.publishPassageCursor({ passageId: BigInt(passageId), anchor, head }).catch(() => {
-        // Only decoration for others. Try again the next time it moves.
-        lastCursor = "";
+    setPlace: (place) => {
+      const next = place ? JSON.stringify(place) : "";
+      if (closed || state !== "open" || next === lastPlace) return;
+      if (place && !mayShow(place)) return;
+      lastPlace = next;
+      connection.reducers.publishPresence({ conversationId, place: place && storePlace(place) }).catch(() => {
+        // Only decoration for others. Try again the next time they move.
+        lastPlace = "";
       });
     },
     deletePassage: (passageId) => {
@@ -252,6 +326,54 @@ export function openConversation(
         on.error(`Could not restore the Passage: ${messageOf(error)}`);
       });
     },
+    createVoice: async (voice) => {
+      const before = new Set([...connection.db.conversationVoices.iter()].map((row) => row.voiceId));
+      await define((gameId) => connection.reducers.createVoice({
+        gameId, name: voice.name, title: voice.title, color: voice.color, portrait: voice.portrait,
+      }));
+      // A reducer can't answer with the id, but the Voice is here by the time it's done.
+      const created = [...connection.db.conversationVoices.iter()]
+        .find((row) => !before.has(row.voiceId) && row.name === voice.name.trim());
+      return created && String(created.voiceId);
+    },
+    updateVoice: (voiceId, { portrait, ...change }) =>
+      define(() => connection.reducers.updateVoice({
+        voiceId: BigInt(voiceId),
+        change: {
+          name: change.name,
+          title: change.title,
+          color: change.color,
+          portrait: portrait ? { tag: "Replace", value: portrait } : { tag: portrait === null ? "Remove" : "Keep" },
+        },
+      })),
+    deleteVoice: (voiceId) => define(() => connection.reducers.deleteVoice({ voiceId: BigInt(voiceId) })),
+    restoreVoice: (voiceId) => define(() => connection.reducers.restoreVoice({ voiceId: BigInt(voiceId) })),
+    createStateVariable: (variable) =>
+      define((gameId) => connection.reducers.createStateVariable({
+        gameId,
+        belongsTo: storeOwner(variable, conversationId),
+        name: variable.name,
+        valueType: storeVariableType(variable.type),
+        enumValues: [...variable.enumValues ?? []],
+        defaultValue: storeValue(variable.defaultValue),
+        autoReset: variable.autoReset ?? false,
+        description: variable.description,
+      })),
+    updateStateVariable: (variableId, change) =>
+      define(() => connection.reducers.updateStateVariable({
+        stateVariableId: BigInt(variableId),
+        change: {
+          name: change.name,
+          enumValues: change.enumValues && [...change.enumValues],
+          defaultValue: change.defaultValue === undefined ? undefined : storeValue(change.defaultValue),
+          autoReset: change.autoReset,
+          description: change.description,
+        },
+      })),
+    deleteStateVariable: (variableId) =>
+      define(() => connection.reducers.deleteStateVariable({ stateVariableId: BigInt(variableId) })),
+    restoreStateVariable: (variableId) =>
+      define(() => connection.reducers.restoreStateVariable({ stateVariableId: BigInt(variableId) })),
     setProfile: (next) => {
       profile = next;
       if (connected && !closed) sendProfile(connection, next);
@@ -288,10 +410,11 @@ function replaceText(doc: Y.Doc, next: string) {
   }, "editor");
 }
 
-function conversationGraph(info: ConversationInfo, nodes: PassageNode[]): ConversationGraph {
+function conversationGraph(info: ConversationInfo, definitions: Definitions, nodes: PassageNode[]): ConversationGraph {
   const entryPoint = info.entryPoint === undefined ? undefined : String(info.entryPoint);
   const graph: ConversationGraph = {
     ...EMPTY_GRAPH,
+    ...definitions,
     title: info.name,
     subtitle: `Conversation ${info.conversationId}`,
     startNodeId: nodes.find((node) => node.id === entryPoint)?.id ?? nodes[0]?.id ?? "",
@@ -300,65 +423,29 @@ function conversationGraph(info: ConversationInfo, nodes: PassageNode[]): Conver
   return nodes.every((node) => node.position.x === 0 && node.position.y === 0) ? computeAutoLayout(graph) : graph;
 }
 
-function passageNode(passage: Passage, text: string, options: PassageOption[], live: Set<string>): PassageNode {
-  return {
-    id: String(passage.passageId),
-    title: passage.title,
-    voiceId: passage.voiceId,
-    text,
-    skillCheck: passage.skillCheck,
-    position: { x: passage.positionX, y: passage.positionY },
-    options: options.filter((option) => option.passageId === passage.passageId).map((option) => ({
-      id: String(option.passageOptionId),
-      text: option.text,
-      targetId: option.targetPassageId !== undefined && live.has(String(option.targetPassageId))
-        ? String(option.targetPassageId)
-        : null,
-      condition: option.condition ? {
-        kind: "group",
-        id: option.condition.id,
-        logic: option.condition.logic.tag === "Or" ? "or" as const : "and" as const,
-        rules: option.condition.rules.map((rule) => ({
-          kind: "compare",
-          id: rule.id,
-          key: rule.key,
-          op: compareOp(rule.operator.tag),
-          value: primitiveValue(rule.value),
-        })),
-      } : undefined,
-      mutations: option.mutations.map((mutation) => ({
-        id: mutation.id,
-        key: mutation.key,
-        op: mutationOp(mutation.operation.tag),
-        value: mutation.value ? primitiveValue(mutation.value) : false,
-      })),
-      signals: option.signals.map((signal) => ({
-        id: signal.id,
-        name: signal.name,
-        payload: JSON.stringify(Object.fromEntries(signal.payload.fields.map((field) => [field.key, primitiveValue(field.value)]))),
-      })),
-      toneTag: option.toneTag,
-    })),
-  };
+function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVariableOwner {
+  switch (variable.scope) {
+    case "global": return { tag: "Game" };
+    case "conversation": return { tag: "Conversation", value: conversationId };
+    case "character":
+      if (!variable.voiceId) throw new Error("Pick the Voice it belongs to.");
+      return { tag: "Voice", value: BigInt(variable.voiceId) };
+  }
 }
 
-function primitiveValue(value: { tag: string; value: unknown }): KvPrimitive {
-  return value.value as KvPrimitive;
-}
-function compareOp(tag: string): CompareOp {
-  switch (tag) {
-    case "Eq": return "eq";
-    case "Neq": return "neq";
-    case "Gte": return "gte";
-    case "Gt": return "gt";
-    case "Lte": return "lte";
-    default: return "lt";
-  }
-}
-function mutationOp(tag: string): StateMutation["op"] {
-  switch (tag) {
-    case "Increment": return "increment";
-    case "Toggle": return "toggle";
-    default: return "set";
-  }
-}
+const SUBJECTS = { passage: "Passage", voice: "Voice", stateVariable: "StateVariable" } as const;
+
+const storePlace = (place: Place): StoredPlace => ({
+  subject: { tag: SUBJECTS[place.subject], value: BigInt(place.id) },
+  field: place.field,
+  anchor: place.anchor ?? 0,
+  head: place.head ?? 0,
+});
+
+const readPlace = ({ subject, field, anchor, head }: StoredPlace): Required<Place> => ({
+  subject: subject.tag === "Passage" ? "passage" : subject.tag === "Voice" ? "voice" : "stateVariable",
+  id: String(subject.value),
+  field,
+  anchor,
+  head,
+});

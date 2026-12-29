@@ -26,6 +26,7 @@ import {
   type Position,
   type ResponseOption,
   type Voice,
+  buildVariableMap,
   formatCondition,
   formatMutationSummary,
 } from "~/domain/schema";
@@ -33,7 +34,7 @@ import { NODE_WIDTH } from "~/domain/layout";
 import { Portrait } from "./Portrait";
 import { Input } from "~/components/ui/input";
 import { PresenceAvatars } from "./PresenceAvatars";
-import type { RemoteCursor } from "~/backend/conversation";
+import type { Presence } from "~/backend/conversation";
 
 export interface Viewport {
   x: number;
@@ -45,7 +46,8 @@ interface GraphCanvasProps {
   /** Whether the person has Write. Without it, they can still look around and select. */
   canWrite: boolean;
   graph: ConversationGraph;
-  remoteCursors: Record<string, RemoteCursor[]>;
+  /** Others editing each Passage. */
+  presence: Record<string, Presence[]>;
   selectedNodeId: string | null;
   selectedNodeIds: string[];
   playtestActive: boolean;
@@ -168,6 +170,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
     return map;
   });
 
+  const variables = createMemo(() => buildVariableMap(props.graph));
+
   const nodeMap = createMemo(() => {
     const map = new Map<string, PassageNode>();
     for (const n of props.graph.nodes) map.set(n.id, n);
@@ -259,8 +263,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const traversed = props.lastTraversedEdge;
 
     for (const node of props.graph.nodes) {
-      const voice = voices.get(node.voiceId);
-      const baseColor = voice?.accent ?? "#cfc5b0";
+      const voice = voices.get(node.voiceId ?? "");
+      const baseColor = voice?.color ?? "#cfc5b0";
 
       node.options.forEach((option, idx) => {
         if (!option.targetId) return;
@@ -810,8 +814,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
         {/* Passage Nodes Layer */}
         <For each={props.graph.nodes} keyed={(node) => node.id}>
           {(node) => {
-            const voice = () => voiceMap().get(node().voiceId);
-            const accent = () => voice()?.accent ?? "#cfc5b0";
+            const voice = () => voiceMap().get(node().voiceId ?? "");
+            const voiceName = () => `${voice()?.name ?? "No Voice"}${voice()?.deleted ? " (deleted)" : ""}`;
+            const accent = () => voice()?.color ?? "#cfc5b0";
             const isSelected = () => props.selectedNodeIds.includes(node().id);
             const isStart = () => props.graph.startNodeId === node().id;
             const isPlaytestHere = () =>
@@ -819,7 +824,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
             const isLinkTargetHover = () =>
               linking()?.hoverTargetNodeId === node().id;
             const hasWarning = () => props.diagnosticNodeIds.has(node().id);
-            const nodeCursors = () => props.remoteCursors[node().id] ?? [];
+            const nodePresence = () => props.presence[node().id] ?? [];
 
             return (
               <div
@@ -828,7 +833,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                 onDblClick={(e) => focusNode(e, node(), e.currentTarget)}
                 role="button"
                 tabindex={0}
-                aria-label={`${node().title || "Untitled passage"} by ${voice()?.name ?? "Unknown"}, ${node().options.length} response${node().options.length === 1 ? "" : "s"}`}
+                aria-label={`${node().title || "Untitled passage"} by ${voiceName()}, ${node().options.length} response${node().options.length === 1 ? "" : "s"}`}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
@@ -859,7 +864,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                 onPointerDown={(e) => beginNodeDrag(e, node())}
               >
                 <div class="pointer-events-none absolute -right-3 -top-4 z-30">
-                  <PresenceAvatars cursors={nodeCursors()} size="md" />
+                  <PresenceAvatars people={nodePresence()} size="md" />
                 </div>
                 {/* Accent spine strip on left */}
                 <div
@@ -889,7 +894,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                         class="truncate text-sm font-semibold tracking-[0.1em] uppercase"
                         style={{ color: readableAccent(accent()) }}
                       >
-                        {voice()?.name ?? "Unknown"}
+                        {voiceName()}
                       </span>
                       <div class="flex shrink-0 items-center gap-1">
                         <Show when={isStart()}>
@@ -978,10 +983,10 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   <Show when={option.condition}>
                                     <span
                                       class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-psyche-400/40 bg-psyche-400/14 px-1.5 py-0.5 font-mono text-sm text-psyche-400"
-                                      title={`IF ${formatCondition(option.condition)}`}
+                                      title={`IF ${formatCondition(option.condition, variables())}`}
                                     >
                                       <Filter class="h-3 w-3 shrink-0" />
-                                      <span class="truncate">{formatCondition(option.condition)}</span>
+                                      <span class="truncate">{formatCondition(option.condition, variables())}</span>
                                     </span>
                                   </Show>
                                   <Show when={option.toneTag}>
@@ -993,7 +998,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                     {(m) => (
                                       <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
                                         <Database class="h-3 w-3 shrink-0" />
-                                        <span class="truncate">{formatMutationSummary(m)}</span>
+                                        <span class="truncate">{formatMutationSummary(m, variables())}</span>
                                       </span>
                                     )}
                                   </For>

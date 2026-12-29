@@ -1,14 +1,14 @@
 import { readableAccent } from "~/lib/theme";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { Database, Eye, EyeOff, Filter, Lock, Radio, RotateCcw } from "@lucide/solid";
+import { Database, Eye, EyeOff, Filter, Lock, Radio, Repeat, RotateCcw } from "@lucide/solid";
 import {
   type ConditionEvalResult,
   type ConversationGraph,
-  type KvPrimitive,
   type PassageNode,
   type ResponseOption,
+  type StateValue,
   type Voice,
-  buildStateSchemaMap,
+  buildVariableMap,
   evaluateCondition,
   formatCondition,
   formatMutationSummary,
@@ -25,11 +25,14 @@ export interface TranscriptEntry {
 
 interface PlaytestPanelProps {
   graph: ConversationGraph;
-  kvState: Record<string, KvPrimitive>;
+  kvState: Record<string, StateValue>;
   currentNodeId: string | null;
   transcript: ReadonlyArray<TranscriptEntry>;
   onChooseOption: (node: PassageNode, option: ResponseOption) => void;
+  /** A new playthrough, with every State Variable back at its default. */
   onRestart: () => void;
+  /** The Conversation again in the same playthrough, as when the player comes back to it. */
+  onPlayAgain: () => void;
   onJumpToStart: (nodeId: string) => void;
 }
 
@@ -42,7 +45,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
     return map;
   });
 
-  const schemaMap = createMemo(() => buildStateSchemaMap(props.graph.stateSchema));
+  const variables = createMemo(() => buildVariableMap(props.graph));
 
   const currentNode = createMemo(() =>
     props.currentNodeId
@@ -51,7 +54,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   );
 
   const currentVoice = createMemo(() =>
-    currentNode() ? voiceMap().get(currentNode()!.voiceId) : undefined
+    currentNode() ? voiceMap().get(currentNode()!.voiceId ?? "") : undefined
   );
 
   const evaluatedOptions = createMemo(() => {
@@ -60,7 +63,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
     return node.options.map((option, index) => ({
       option,
       index,
-      eval: evaluateCondition(option.condition, props.kvState, schemaMap()),
+      eval: evaluateCondition(option.condition, props.kvState, variables()),
     }));
   });
 
@@ -104,6 +107,16 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           <button
             type="button"
             class="inline-flex items-center gap-1 rounded-[2px] border border-bone-300/20 bg-ink-850 px-2.5 py-1 font-mono text-sm text-bone-200 transition hover:border-brass-400/50 hover:text-bone-100"
+            title="Like the player coming back later: keeps every value, except those set to Auto-reset"
+            onClick={() => props.onPlayAgain()}
+          >
+            <Repeat class="h-3.5 w-3.5" />
+            Play again
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1 rounded-[2px] border border-bone-300/20 bg-ink-850 px-2.5 py-1 font-mono text-sm text-bone-200 transition hover:border-brass-400/50 hover:text-bone-100"
+            title="A new playthrough: every value goes back to its default"
             onClick={() => props.onRestart()}
           >
             <RotateCcw class="h-3.5 w-3.5" />
@@ -154,16 +167,16 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
               <button
                 type="button"
                 class="inline-flex items-center gap-1.5 rounded-[2px] bg-brass-500/25 px-3 py-1.5 font-mono text-sm font-medium text-brass-400 hover:bg-brass-500/35"
-                onClick={() => props.onRestart()}
+                onClick={() => props.onPlayAgain()}
               >
-                <RotateCcw class="h-3.5 w-3.5" />
-                Play Again
+                <Repeat class="h-3.5 w-3.5" />
+                Play again
               </button>
             </div>
           }
         >
           {(node) => {
-            const accent = () => currentVoice()?.accent ?? "#dfbd6b";
+            const accent = () => currentVoice()?.color ?? "#dfbd6b";
             return (
               <div class="space-y-4">
                 <div class="flex items-start gap-3.5">
@@ -173,10 +186,10 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       class="font-sans text-sm font-semibold tracking-[0.12em] uppercase"
                       style={{ color: readableAccent(accent()) }}
                     >
-                      {currentVoice()?.name ?? "Unknown"}
+                      {currentVoice()?.name ?? "No Voice"}
                     </div>
                     <div class="font-mono text-sm text-bone-300">
-                      {currentVoice()?.title} · {node().title}
+                      {[currentVoice()?.title, node().title].filter(Boolean).join(" · ")}
                     </div>
                     <Show when={node().skillCheck}>
                       <div
@@ -274,17 +287,17 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                       <span
                                         class="inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm"
                                         style={{ color: "var(--condition-fg)", background: "var(--condition-bg)", "border-color": "var(--condition-border)" }}
-                                        title={`Condition passed: ${formatCondition(opt().condition)}`}
+                                        title={`Condition passed: ${formatCondition(opt().condition, variables())}`}
                                       >
                                         <Filter class="h-3 w-3" />
-                                        {formatCondition(opt().condition)}
+                                        {formatCondition(opt().condition, variables())}
                                       </span>
                                     </Show>
                                     <For each={opt().mutations}>
                                       {(m) => (
                                         <span class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
                                           <Database class="h-3 w-3" />
-                                          {formatMutationSummary(m)}
+                                          {formatMutationSummary(m, variables())}
                                         </span>
                                       )}
                                     </For>

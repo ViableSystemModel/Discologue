@@ -31,7 +31,7 @@ export function Portrait(props: PortraitProps) {
 
   const src = () => props.voice?.portraitUrl?.trim() || "";
   const showImage = () => src().length > 0 && failedSrc() !== src();
-  const accent = () => props.voice?.accent || "#cfc5b0";
+  const accent = () => props.voice?.color || "#cfc5b0";
   const height = () => SIZE_PIXELS[props.size ?? "md"];
   const ratio = () => naturalRatio()?.src === src() ? naturalRatio()!.value : 1;
 
