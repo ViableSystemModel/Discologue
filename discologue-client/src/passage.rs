@@ -1,0 +1,126 @@
+use discologue_rules::{Availability, Choice, Game, Look, Passage, Voice};
+use godot::prelude::*;
+
+/// What the game shows while a Conversation is paused. It doesn't change: when its Response Options
+/// do, the game gets another one.
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+pub struct DiscoPassage {
+    #[var(no_set)]
+    id: GString,
+    /// What writers call it. Not for players.
+    #[var(no_set)]
+    title: GString,
+    /// Null when the writer hasn't picked one.
+    #[var(no_set)]
+    voice: Option<Gd<DiscoVoice>>,
+    #[var(no_set)]
+    text: GString,
+    /// Says which check the Passage reflects, such as "Empathy, Medium, Success". Often empty.
+    #[var(no_set)]
+    skill_check: GString,
+    /// What the player sees, including those that are locked.
+    #[var(no_set)]
+    options: Array<Gd<DiscoOption>>,
+    /// What the player doesn't see, because the writer chose to hide it while it's unavailable. Only
+    /// useful for debugging.
+    #[var(no_set)]
+    hidden_options: Array<Gd<DiscoOption>>,
+    /// It has no Response Options at all. The Conversation ends when the game calls `end()`.
+    #[var(no_set)]
+    is_last: bool,
+    /// There are Response Options, but none can be chosen for now. The Conversation stays paused
+    /// until a State Variable changes that, or the game ends it.
+    #[var(no_set)]
+    is_stuck: bool,
+
+    availability: Vec<Availability>,
+}
+
+impl DiscoPassage {
+    pub fn new(passage: &Passage, look: &Look, game: &Game) -> Gd<Self> {
+        let options = |hidden: bool| {
+            look.choices
+                .iter()
+                .filter(|choice| (choice.availability == Availability::Hidden) == hidden)
+                .map(DiscoOption::new)
+                .collect()
+        };
+        Gd::from_object(DiscoPassage {
+            id: passage.id.as_str().into(),
+            title: passage.title.as_str().into(),
+            voice: passage.voice_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
+            text: passage.text.as_str().into(),
+            skill_check: passage.skill_check.as_str().into(),
+            options: options(false),
+            hidden_options: options(true),
+            is_last: look.choices.is_empty(),
+            is_stuck: look.standing == discologue_rules::Standing::Stuck,
+            availability: look.choices.iter().map(|choice| choice.availability).collect(),
+        })
+    }
+
+    pub fn offers_the_same_as(&self, other: &Self) -> bool {
+        self.availability == other.availability
+    }
+}
+
+/// A Response Option.
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+pub struct DiscoOption {
+    /// For `DiscoRun.choose()`.
+    #[var(no_set)]
+    id: GString,
+    /// Empty when there's nothing to say, only a way to continue.
+    #[var(no_set)]
+    text: GString,
+    /// It can't be chosen for now.
+    #[var(no_set)]
+    is_locked: bool,
+    /// Hints at its skill or tone. Often empty.
+    #[var(no_set)]
+    tone_tag: GString,
+}
+
+impl DiscoOption {
+    fn new(choice: &Choice) -> Gd<Self> {
+        Gd::from_object(DiscoOption {
+            id: choice.option.id.as_str().into(),
+            text: choice.option.text.as_str().into(),
+            is_locked: choice.availability != Availability::Available,
+            tone_tag: choice.option.tone_tag.as_str().into(),
+        })
+    }
+}
+
+/// Who says a Passage.
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+pub struct DiscoVoice {
+    #[var(no_set)]
+    id: GString,
+    /// What game code calls it. No other Voice has the same.
+    #[var(no_set)]
+    identifier: GString,
+    /// What players see. Other Voices may have the same.
+    #[var(no_set)]
+    name: GString,
+    /// Often empty.
+    #[var(no_set)]
+    title: GString,
+    #[var(no_set)]
+    color: Color,
+}
+
+impl DiscoVoice {
+    fn new(voice: &Voice) -> Gd<Self> {
+        Gd::from_object(DiscoVoice {
+            id: voice.id.as_str().into(),
+            identifier: voice.identifier.as_str().into(),
+            name: voice.name.as_str().into(),
+            title: voice.title.as_str().into(),
+            color: Color::from_html(&voice.color).unwrap_or(Color::WHITE),
+        })
+    }
+}

@@ -824,7 +824,7 @@ export default function Home() {
 
       <ExportModal
         open={exportOpen()}
-        title={graph().title}
+        identifier={graph().identifier}
         json={exportJson()}
         onClose={() => setExportOpen(false)}
       />

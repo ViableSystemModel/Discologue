@@ -1,6 +1,6 @@
 # Playthroughs
 
-These files say how a Conversation has to play: which Response Options are available, what choosing one changes, and when the Conversation ends. The editor's playtest is tested against them (`discologue-editor/src/playtest/playthroughs.test.ts`), and so should anything else that plays Conversations, such as the Godot plugin.
+These files say how a Conversation has to play: which Response Options are available, what choosing one changes, and when the Conversation ends. The editor's playtest is tested against them (`discologue-editor/src/playtest/playthroughs.test.ts`), and so are the rules the Godot plugin uses (`discologue-rules/tests/playthroughs.rs`) and the plugin itself (`godot/tests/playthroughs.gd`).
 
 Each file has a `scene`, in the format the editor exports, and `playthroughs` with a name and steps. Each playthrough begins as a new one, with nothing carried over from the one before.
 

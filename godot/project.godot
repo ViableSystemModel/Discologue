@@ -10,7 +10,6 @@ config_version=5
 
 [application]
 
-config/name="godot-rust-test"
-run/main_scene="res://main.tscn"
+config/name="Discologue plugin tests"
 config/features=PackedStringArray("4.5", "Forward Plus")
 config/icon="res://icon.svg"

@@ -5,7 +5,8 @@ import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog";
 
 interface ExportModalProps {
   open: boolean;
-  title: string;
+  /** The Conversation's, which the file is named after. */
+  identifier: string;
   json: string;
   onClose: () => void;
 }
@@ -24,15 +25,11 @@ export function ExportModal(props: ExportModalProps) {
   };
 
   const handleDownload = () => {
-    const slug = props.title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "");
     const blob = new Blob([props.json], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${slug || "conversation"}.dialogue.json`;
+    a.download = `${props.identifier}.disco`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -43,10 +40,10 @@ export function ExportModal(props: ExportModalProps) {
           <div class="flex items-center justify-between border-b border-bone-300/12 px-4 py-3">
             <div>
               <DialogTitle class="font-serif text-xl text-bone-100">
-                Godot Dialogue JSON Export
+                Export for Godot
               </DialogTitle>
               <p class="font-mono text-sm text-bone-400">
-                Validated & encoded via Effect Schema (ConversationGraphSchema)
+                Goes in the discologue folder of a Godot project
               </p>
             </div>
             <Button
@@ -86,7 +83,7 @@ export function ExportModal(props: ExportModalProps) {
               onClick={handleDownload}
             >
               <Download class="h-3.5 w-3.5" />
-              Download .json
+              Download
             </Button>
           </div>
         </DialogContent>

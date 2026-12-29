@@ -1,0 +1,221 @@
+{
+  "schemaVersion": 4,
+  "id": "10",
+  "title": "Gate",
+  "identifier": "gate",
+  "subtitle": "",
+  "startNodeId": "gate",
+  "stateVariables": [
+    {
+      "id": "20",
+      "name": "trust",
+      "type": "number",
+      "scope": "character",
+      "voiceId": "1",
+      "defaultValue": 1,
+      "description": "Of the player."
+    },
+    {
+      "id": "21",
+      "name": "check_passed",
+      "type": "boolean",
+      "scope": "global",
+      "defaultValue": false
+    },
+    {
+      "id": "22",
+      "name": "asked",
+      "type": "boolean",
+      "scope": "conversation",
+      "defaultValue": false,
+      "autoReset": true
+    },
+    {
+      "id": "23",
+      "name": "mood",
+      "type": "enum",
+      "scope": "conversation",
+      "defaultValue": "calm",
+      "enumValues": [
+        "calm",
+        "tense"
+      ]
+    }
+  ],
+  "voices": [
+    {
+      "id": "1",
+      "name": "Guard",
+      "identifier": "guard1",
+      "title": "Night watch",
+      "color": "#5cb0d6"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "gate",
+      "title": "gate",
+      "voiceId": "1",
+      "text": "Who goes there?",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": [
+        {
+          "id": "lie",
+          "text": "Nobody.",
+          "targetId": "after",
+          "mutations": [
+            {
+              "id": "m",
+              "variableId": "20",
+              "op": "increment",
+              "value": 2
+            },
+            {
+              "id": "n",
+              "variableId": "22",
+              "op": "set",
+              "value": true
+            }
+          ],
+          "signals": [
+            {
+              "id": "s",
+              "name": "skill_check",
+              "fields": [
+                {
+                  "name": "skill",
+                  "value": "rhetoric"
+                },
+                {
+                  "name": "difficulty",
+                  "value": 8
+                }
+              ]
+            }
+          ],
+          "toneTag": "Rhetoric"
+        },
+        {
+          "id": "bribe",
+          "text": "[Bribe]",
+          "targetId": "after",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "20",
+            "op": "gte",
+            "value": 5
+          }
+        },
+        {
+          "id": "secret",
+          "text": "I know you.",
+          "targetId": "after",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "23",
+            "op": "eq",
+            "value": "tense"
+          },
+          "hideWhenUnmet": true
+        },
+        {
+          "id": "lost",
+          "text": "Lost.",
+          "targetId": "deleted",
+          "mutations": [],
+          "signals": []
+        },
+        {
+          "id": "leave",
+          "text": "",
+          "targetId": null,
+          "mutations": [],
+          "signals": []
+        }
+      ],
+      "skillCheck": "Perception, Easy, Success"
+    },
+    {
+      "id": "after",
+      "title": "after",
+      "voiceId": "1",
+      "text": "Hm.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": [
+        {
+          "id": "pass",
+          "text": "It worked.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "21",
+            "op": "eq",
+            "value": true
+          }
+        },
+        {
+          "id": "fail",
+          "text": "It didn't.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "21",
+            "op": "eq",
+            "value": false
+          },
+          "hideWhenUnmet": true
+        }
+      ]
+    },
+    {
+      "id": "last",
+      "title": "last",
+      "voiceId": null,
+      "text": "Move along.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": []
+    },
+    {
+      "id": "wall",
+      "title": "wall",
+      "voiceId": "1",
+      "text": "...",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": [
+        {
+          "id": "w",
+          "text": "Wait.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "20",
+            "op": "gt",
+            "value": 100
+          }
+        }
+      ]
+    }
+  ]
+}

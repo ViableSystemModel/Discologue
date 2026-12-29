@@ -119,6 +119,49 @@ function cmd-check-live {
   pnpm --dir ./discologue-editor exec vitest run --config vitest.live.config.ts $@
 }
 
+declare "godot-install <project folder>" "build the Godot plugin and put it in a Godot project"
+function cmd-godot-install {
+  local project="${1:?Which Godot project? Give its folder.}"
+  if [[ ! -f "$project/project.godot" ]]; then
+    echo "There's no Godot project in $project"
+    exit 1
+  fi
+  put-plugin "$project" debug
+  put-plugin "$project" release
+  echo "The Discologue plugin is in $project/addons/discologue"
+}
+
+# Godot uses the debug build in the editor, and the release one in exported games.
+function put-plugin {
+  local addon="$1/addons/discologue" profile="$2" library
+  local options=(--manifest-path ./discologue-client/Cargo.toml)
+  [[ "$profile" == release ]] && options+=(--release)
+  cargo build "${options[@]}"
+
+  mkdir -p "$addon/bin/$profile"
+  cp ./discologue-client/addon/discologue.gdextension "$addon/"
+  for library in ./discologue-client/target/$profile/{lib,}discologue_client.{so,dylib,dll}; do
+    if [[ -f "$library" ]]; then
+      # Replaces the file instead of writing to it, as an open Godot may be using it.
+      cp "$library" "$addon/bin/$profile/new"
+      mv "$addon/bin/$profile/new" "$addon/bin/$profile/$(basename "$library")"
+    fi
+  done
+}
+
+declare "check-godot" "test the rules for playing and the Godot plugin" "GODOT is the Godot to use, 4.5 or later: GODOT=~/Godot ./discocli check-godot"
+function cmd-check-godot {
+  local godot="${GODOT:-godot}"
+  cargo test --manifest-path ./discologue-rules/Cargo.toml
+  cargo test --manifest-path ./discologue-client/Cargo.toml
+  put-plugin ./godot debug
+  # Godot crashes when it quits after finding a plugin for the first time, so tell it where it is.
+  mkdir -p ./godot/.godot
+  echo "res://addons/discologue/discologue.gdextension" > ./godot/.godot/extension_list.cfg
+  "$godot" --headless --path ./godot --import
+  "$godot" --headless --path ./godot --script res://tests/run.gd
+}
+
 declare "--help" "display this helper text"
 
 if [[ $(type -t "cmd-$1") == function ]]; then

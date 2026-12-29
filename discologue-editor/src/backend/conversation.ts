@@ -145,7 +145,7 @@ export function openConversation(
   const tell = () => {
     if (closed) return;
     if (phase !== "open" || !editing || !info) return on.changed({ phase: phase === "shut" ? "shut" : "loading" });
-    on.changed({ phase, info, graph: conversationGraph(info.identifier, subtitle, definitions, editing.scene()), ...editing.status() });
+    on.changed({ phase, info, graph: conversationGraph(info, subtitle, definitions, editing.scene()), ...editing.status() });
   };
 
   /** Rows by the object the SDK keeps them as, which stays the same for as long as they do. */
@@ -429,8 +429,8 @@ function remembering() {
   };
 }
 
-const conversationGraph = (identifier: string, subtitle: string, definitions: Definitions, scene: Scene): ConversationGraph =>
-  ({ ...EMPTY_GRAPH, ...definitions, ...scene, identifier, subtitle });
+const conversationGraph = (info: ConversationInfo, subtitle: string, definitions: Definitions, scene: Scene): ConversationGraph =>
+  ({ ...EMPTY_GRAPH, ...definitions, ...scene, id: String(info.conversationId), identifier: info.identifier, subtitle });
 
 function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVariableOwner {
   switch (variable.scope) {

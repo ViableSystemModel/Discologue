@@ -1,0 +1,12 @@
+[configuration]
+entry_symbol = "gdext_rust_init"
+compatibility_minimum = "4.5"
+reloadable = true
+
+[libraries]
+linux.debug.x86_64 = "bin/debug/libdiscologue_client.so"
+linux.release.x86_64 = "bin/release/libdiscologue_client.so"
+windows.debug.x86_64 = "bin/debug/discologue_client.dll"
+windows.release.x86_64 = "bin/release/discologue_client.dll"
+macos.debug = "bin/debug/libdiscologue_client.dylib"
+macos.release = "bin/release/libdiscologue_client.dylib"

@@ -1,50 +1,35 @@
-use godot::prelude::*;
-use godot::classes::{Sprite2D, ISprite2D};
+//! The Discologue plugin for Godot, which plays Conversations. How they play is up to
+//! `discologue-rules`; this gives a game a way to use that.
 
-struct MyExtension;
+mod constants;
+mod conversation;
+mod discologue;
+mod editor;
+mod passage;
+mod run;
+mod variant;
+
+use godot::init::InitStage;
+use godot::prelude::*;
+
+use crate::discologue::Discologue;
+
+struct DiscologueExtension;
 
 #[gdextension]
-unsafe impl ExtensionLibrary for MyExtension {}
-
-#[derive(GodotClass)]
-#[class(base=Sprite2D)]
-struct Player {
-    speed: f64,
-    angular_speed: f64,
-
-    base: Base<Sprite2D>
-}
-
-#[godot_api]
-impl ISprite2D for Player {
-    fn init(base: Base<Sprite2D>) -> Self {
-        godot_print!("Hello, world!"); // Prints to the Godot console
-        
-        Self {
-            speed: 400.0,
-            angular_speed: std::f64::consts::PI,
-            base,
+unsafe impl ExtensionLibrary for DiscologueExtension {
+    fn on_stage_init(stage: InitStage) {
+        if stage == InitStage::Scene {
+            conversation::register_loader();
         }
     }
 
-    fn physics_process(&mut self, delta: f64) {
-      let radians = (self.angular_speed * delta) as f32;
-      self.base_mut().rotate(radians);
-
-      let rotation = self.base().get_rotation();
-      let velocity = Vector2::UP.rotated(rotation) * self.speed as f32;
-      self.base_mut().translate(velocity * delta as f32);
-    }
-}
-
-#[godot_api]
-impl Player {
-    #[signal]
-    fn speed_increased();
-
-    #[func]
-    fn increase_speed(&mut self, amount: f64) {
-        self.speed += amount;
-        self.signals().speed_increased().emit();
+    fn on_stage_deinit(stage: InitStage) {
+        match stage {
+            // Later, Godot would complain that resources are still in use.
+            InitStage::MainLoop => Discologue::forget(&mut Discologue::singleton()),
+            InitStage::Scene => conversation::unregister_loader(),
+            _ => {}
+        }
     }
 }

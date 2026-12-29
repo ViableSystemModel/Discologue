@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 4,
+  "id": "11",
+  "title": "Pier",
+  "identifier": "pier",
+  "subtitle": "",
+  "startNodeId": "gate",
+  "stateVariables": [
+    {
+      "id": "20",
+      "name": "trust",
+      "type": "number",
+      "scope": "character",
+      "voiceId": "1",
+      "defaultValue": 1,
+      "description": "Of the player."
+    },
+    {
+      "id": "24",
+      "name": "tide",
+      "type": "string",
+      "scope": "conversation",
+      "defaultValue": "low"
+    }
+  ],
+  "voices": [
+    {
+      "id": "1",
+      "name": "Guard",
+      "identifier": "guard1",
+      "title": "Night watch",
+      "color": "#5cb0d6"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "gate",
+      "title": "gate",
+      "voiceId": "1",
+      "text": "The water is high.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": [
+        {
+          "id": "friend",
+          "text": "Friend!",
+          "targetId": null,
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "20",
+            "op": "gt",
+            "value": 1
+          }
+        }
+      ]
+    }
+  ]
+}

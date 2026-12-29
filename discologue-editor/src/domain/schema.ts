@@ -82,6 +82,8 @@ export type PassageNode = typeof PassageNodeSchema.Type;
 /** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
   schemaVersion: Schema.Literal(4),
+  /** Stays the same whatever changes, for saved games. */
+  id: Schema.String,
   title: Schema.String,
   /** What game code calls the Conversation. Unique within the Game. */
   identifier: Schema.String,

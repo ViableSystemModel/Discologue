@@ -1,0 +1,9 @@
+[package]
+name = "discologue-rules"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# Otherwise a number can differ in its last digit from the same one in the editor.
+serde_json = { version = "1", features = ["float_roundtrip"] }

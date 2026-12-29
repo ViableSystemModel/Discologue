@@ -7,4 +7,14 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-godot = { version = "0.5.4", features = ["api-4-5"] }
+discologue-rules = { path = "../discologue-rules" }
+# Godot loads files on several threads, and the plugin has a loader for its own.
+godot = { version = "0.5.6", features = ["api-4-5", "experimental-threads"] }
+
+# Otherwise each copy of the plugin takes hundreds of megabytes.
+[profile.dev]
+debug = "line-tables-only"
+strip = "debuginfo"
+
+[profile.release]
+strip = true

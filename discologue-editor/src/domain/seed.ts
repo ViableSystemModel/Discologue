@@ -22,6 +22,7 @@ export const SIGNAL_PRESETS: ReadonlyArray<SignalPreset> = [
 
 export const EMPTY_GRAPH: ConversationGraph = {
   schemaVersion: 4,
+  id: "",
   title: "",
   identifier: "",
   subtitle: "",

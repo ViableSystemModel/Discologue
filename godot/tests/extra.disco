@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 4,
+  "id": "12",
+  "title": "Extra",
+  "identifier": "extra",
+  "subtitle": "",
+  "startNodeId": "1",
+  "stateVariables": [],
+  "voices": [],
+  "nodes": [
+    {
+      "id": "1",
+      "title": "",
+      "voiceId": null,
+      "text": "Not in the discologue folder.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": []
+    }
+  ]
+}
