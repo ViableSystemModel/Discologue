@@ -1,5 +1,8 @@
 use discologue_rules::{Availability, Choice, Game, Look, Passage, Voice};
+use godot::classes::{ResourceLoader, Texture2D};
 use godot::prelude::*;
+
+use crate::conversation::FOLDER;
 
 /// What the game shows while a Conversation is paused. It doesn't change: when its Response Options
 /// do, the game gets another one.
@@ -111,6 +114,20 @@ pub struct DiscoVoice {
     title: GString,
     #[var(no_set)]
     color: Color,
+    /// Null when it has none, or the Conversation was exported instead of Pulled.
+    #[var(get, no_set)]
+    portrait: PhantomVar<Option<Gd<Texture2D>>>,
+
+    portrait_file: Option<String>,
+}
+
+#[godot_api]
+impl DiscoVoice {
+    #[func]
+    fn get_portrait(&self) -> Option<Gd<Texture2D>> {
+        let path = format!("{FOLDER}{}", self.portrait_file.as_ref()?);
+        ResourceLoader::singleton().load(&path)?.try_cast().ok()
+    }
 }
 
 impl DiscoVoice {
@@ -121,6 +138,8 @@ impl DiscoVoice {
             name: voice.name.as_str().into(),
             title: voice.title.as_str().into(),
             color: Color::from_html(&voice.color).unwrap_or(Color::WHITE),
+            portrait: PhantomVar::default(),
+            portrait_file: voice.portrait.clone(),
         })
     }
 }

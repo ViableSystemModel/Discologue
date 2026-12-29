@@ -82,6 +82,7 @@ fn plays_every_playthrough() {
         }
         let file: File = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         let conversation = Conversation::from_json(&file.scene.to_string()).unwrap();
+        assert_eq!(Conversation::from_json(&conversation.to_json()), Ok(conversation.clone()), "written and read again");
         for playthrough in &file.playthroughs {
             play(&conversation, playthrough, &format!("{}, {:?}", path.display(), playthrough.name));
             played += 1;
@@ -92,7 +93,7 @@ fn plays_every_playthrough() {
 
 fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
     let mut game = Game::default();
-    game.add(conversation);
+    game.add(&conversation.voices, &conversation.state_variables);
     let entry_point = Some(conversation.start_node_id.clone());
     let (mut values, mut at) = (Values::default(), entry_point.clone());
 
@@ -163,7 +164,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
 fn says_what_is_wrong_with_a_file() {
     let refused = |json: &str| Conversation::from_json(json).unwrap_err();
     assert!(refused(r#"{"name": "something else"}"#).starts_with("This isn't a Conversation from Discologue"));
-    assert!(refused(r#"{"schemaVersion": 3}"#).contains("Export it again"));
+    assert!(refused(r#"{"schemaVersion": 3}"#).contains("export it again"));
     assert!(refused(r#"{"schemaVersion": 5}"#).contains("Update the Discologue plugin"));
     assert!(refused(r#"{"schemaVersion": 4}"#).contains("missing field"));
 }

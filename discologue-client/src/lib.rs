@@ -1,10 +1,14 @@
 //! The Discologue plugin for Godot, which plays Conversations. How they play is up to
 //! `discologue-rules`; this gives a game a way to use that.
 
+#[cfg(feature = "editor")]
 mod constants;
 mod conversation;
 mod discologue;
+#[cfg(feature = "editor")]
 mod editor;
+#[cfg(feature = "editor")]
+mod panel;
 mod passage;
 mod run;
 mod variant;

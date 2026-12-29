@@ -6,7 +6,13 @@ edition = "2024"
 [lib]
 crate-type = ["cdylib"]
 
+[features]
+default = ["editor"]
+# What only works in the Godot editor. The library for finished games leaves it out.
+editor = ["dep:discologue-pull"]
+
 [dependencies]
+discologue-pull = { path = "../discologue-pull", optional = true }
 discologue-rules = { path = "../discologue-rules" }
 # Godot loads files on several threads, and the plugin has a loader for its own.
 godot = { version = "0.5.6", features = ["api-4-5", "experimental-threads"] }

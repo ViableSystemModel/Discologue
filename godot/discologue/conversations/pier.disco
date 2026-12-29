@@ -7,15 +7,6 @@
   "startNodeId": "gate",
   "stateVariables": [
     {
-      "id": "20",
-      "name": "trust",
-      "type": "number",
-      "scope": "character",
-      "voiceId": "1",
-      "defaultValue": 1,
-      "description": "Of the player."
-    },
-    {
       "id": "24",
       "name": "tide",
       "type": "string",
@@ -23,15 +14,7 @@
       "defaultValue": "low"
     }
   ],
-  "voices": [
-    {
-      "id": "1",
-      "name": "Guard",
-      "identifier": "guard1",
-      "title": "Night watch",
-      "color": "#5cb0d6"
-    }
-  ],
+  "voices": [],
   "nodes": [
     {
       "id": "gate",

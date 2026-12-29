@@ -2,7 +2,7 @@ extends "res://tests/tests.gd"
 ## What the plugin adds to the rules: when the game hears of what, and saved games.
 
 const GATE: DiscoConversation = preload("res://discologue/gate.disco")
-const PIER: DiscoConversation = preload("res://discologue/pier.disco")
+const PIER: DiscoConversation = preload("res://discologue/conversations/pier.disco")
 const TRUST = DiscoState.Voices.guard1.TRUST
 
 ## What the game heard, in order.
@@ -48,11 +48,20 @@ func test_what_a_passage_holds() -> void:
 	expect(passage.skill_check, "Perception, Easy, Success", "skill check")
 	expect([passage.voice.name, passage.voice.identifier, passage.voice.title], ["Guard", "guard1", "Night watch"], "voice")
 	expect(passage.voice.color.to_html(false), "5cb0d6", "color")
+	expect(passage.voice.portrait.get_size(), Vector2(6, 8), "portrait")
 	expect(ids(passage.options), ["lie", "bribe", "lost", "leave"], "options")
 	expect(passage.options.map(func(option): return option.is_locked), [false, true, false, false], "locked")
 	expect(ids(passage.hidden_options), ["secret"], "hidden")
 	expect(passage.options[0].tone_tag, "Rhetoric", "tone tag")
 	expect(passage.options[3].text, "", "an option that only continues")
+
+
+func test_a_pulled_conversation_uses_what_the_game_shares() -> void:
+	var passage := Discologue.start(PIER).passage
+	expect(passage.voice.identifier, "guard1", "voice")
+	expect(passage.options[0].is_locked, true, "trust is too low")
+	Discologue.set_value(TRUST, 2)
+	expect(Discologue.get_run(PIER).passage.options[0].is_locked, false, "trust is high enough")
 
 
 func test_a_skill_check_decides_what_comes_next() -> void:

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 4,
+  "id": "0",
+  "name": "Not a real Game, only for tests",
+  "stateVariables": [
+    {
+      "id": "20",
+      "name": "trust",
+      "type": "number",
+      "scope": "character",
+      "voiceId": "1",
+      "defaultValue": 1,
+      "description": "Of the player."
+    },
+    {
+      "id": "21",
+      "name": "check_passed",
+      "type": "boolean",
+      "scope": "global",
+      "defaultValue": false
+    }
+  ],
+  "voices": [
+    {
+      "id": "1",
+      "name": "Guard",
+      "identifier": "guard1",
+      "title": "Night watch",
+      "color": "#5cb0d6",
+      "portrait": "portraits/guard1.png"
+    }
+  ]
+}

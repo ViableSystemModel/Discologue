@@ -213,6 +213,12 @@ impl Discologue {
     fn library(&mut self) -> &mut Library {
         self.library.get_or_insert_with(|| {
             let mut library = Library::default();
+            // First, as an exported file may be older.
+            match conversation::read_shared() {
+                Ok(Some(shared)) => library.game.add(&shared.voices, &shared.state_variables),
+                Ok(None) => {}
+                Err(error) => push_error(&[error.to_variant()]),
+            }
             // The ones that can't be loaded have already said why.
             for conversation in conversation::files().iter().filter_map(conversation::load) {
                 let content = conversation.bind().content.clone();
@@ -245,7 +251,7 @@ impl Discologue {
 impl Library {
     fn add(&mut self, conversation: &Gd<DiscoConversation>, content: &Conversation) {
         if !self.conversations.contains_key(&content.id) {
-            self.game.add(content);
+            self.game.add(&content.voices, &content.state_variables);
             self.conversations.insert(content.id.clone(), conversation.clone());
         }
     }

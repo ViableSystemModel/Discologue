@@ -1,96 +1,8 @@
-import { sign } from "node:crypto";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
-import { deflateSync, crc32 } from "node:zlib";
-import { afterAll, expect, inject, test, vi } from "vitest";
-import { openConversation, type ConversationState, type Presence } from "../src/backend/conversation";
-import { connectWorkspace, EMPTY_WORKSPACE, type Workspace } from "../src/backend/workspace";
-import { newStoredId, type PassageNode } from "../src/domain/schema";
+import { expect, test } from "vitest";
+import { newStoredId } from "../src/domain/schema";
 import { DbConnection } from "../src/spacetime_bindings";
-
-const server = { uri: inject("uri"), database: inject("database") };
-const closers: (() => void)[] = [];
-afterAll(() => closers.forEach((close) => close()));
-
-const waitFor = <T>(check: () => T) => vi.waitFor(check, { timeout: 5_000, interval: 10 });
-
-function tokenFor(person: string) {
-  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const now = Math.floor(Date.now() / 1000);
-  const body = `${encode({ alg: "ES256", typ: "JWT" })}.${encode({
-    iss: inject("issuer"), sub: `user_${person}`, aud: [], iat: now, exp: now + 3600,
-  })}`;
-  const signature = sign("sha256", Buffer.from(body), { key: inject("signingKey"), dsaEncoding: "ieee-p1363" });
-  return `${body}.${signature.toString("base64url")}`;
-}
-
-/** Someone with the workspace pages open. */
-async function signIn(displayName: string) {
-  const person = { token: tokenFor(displayName.toLowerCase()), profile: { displayName } };
-  const view = { data: EMPTY_WORKSPACE as Workspace, ready: false, errors: [] as string[] };
-  const session = connectWorkspace({ ...server, ...person }, {
-    data: (data) => Object.assign(view, { data, ready: true }),
-    error: (message) => view.errors.push(message),
-  });
-  closers.push(session.close);
-  await waitFor(() => expect(view).toMatchObject({ ready: true, errors: [] }));
-  return { ...person, view, ask: session.reducers };
-}
-
-/** Someone with the editor open. */
-function openEditor(person: { token: string; profile: { displayName: string } }, conversationId: bigint, uri = server.uri) {
-  const page = {
-    state: { phase: "loading" } as ConversationState,
-    presence: [] as Presence[],
-    notes: [] as string[],
-    problem: "",
-  };
-  const session = openConversation({ ...server, uri, ...person, conversationId }, {
-    changed: (state) => (page.state = state),
-    presence: (presence) => (page.presence = presence),
-    note: (message) => page.notes.push(message),
-    error: (message) => (page.problem = message),
-  });
-  closers.push(session.close);
-  const open = () => {
-    if (page.state.phase !== "open") throw new Error(`The Conversation is ${page.state.phase}.`);
-    return page.state;
-  };
-  const passages = () => open().graph.nodes;
-  const setPassage = (id: string, change: Partial<PassageNode>) =>
-    session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => (node.id === id ? { ...node, ...change } : node)) }));
-  return {
-    ...session,
-    page,
-    open,
-    passages,
-    access: () => open().info.access.tag,
-    text: () => passages()[0]?.text,
-    setPassage,
-    setText: (id: string, text: string) => setPassage(id, { text }),
-  };
-}
-
-type SignedIn = Awaited<ReturnType<typeof signIn>>;
-
-/** Makes a Game, which comes with a Team, and a Conversation in it. */
-async function startGame(owner: SignedIn) {
-  await owner.ask.createGame({ name: "Harbor Lights" });
-  await waitFor(() => expect(owner.view.data.teams).toHaveLength(1));
-  const { teamId } = owner.view.data.teams[0];
-  await owner.ask.createConversation({ teamId, name: "Dockside" });
-  await waitFor(() => expect(owner.view.data.conversations).toHaveLength(1));
-  return { teamId, conversationId: owner.view.data.conversations[0].conversationId };
-}
-
-async function joinTeam(owner: SignedIn, teamId: bigint, joiner: SignedIn) {
-  await owner.ask.createTeamInvite({ teamId, access: { tag: "Write" }, recipientLabel: undefined });
-  const invite = await waitFor(() => {
-    const pending = owner.view.data.invites.find((each) => each.status.tag === "Pending");
-    expect(pending).toBeDefined();
-    return pending!;
-  });
-  await joiner.ask.acceptTeamInvite({ token: invite.token });
-}
+import { closers, joinTeam, openEditor, png, server, signIn, startGame, tokenFor, waitFor } from "./people";
 
 test("two people write together until one of them loses access", async () => {
   const ola = await signIn("Ola");
@@ -194,27 +106,6 @@ test("two people write together until one of them loses access", async () => {
 
   for (const { page } of [olasEditor, anasEditor]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
-
-/** A black picture. */
-function png(width: number, height: number) {
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const [length, check] = [Buffer.alloc(4), Buffer.alloc(4)];
-    length.writeUInt32BE(data.length);
-    check.writeUInt32BE(crc32(body));
-    return Buffer.concat([length, body, check]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header.set([8, 2], 8); // 8 bits each of red, green and blue.
-  return new Uint8Array(Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", deflateSync(Buffer.alloc(height * (1 + width * 3)))),
-    chunk("IEND", Buffer.alloc(0)),
-  ]));
-}
 
 test("Voices and State Variables are shared live, and portraits are checked", async () => {
   const [bo, cy] = await Promise.all([signIn("Bo"), signIn("Cy")]);

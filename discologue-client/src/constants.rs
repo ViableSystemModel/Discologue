@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use discologue_rules::{Conversation, Game, Scope, StateVariable};
+use discologue_rules::{Conversation, Game, Scope, SharedDefinitions, StateVariable};
 
 /// Constant names and what they hold, with a comment.
 type Constants = BTreeMap<String, (String, String)>;
@@ -12,9 +12,10 @@ type Constants = BTreeMap<String, (String, String)>;
 ///
 /// A class can't have the name of another class in the project, such as `Game`, but a constant can.
 /// So the classes have other names, and constants stand for them.
-pub fn script(conversations: &[Conversation], is_reserved: impl Fn(&str) -> bool) -> String {
+pub fn script(shared: Option<&SharedDefinitions>, conversations: &[Conversation], is_reserved: impl Fn(&str) -> bool) -> String {
     let mut game = Game::default();
-    conversations.iter().for_each(|conversation| game.add(conversation));
+    shared.iter().for_each(|shared| game.add(&shared.voices, &shared.state_variables));
+    conversations.iter().for_each(|each| game.add(&each.voices, &each.state_variables));
 
     let mut global = vec![];
     let mut by_voice: BTreeMap<&str, Vec<&StateVariable>> = BTreeMap::new();
@@ -137,7 +138,7 @@ mod tests {
                 variable("9", "os_", "global", ""),
             ],
         );
-        let made = script(&[warehouse, conversation("pier", &[days])], |name| name == "OS");
+        let made = script(None, &[warehouse.clone(), conversation("pier", &[days])], |name| name == "OS");
         let expected = r#"# Made by the Discologue plugin from the files in this folder. Changes to it are lost.
 class_name DiscoState
 
@@ -176,5 +177,11 @@ class _Conversation_warehouse_intro:
 	const DOOR_OPEN = "4"
 "#;
         assert_eq!(made, expected);
+
+        // Pulled, with what they share in a file of its own.
+        let (shared, own) = warehouse.state_variables.iter().cloned().partition(|each| each.scope != Scope::Conversation);
+        let shared = SharedDefinitions { id: "1".into(), name: String::new(), state_variables: shared, voices: warehouse.voices.clone() };
+        let warehouse = Conversation { state_variables: own, voices: vec![], ..warehouse };
+        assert_eq!(script(Some(&shared), &[warehouse], |name| name == "OS"), expected);
     }
 }

@@ -10,12 +10,12 @@ pub struct Game {
 }
 
 impl Game {
-    /// Adds those that a Conversation uses. Where it disagrees with what's already there, that stays.
-    pub fn add(&mut self, conversation: &Conversation) {
-        for voice in &conversation.voices {
+    /// Adds those from a file. Where it disagrees with what's already there, that stays.
+    pub fn add(&mut self, voices: &[Voice], variables: &[StateVariable]) {
+        for voice in voices {
             self.voices.entry(voice.id.clone()).or_insert_with(|| voice.clone());
         }
-        for variable in &conversation.state_variables {
+        for variable in variables {
             self.variables.entry(variable.id.clone()).or_insert_with(|| variable.clone());
         }
     }

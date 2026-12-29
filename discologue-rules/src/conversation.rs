@@ -1,11 +1,13 @@
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::{Condition, Kind, Value};
 
 const SCHEMA_VERSION: u32 = 4;
 
-/// What a file holds: a Conversation, with the Voices and State Variables it uses.
-#[derive(Clone, Debug, Deserialize)]
+/// What a Conversation's file holds. An exported one has the Voices and State Variables it uses. A
+/// pulled one has only its own State Variables, as the rest is in the Game's file.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Conversation {
     pub id: String,
@@ -20,21 +22,64 @@ pub struct Conversation {
     pub passages: Vec<Passage>,
 }
 
+/// What a pulled Game's own file holds: what its Conversations share.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedDefinitions {
+    /// Of the Game, as is the name.
+    pub id: String,
+    pub name: String,
+    pub state_variables: Vec<StateVariable>,
+    pub voices: Vec<Voice>,
+}
+
+impl SharedDefinitions {
+    /// Fails with a message for a developer.
+    pub fn from_json(json: &str) -> Result<Self, String> {
+        read(json, "This isn't a Game from Discologue")
+    }
+
+    pub fn to_json(&self) -> String {
+        write(self)
+    }
+}
+
+/// With the version of the format.
+fn write(content: &impl Serialize) -> String {
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Versioned<'a, Content> {
+        schema_version: u32,
+        #[serde(flatten)]
+        content: &'a Content,
+    }
+    let text = serde_json::to_string_pretty(&Versioned { schema_version: SCHEMA_VERSION, content });
+    text.expect("this only has what JSON can hold") + "\n"
+}
+
+fn read<Content: DeserializeOwned>(json: &str, otherwise: &str) -> Result<Content, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Version {
+        schema_version: u32,
+    }
+    let not_ours = |error: serde_json::Error| format!("{otherwise}: {error}");
+    let Version { schema_version } = serde_json::from_str(json).map_err(not_ours)?;
+    match schema_version {
+        SCHEMA_VERSION => serde_json::from_str(json).map_err(not_ours),
+        older if older < SCHEMA_VERSION => Err("This is from an older version of Discologue. Pull or export it again.".to_string()),
+        _ => Err("This is from a newer version of Discologue. Update the Discologue plugin.".to_string()),
+    }
+}
+
 impl Conversation {
     /// Fails with a message for a developer.
     pub fn from_json(json: &str) -> Result<Self, String> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Version {
-            schema_version: u32,
-        }
-        let not_ours = |error: serde_json::Error| format!("This isn't a Conversation from Discologue: {error}");
-        let Version { schema_version } = serde_json::from_str(json).map_err(not_ours)?;
-        match schema_version {
-            SCHEMA_VERSION => serde_json::from_str(json).map_err(not_ours),
-            older if older < SCHEMA_VERSION => Err("This is from an older version of Discologue. Export it again.".to_string()),
-            _ => Err("This is from a newer version of Discologue. Update the Discologue plugin.".to_string()),
-        }
+        read(json, "This isn't a Conversation from Discologue")
+    }
+
+    pub fn to_json(&self) -> String {
+        write(self)
     }
 
     pub fn passage(&self, id: &str) -> Option<&Passage> {
@@ -42,7 +87,7 @@ impl Conversation {
     }
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Voice {
     pub id: String,
@@ -50,13 +95,16 @@ pub struct Voice {
     pub name: String,
     /// What game code calls it. Unique within the Game.
     pub identifier: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
     /// Such as `#5cb0d6`.
     pub color: String,
+    /// The picture's file, from the folder that the Game's file is in. Exported files don't have it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StateVariable {
     pub id: String,
@@ -65,15 +113,17 @@ pub struct StateVariable {
     pub kind: Kind,
     pub scope: Scope,
     /// The Voice it belongs to, when character-scoped.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_id: Option<String>,
     pub default_value: Value,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enum_values: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
     /// Returns to its default each time the Conversation starts. Only when conversation-scoped.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub auto_reset: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub deleted: Option<Deleted>,
 }
 
@@ -87,7 +137,7 @@ impl StateVariable {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Scope {
     Global,
@@ -96,14 +146,14 @@ pub enum Scope {
 }
 
 /// Whether it was deleted by itself, or went away with its Voice.
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Deleted {
     Itself,
     Voice,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Passage {
     pub id: String,
@@ -112,12 +162,12 @@ pub struct Passage {
     pub voice_id: Option<String>,
     pub text: String,
     /// Only a label.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub skill_check: String,
     pub options: Vec<ResponseOption>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResponseOption {
     pub id: String,
@@ -125,17 +175,18 @@ pub struct ResponseOption {
     pub text: String,
     /// None when it ends the Conversation.
     pub target_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<Condition>,
     /// While its Condition isn't met, players don't see it at all. Otherwise they see it as locked.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub hide_when_unmet: bool,
     pub mutations: Vec<Mutation>,
     pub signals: Vec<Signal>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tone_tag: String,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mutation {
     /// None while unfinished.
@@ -145,7 +196,7 @@ pub struct Mutation {
     pub value: Value,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum MutationOp {
     Set,
@@ -153,14 +204,18 @@ pub enum MutationOp {
     Toggle,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Signal {
     pub name: String,
     pub fields: Vec<SignalField>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SignalField {
     pub name: String,
     pub value: Value,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }

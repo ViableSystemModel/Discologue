@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use discologue_rules::Conversation;
+use discologue_rules::{Conversation, SharedDefinitions};
 use godot::classes::file_access::ModeFlags;
 use godot::classes::resource_loader::CacheMode;
 use godot::classes::{FileAccess, IResourceFormatLoader, ResourceLoader};
@@ -38,8 +38,19 @@ impl DiscoConversation {
 
 /// Fails with a message that says which file it is.
 pub fn read(path: &GString) -> Result<Conversation, String> {
+    read_as(path, Conversation::from_json)
+}
+
+/// What the Game's Conversations share. None when it was never Pulled, as exported files have their
+/// own.
+pub fn read_shared() -> Result<Option<SharedDefinitions>, String> {
+    let path = GString::from(&format!("{FOLDER}game.json"));
+    if FileAccess::file_exists(&path) { read_as(&path, SharedDefinitions::from_json).map(Some) } else { Ok(None) }
+}
+
+fn read_as<Content>(path: &GString, parse: impl FnOnce(&str) -> Result<Content, String>) -> Result<Content, String> {
     let file = FileAccess::open(path, ModeFlags::READ).ok_or_else(|| format!("{path}: can't be opened."))?;
-    Conversation::from_json(&file.get_as_text().to_string()).map_err(|error| format!("{path}: {error}"))
+    parse(&file.get_as_text().to_string()).map_err(|error| format!("{path}: {error}"))
 }
 
 /// Lets Godot treat `.disco` files as resources.

@@ -51,7 +51,7 @@ function cmd-spacetime-generate {
     set +a
   fi
   spacetime generate \
-    --out-dir ./discologue-client/spacetime_bindings \
+    --out-dir ./discologue-pull/spacetime_bindings \
     --lang rs \
     --module-path ./discologue-server \
     $@
@@ -114,8 +114,10 @@ function cmd-check-server {
   AUTH_ISSUER_URL="https://sign-in.invalid" cargo test --manifest-path ./discologue-server/Cargo.toml $@
 }
 
-declare "check-live" "check that two people can edit together, on a throwaway local server"
+declare "check-live" "check that two people can edit together, and that a Pull has what they wrote, on a throwaway local server" "with GODOT, also check the plugin's panel: GODOT=~/Godot ./discocli check-live"
 function cmd-check-live {
+  cargo build --example pull --manifest-path ./discologue-pull/Cargo.toml
+  [[ -n "${GODOT:-}" ]] && put-plugin ./godot debug
   pnpm --dir ./discologue-editor exec vitest run --config vitest.live.config.ts $@
 }
 
@@ -135,7 +137,8 @@ function cmd-godot-install {
 function put-plugin {
   local addon="$1/addons/discologue" profile="$2" library
   local options=(--manifest-path ./discologue-client/Cargo.toml)
-  [[ "$profile" == release ]] && options+=(--release)
+  # A finished game never connects to Discologue, so it doesn't get what does.
+  [[ "$profile" == release ]] && options+=(--release --no-default-features)
   cargo build "${options[@]}"
 
   mkdir -p "$addon/bin/$profile"
@@ -153,6 +156,7 @@ declare "check-godot" "test the rules for playing and the Godot plugin" "GODOT i
 function cmd-check-godot {
   local godot="${GODOT:-godot}"
   cargo test --manifest-path ./discologue-rules/Cargo.toml
+  cargo test --manifest-path ./discologue-pull/Cargo.toml
   cargo test --manifest-path ./discologue-client/Cargo.toml
   put-plugin ./godot debug
   # Godot crashes when it quits after finding a plugin for the first time, so tell it where it is.
