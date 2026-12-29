@@ -19,7 +19,7 @@ export function PageShell(props: PageShellProps) {
     }`;
 
   return (
-    <div class="flex h-screen w-screen flex-col overflow-hidden bg-ink-950 text-bone-100">
+    <div class="flex h-dvh w-screen flex-col overflow-hidden bg-ink-950 text-bone-100">
       <header class="z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-bone-300/14 bg-ink-900/95 px-4 backdrop-blur">
         <div class="flex min-w-0 items-center gap-3">
           <a href="/" class="flex shrink-0 items-center gap-2 transition hover:opacity-85">

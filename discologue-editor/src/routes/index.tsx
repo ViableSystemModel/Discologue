@@ -462,7 +462,7 @@ export default function Home() {
   };
 
   return (
-    <div class="flex h-screen w-screen flex-col overflow-hidden bg-ink-950 text-bone-100">
+    <div class="flex h-dvh w-screen flex-col overflow-hidden bg-ink-950 text-bone-100">
       {/* Top Archival Toolbar */}
       <header class="z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-bone-300/14 bg-ink-900/95 px-4 backdrop-blur max-[720px]:h-auto max-[720px]:flex-wrap max-[720px]:gap-2 max-[720px]:px-2 max-[720px]:py-2">
         <div class="flex min-w-0 items-center gap-3 max-[720px]:w-full">

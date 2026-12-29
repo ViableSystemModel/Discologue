@@ -82,7 +82,7 @@ body {
 
 .loading-shell {
   display: flex;
-  height: 100vh;
+  height: 100dvh;
   align-items: center;
   justify-content: center;
   background: var(--background);
@@ -94,7 +94,6 @@ body {
 
 /* Canvas dot grid & atmospheric vignette */
 .graph-canvas-bg {
-  touch-action: none;
   background-color: var(--palette-ink-950);
   background-image:
     radial-gradient(ellipse 80% 70% at 50% 45%, rgba(123, 103, 69, 0.08), transparent 72%),

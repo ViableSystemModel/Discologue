@@ -296,7 +296,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
   return (
     <div
       ref={containerRef}
-      class={`graph-canvas-bg relative h-full w-full flex-1 overflow-hidden select-none ${
+      class={`graph-canvas-bg relative h-full w-full flex-1 touch-none overflow-hidden select-none ${
         dragKind() === "view" ? "cursor-grabbing" : dragKind() === "link" ? "cursor-crosshair" : "cursor-default"
       }`}
       style={{
