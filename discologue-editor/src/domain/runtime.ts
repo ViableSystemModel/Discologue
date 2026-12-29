@@ -1,128 +1,33 @@
 import { Effect, Layer, ManagedRuntime, Schema } from "effect";
-import {
-  type ConversationGraph,
-  ConversationGraphSchema,
-  type GodotSignalEvent,
-  type GraphDiagnostic,
-  type ResponseOption,
-  type StateValue,
-  type StateVariable,
-  conversationForExport,
-} from "./schema";
-import {
-  GraphValidator,
-  GraphValidatorLive,
-  SignalBus,
-  SignalBusLive,
-  StateStore,
-  type StateValues,
-  makeStateStoreLayer,
-} from "./services";
+import { Playtest } from "../playtest/playtest";
+import { type ConversationGraph, type GraphDiagnostic, ConversationGraphSchema, conversationForExport } from "./schema";
+import { GraphValidator } from "./validator";
 
-export interface OptionExecutionResult {
-  readonly nextState: StateValues;
-  readonly emittedSignals: ReadonlyArray<GodotSignalEvent>;
-  readonly nextLog: ReadonlyArray<GodotSignalEvent>;
-  readonly nextNodeId: string | null;
-}
+/** Runs the Effect services of the editor for the page, which isn't written with Effect. */
+export function createEditorRuntime() {
+  const runtime = ManagedRuntime.make(Layer.merge(Playtest.layer, GraphValidator.layer));
 
-/**
- * Dedicated Effect 4 ManagedRuntime combining the schema-typed KV StateStore,
- * Godot SignalBus, and GraphValidator layers for an editing/playtest session.
- */
-export function createDialogueRuntime(initialVariables: ReadonlyArray<StateVariable>) {
-  const AppLayer = Layer.mergeAll(
-    makeStateStoreLayer(initialVariables),
-    SignalBusLive,
-    GraphValidatorLive
-  );
-
-  const runtime = ManagedRuntime.make(AppLayer);
-
-  const executeOption = (sourceNodeId: string, option: ResponseOption) =>
-    runtime.runPromise(
-      Effect.gen(function* () {
-        const store = yield* StateStore;
-        const bus = yield* SignalBus;
-
-        const nextState = yield* store.applyMutations(option.mutations);
-
-        const emittedSignals: GodotSignalEvent[] = [];
-        for (const sig of option.signals) {
-          if (!sig.name.trim()) continue;
-          const event = yield* bus.emit({
-            signal: sig,
-            sourceNodeId,
-            sourceOptionId: option.id,
-            sourceOptionText: option.text,
-          });
-          emittedSignals.push(event);
-        }
-
-        const nextLog = yield* bus.getLog;
-
-        return {
-          nextState,
-          emittedSignals,
-          nextLog,
-          nextNodeId: option.targetId,
-        } satisfies OptionExecutionResult;
-      })
-    );
-
-  const syncVariables = (variables: ReadonlyArray<StateVariable>) =>
-    runtime.runPromise(StateStore.use((store) => store.syncVariables(variables)));
-
-  const setValue = (variableId: string, value: StateValue) =>
-    runtime.runPromise(StateStore.use((store) => store.set(variableId, value)));
-
-  /** Starts a new playthrough. */
-  const resetSession = (variables: ReadonlyArray<StateVariable>) =>
-    runtime.runPromise(
-      Effect.gen(function* () {
-        const store = yield* StateStore;
-        const bus = yield* SignalBus;
-        const state = yield* store.reset(variables);
-        yield* bus.clear;
-        return { state, log: [] as ReadonlyArray<GodotSignalEvent> };
-      })
-    );
-
-  /** Starts the Conversation again in the same playthrough. */
-  const revisit = () => runtime.runPromise(StateStore.use((store) => store.revisit));
-
-  const clearSignals = () =>
-    runtime.runPromise(
-      Effect.gen(function* () {
-        const bus = yield* SignalBus;
-        yield* bus.clear;
-      })
-    );
-
-  const validateGraph = (graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> =>
-    runtime.runSync(
-      Effect.gen(function* () {
-        const validator = yield* GraphValidator;
-        return yield* validator.validate(graph);
-      })
-    );
-
-  const encodeGraphJson = (graph: ConversationGraph): Promise<string> =>
-    runtime.runPromise(
-      Schema.encodeUnknownEffect(ConversationGraphSchema)(conversationForExport(graph)).pipe(
-        Effect.map((encoded) => JSON.stringify(encoded, null, 2))
-      )
-    );
+  /** Straight away, so that the next step always builds on this one. */
+  const play = <A>(step: (playtest: Playtest["Service"]) => Effect.Effect<A>): A =>
+    runtime.runSync(Playtest.use(step));
 
   return {
-    executeOption,
-    syncVariables,
-    setValue,
-    resetSession,
-    revisit,
-    clearSignals,
-    validateGraph,
-    encodeGraphJson,
+    /** Takes a step in the playtest. */
+    play,
+    /** Takes one that may be refused. */
+    tryPlay: <A, E>(step: (playtest: Playtest["Service"]) => Effect.Effect<A, E>) =>
+      play((playtest) => Effect.result(step(playtest))),
+
+    validateGraph: (graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> =>
+      runtime.runSync(GraphValidator.use((validator) => validator.validate(graph))),
+
+    encodeGraphJson: (graph: ConversationGraph): Promise<string> =>
+      runtime.runPromise(
+        Schema.encodeUnknownEffect(ConversationGraphSchema)(conversationForExport(graph)).pipe(
+          Effect.map((encoded) => JSON.stringify(encoded, null, 2))
+        )
+      ),
+
     dispose: () => runtime.dispose(),
   };
 }

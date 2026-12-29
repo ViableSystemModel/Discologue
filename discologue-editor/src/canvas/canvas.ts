@@ -276,6 +276,11 @@ export function createCanvas(on: CanvasHandlers) {
       if (!may && (drag?.kind === "cards" || drag?.kind === "link")) putBack();
     },
     select: (id: string | null) => select(id === null ? [] : [id]),
+    /** Glides just far enough to show a Passage. */
+    reveal: (id: string) => {
+      const card = cards.find((each) => each.id === id);
+      if (card && hasSize()) setView(reveal(state.view, screen, rectOf(card)), true);
+    },
     /** How tall a Passage is drawn. */
     heightOf: (id: string): number => cards.find((card) => card.id === id)?.height ?? USUAL_HEIGHT,
     /** A free place for a new Passage, near the middle of the view. Moves the view if it's outside. */

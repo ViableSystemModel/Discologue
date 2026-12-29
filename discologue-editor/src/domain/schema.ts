@@ -1,4 +1,4 @@
-import { Data, Schema } from "effect";
+import { Schema } from "effect";
 import {
   type KnownVariable,
   type StateValue,
@@ -12,13 +12,6 @@ import {
 } from "./expressions";
 
 export * from "./expressions";
-
-export class StateTypeError extends Data.TaggedError("StateTypeError")<{
-  readonly variableId: string;
-  readonly expected: string;
-  readonly received: unknown;
-  readonly message: string;
-}> {}
 
 export const StateMutationSchema = Schema.Struct({
   id: Schema.String,
@@ -134,16 +127,6 @@ export function conversationForExport({ deletedPassages: _, ...graph }: Conversa
   return { ...graph, stateVariables, voices: graph.voices.filter((voice) => usedVoices.has(voice.id)) };
 }
 
-export interface GodotSignalEvent {
-  id: string;
-  timestamp: string;
-  signalName: string;
-  payload: Record<string, StateValue>;
-  sourceNodeId: string;
-  sourceOptionId: string;
-  sourceOptionText: string;
-}
-
 export interface GraphDiagnostic {
   id: string;
   severity: "error" | "warning" | "info";
@@ -240,10 +223,6 @@ export function buildVariableMap(definitions: Definitions): VariableMap {
 /** The ones that can be used in something new. */
 export function usable<T extends { readonly deleted?: unknown }>(items: ReadonlyArray<T>): T[] {
   return items.filter((item) => !item.deleted);
-}
-
-export function buildInitialState(variables: ReadonlyArray<StateVariable>): Record<string, StateValue> {
-  return Object.fromEntries(usable(variables).map((variable) => [variable.id, variable.defaultValue]));
 }
 
 export function formatMutationSummary(m: StateMutation, variables: VariableMap): string {

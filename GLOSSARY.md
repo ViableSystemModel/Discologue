@@ -28,7 +28,7 @@ The source or identity associated with a **Passage** line, such as a character, 
 _Avoid_: Speaker
 
 **Passage**:
-A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
+A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**, and a Passage without any ends it too. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
 
 **Condition**:
 A rule evaluated against **State Variables** to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable was deleted, leaves the Response Option unavailable, even when negated. Text is compared without regard to upper and lower case.
@@ -40,10 +40,10 @@ A named value that **Conditions** check and **State Mutations** change. **Develo
 Said of a conversation-scoped **State Variable** that returns to its default each time its **Conversation** starts. Off unless chosen.
 
 **State Mutation**:
-A change to a **State Variable** caused by selecting a **Response Option**.
+A change to a **State Variable** caused by selecting a **Response Option**. One that can't be applied, because its State Variable was deleted or can no longer have the value, changes nothing and is flagged for attention. The others still apply.
 
 **Conversation Pause**:
-The wait after the game engine receives a **Passage** and before it resumes the **Conversation** by selecting a **Response Option** or ending the Conversation. Every received Passage pauses; pacing and continuation behavior belong to the game.
+The wait after the game engine receives a **Passage** and before it resumes the **Conversation** by selecting a **Response Option** or ending the Conversation. Every received Passage pauses; pacing and continuation behavior belong to the game. When a Passage has Response Options but none is available, the Conversation stays paused until the game changes that or ends it.
 
 **Response Option**:
 A possible continuation from a **Passage**, represented in the graph with a target **Passage** or a conversation-ending outcome. A player may select one, or the game engine may select one after the **Conversation** pauses.

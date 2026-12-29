@@ -1,0 +1,180 @@
+{
+  "scene": {
+    "schemaVersion": 3,
+    "title": "State Mutations",
+    "subtitle": "",
+    "startNodeId": "changes",
+    "stateVariables": [
+      {"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1},
+      {"id": "ready", "name": "ready", "type": "boolean", "scope": "global", "defaultValue": false},
+      {"id": "name", "name": "name", "type": "string", "scope": "global", "defaultValue": "Harbour Master"},
+      {"id": "mood", "name": "mood", "type": "enum", "scope": "global", "defaultValue": "calm", "enumValues": ["calm", "tense"]},
+      {"id": "gone", "name": "gone", "type": "boolean", "scope": "global", "defaultValue": true, "deleted": "itself"}
+    ],
+    "voices": [{"id": "mara", "name": "Mara", "color": "#5cb0d6"}],
+    "nodes": [
+      {
+        "id": "changes",
+        "title": "changes",
+        "voiceId": "mara",
+        "text": "This is changes.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "set",
+            "text": "set",
+            "targetId": "changes",
+            "mutations": [
+              {"id": "set-m1", "variableId": "trust", "op": "set", "value": 7},
+              {"id": "set-m2", "variableId": "ready", "op": "set", "value": true},
+              {"id": "set-m3", "variableId": "name", "op": "set", "value": "Ivo"},
+              {"id": "set-m4", "variableId": "mood", "op": "set", "value": "tense"}
+            ],
+            "signals": []
+          },
+          {
+            "id": "add",
+            "text": "add",
+            "targetId": "changes",
+            "mutations": [{"id": "add-m1", "variableId": "trust", "op": "increment", "value": 2.5}],
+            "signals": []
+          },
+          {
+            "id": "subtract",
+            "text": "subtract",
+            "targetId": "changes",
+            "mutations": [{"id": "subtract-m1", "variableId": "trust", "op": "increment", "value": -4}],
+            "signals": []
+          },
+          {
+            "id": "toggle",
+            "text": "toggle",
+            "targetId": "changes",
+            "mutations": [{"id": "toggle-m1", "variableId": "ready", "op": "toggle", "value": true}],
+            "signals": []
+          },
+          {
+            "id": "in-order",
+            "text": "in-order",
+            "targetId": "changes",
+            "mutations": [
+              {"id": "in-order-m1", "variableId": "trust", "op": "set", "value": 10},
+              {"id": "in-order-m2", "variableId": "trust", "op": "increment", "value": 5},
+              {"id": "in-order-m3", "variableId": "trust", "op": "increment", "value": 1},
+              {"id": "in-order-m4", "variableId": "ready", "op": "toggle", "value": true},
+              {"id": "in-order-m5", "variableId": "ready", "op": "toggle", "value": true}
+            ],
+            "signals": []
+          },
+          {
+            "id": "unlock",
+            "text": "unlock",
+            "targetId": "changes",
+            "mutations": [{"id": "unlock-m1", "variableId": "ready", "op": "set", "value": true}],
+            "signals": []
+          },
+          {
+            "id": "needs-ready",
+            "text": "needs-ready",
+            "targetId": "changes",
+            "condition": {"kind": "compare", "variableId": "ready", "op": "eq", "value": true},
+            "mutations": [],
+            "signals": []
+          }
+        ]
+      },
+      {
+        "id": "obstacles",
+        "title": "obstacles",
+        "voiceId": "mara",
+        "text": "This is obstacles.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "some-cant",
+            "text": "some-cant",
+            "targetId": "obstacles",
+            "mutations": [
+              {"id": "some-cant-m1", "variableId": null, "op": "set", "value": 5},
+              {"id": "some-cant-m2", "variableId": "gone", "op": "toggle", "value": true},
+              {"id": "some-cant-m3", "variableId": "nowhere", "op": "set", "value": 1},
+              {"id": "some-cant-m4", "variableId": "mood", "op": "set", "value": "furious"},
+              {"id": "some-cant-m5", "variableId": "trust", "op": "set", "value": "5"},
+              {"id": "some-cant-m6", "variableId": "trust", "op": "increment", "value": "5"},
+              {"id": "some-cant-m7", "variableId": "trust", "op": "toggle", "value": true},
+              {"id": "some-cant-m8", "variableId": "ready", "op": "increment", "value": 1},
+              {"id": "some-cant-m9", "variableId": "name", "op": "set", "value": 3},
+              {"id": "some-cant-m11", "variableId": "name", "op": "increment", "value": "Ivo"},
+              {"id": "some-cant-m10", "variableId": "trust", "op": "increment", "value": 1}
+            ],
+            "signals": []
+          },
+          {
+            "id": "huge",
+            "text": "huge",
+            "targetId": "obstacles",
+            "mutations": [
+              {"id": "huge-m1", "variableId": "trust", "op": "set", "value": 1.7e+308},
+              {"id": "huge-m2", "variableId": "trust", "op": "increment", "value": 1.7e+308}
+            ],
+            "signals": []
+          }
+        ]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "changes values",
+      "steps": [
+        {"do": "start", "expect": {"values": {"trust": 1, "ready": false, "name": "Harbour Master", "mood": "calm"}}},
+        {
+          "do": "choose",
+          "option": "set",
+          "expect": {"standing": "open", "passage": "changes", "values": {"trust": 7, "ready": true, "name": "Ivo", "mood": "tense"}}
+        },
+        {"do": "choose", "option": "add", "expect": {"values": {"trust": 9.5}}},
+        {"do": "choose", "option": "subtract", "expect": {"values": {"trust": 5.5}}},
+        {"do": "choose", "option": "toggle", "expect": {"values": {"ready": false}}},
+        {"do": "choose", "option": "toggle", "expect": {"values": {"ready": true}}}
+      ]
+    },
+    {
+      "name": "applies them in order",
+      "steps": [{"do": "start"}, {"do": "choose", "option": "in-order", "expect": {"values": {"trust": 16, "ready": false}}}]
+    },
+    {
+      "name": "applies them before the next Conditions are worked out",
+      "steps": [
+        {"do": "start", "expect": {"available": ["set", "add", "subtract", "toggle", "in-order", "unlock"]}},
+        {"do": "choose", "option": "unlock", "expect": {"available": ["set", "add", "subtract", "toggle", "in-order", "unlock", "needs-ready"]}}
+      ]
+    },
+    {
+      "name": "skips those that can't be applied, and applies the others",
+      "steps": [
+        {"do": "startAt", "passage": "obstacles"},
+        {
+          "do": "choose",
+          "option": "some-cant",
+          "expect": {"standing": "open", "values": {"trust": 2, "ready": false, "name": "Harbour Master", "mood": "calm"}}
+        },
+        {"do": "choose", "option": "huge", "expect": {"values": {"trust": 1.7e+308}}}
+      ]
+    },
+    {
+      "name": "doesn't change anything when a choice is refused",
+      "steps": [{"do": "start"}, {"do": "choose", "option": "needs-ready", "expect": {"refused": "locked", "values": {"trust": 1}}}]
+    },
+    {
+      "name": "refuses values that a State Variable can't have",
+      "steps": [
+        {"do": "start"},
+        {"do": "set", "variable": "trust", "value": "1", "expect": {"refused": "value", "values": {"trust": 1}}},
+        {"do": "set", "variable": "mood", "value": "furious", "expect": {"refused": "value", "values": {"mood": "calm"}}},
+        {"do": "set", "variable": "gone", "value": false, "expect": {"refused": "value"}},
+        {"do": "set", "variable": "nowhere", "value": 1, "expect": {"refused": "value"}}
+      ]
+    }
+  ]
+}

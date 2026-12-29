@@ -1,0 +1,136 @@
+import { Result } from "effect";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createEditorRuntime } from "../domain/runtime";
+import type { PassageNode, ResponseOption, StateVariable } from "../domain/schema";
+import { type Script, look } from "./rules";
+
+const option = (id: string, targetId: string | null, change: Partial<ResponseOption> = {}): ResponseOption =>
+  ({ id, text: id, targetId, mutations: [], signals: [], ...change });
+const passage = (id: string, options: ResponseOption[] = []): PassageNode =>
+  ({ id, title: id, voiceId: "7", text: `${id}?`, position: { x: 0, y: 0 }, options });
+const trust: StateVariable = { id: "1", name: "trust", type: "number", scope: "global", defaultValue: 1 };
+const mood: StateVariable = { id: "2", name: "mood", type: "enum", scope: "global", defaultValue: "calm", enumValues: ["calm", "tense"] };
+
+const more = { mutations: [{ id: "m", variableId: "1", op: "increment" as const, value: 1 }], signals: [{ id: "s", name: "trusted", fields: [] }] };
+const locked = { condition: { kind: "compare" as const, variableId: "1", op: "gt" as const, value: 9 } };
+const script: Script = {
+  startNodeId: "a",
+  nodes: [passage("a", [option("to-b", "b", more), option("locked", "b", locked)]), passage("b", [option("to-a", "a", more), option("end", null)])],
+  voices: [{ id: "7", name: "Mara", color: "#5cb0d6" }],
+  stateVariables: [trust, mood],
+};
+const withNodes = (update: (nodes: Script["nodes"]) => Script["nodes"]): Script => ({ ...script, nodes: update(script.nodes) });
+
+describe("the playtest", () => {
+  let runtime: ReturnType<typeof createEditorRuntime>;
+  beforeEach(() => { runtime = createEditorRuntime(); });
+  afterEach(() => runtime.dispose());
+
+  const attempt = (optionId: string, on = script) => runtime.tryPlay((playtest) => playtest.choose(on, optionId));
+  const choose = (...optionIds: string[]) => optionIds.map((id) => Result.getOrThrow(attempt(id))).at(-1)!;
+  const set = (id: string, value: string | number) => Result.getOrThrow(runtime.tryPlay((playtest) => playtest.setValue(script, id, value)));
+  const back = (index?: number) => runtime.play((playtest) => playtest.goBack(index));
+
+  it("keeps what was said, and what each choice emitted", () => {
+    const { path, signals } = choose("to-b", "to-a");
+    expect(path.map(({ voiceName, text, chosenText }) => [voiceName, text, chosenText])).toEqual([["Mara", "a?", "to-b"], ["Mara", "b?", "to-a"]]);
+    expect(path[1].emitted).toMatchObject([{ name: "trusted", optionText: "to-a" }]);
+    expect(signals.map(({ id }) => id)).toEqual([2, 1]);
+    expect(Math.abs(Date.now() - signals[0].time)).toBeLessThan(5000);
+  });
+
+  it("says why a choice is refused, and changes nothing", () => {
+    choose("to-b", "to-a");
+    expect(Result.getFailure(attempt("locked"))).toMatchObject({ value: { _tag: "OptionLocked", optionId: "locked", reason: "trust is 3 (need > 9)" } });
+    // Such as when a second click arrives after the first one was handled.
+    expect(Result.getFailure(attempt("to-a"))).toMatchObject({ value: { _tag: "OptionAbsent" } });
+    expect(Result.getFailure(runtime.tryPlay((playtest) => playtest.setValue(script, "2", "furious")))).toMatchObject({ value: { _tag: "ValueRefused" } });
+    expect(choose("to-b").path).toHaveLength(3);
+  });
+
+  it("takes back the last choice, with what it changed and emitted", () => {
+    const before = set("1", 5);
+    choose("to-b");
+    expect(back()).toEqual(before);
+    // There's nothing left to take back.
+    expect(back()).toEqual(before);
+  });
+
+  it("goes back to an earlier point, also from the end", () => {
+    const first = choose("to-b");
+    choose("to-a", "to-b", "end");
+    expect(back(1)).toEqual(first);
+    choose("end");
+    expect(look(back(), script).passageId).toBe("b");
+  });
+
+  it("doesn't bring back Signals that were cleared", () => {
+    choose("to-b", "to-a");
+    runtime.play((playtest) => playtest.clearSignals);
+    expect(back().signals).toEqual([]);
+  });
+
+  it("puts values back without going anywhere", () => {
+    choose("to-b");
+    const reset = runtime.play((playtest) => playtest.resetValues);
+    expect(look(reset, script)).toMatchObject({ passageId: "b", values: { 1: 1, 2: "calm" } });
+    expect(reset.path).toHaveLength(1);
+    expect(reset.signals).toHaveLength(1);
+  });
+
+  it("clears the transcript when it goes elsewhere", () => {
+    choose("to-b");
+    expect(runtime.play((playtest) => playtest.startAt("b")).path).toEqual([]);
+    choose("to-a");
+    const again = runtime.play((playtest) => playtest.startAgain(script));
+    expect(again).toMatchObject({ path: [], values: { 1: 3 } });
+    expect(again.signals).toHaveLength(2);
+    expect(runtime.play((playtest) => playtest.restart)).toEqual({ at: { kind: "start" }, path: [], signals: [], values: {} });
+  });
+
+  it("keeps only the latest Signals", () => {
+    const many = withNodes(() => [passage("a", [option("loop", "a", more)])]);
+    for (let i = 0; i < 90; i++) attempt("loop", many);
+    const { signals } = back();
+    expect(signals).toHaveLength(80);
+    expect(signals[0].id).toBe(89);
+  });
+
+  describe("while the Conversation changes", () => {
+    it("follows the current Passage, but not what was said", () => {
+      const play = choose("to-b");
+      const edited = withNodes((nodes) => nodes.map((node) => ({ ...node, text: "New", options: [option("other", null)] })));
+      expect(look(play, edited)).toMatchObject({ passage: { text: "New" }, choices: [{ option: { id: "other" } }] });
+      expect(play.path[0].text).toBe("a?");
+      expect(Result.isFailure(attempt("to-a", edited))).toBe(true);
+    });
+
+    it("starts at the Entry Point as it is now", () => {
+      const play = runtime.play((playtest) => playtest.restart);
+      expect(look(play, { ...script, startNodeId: "b" }).passageId).toBe("b");
+    });
+
+    it("says so when the current Passage is deleted, and can still go back", () => {
+      const play = choose("to-b");
+      const without = withNodes((nodes) => nodes.filter(({ id }) => id !== "b"));
+      expect(look(play, without)).toMatchObject({ standing: "missing", passageId: "b", choices: [] });
+      expect(look(back(), without)).toMatchObject({ standing: "open", passageId: "a" });
+    });
+
+    it("keeps the values that still fit their State Variable", () => {
+      set("1", 7);
+      const play = set("2", "tense");
+      const values = (stateVariables: StateVariable[]) => look(play, { ...script, stateVariables }).values;
+      const ready: StateVariable = { ...trust, id: "3", type: "boolean", defaultValue: true };
+      expect(values([{ ...trust, name: "faith" }, { ...mood, enumValues: ["calm"] }, ready])).toEqual({ 1: 7, 2: "calm", 3: true });
+      expect(values([{ ...trust, deleted: "itself" }, mood])).toEqual({ 2: "tense" });
+    });
+
+    it("doesn't change a State Variable that's deleted, not even for when it's restored", () => {
+      const deleted: Script = { ...script, stateVariables: [{ ...trust, deleted: "itself" }, mood] };
+      const set = { mutations: [{ id: "m", variableId: "1", op: "set" as const, value: 5 }] };
+      const play = Result.getOrThrow(attempt("to-b", { ...deleted, nodes: [passage("a", [option("to-b", "b", set)])] }));
+      expect(look(play, script).values).toMatchObject({ 1: 1 });
+    });
+  });
+});

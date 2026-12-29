@@ -16,7 +16,6 @@ import {
   User,
 } from "@lucide/solid";
 import {
-  type GodotSignalEvent,
   type GraphDiagnostic,
   type StateValue,
   type StateVariable,
@@ -27,6 +26,7 @@ import {
   formatGdscriptEmit,
   usable,
 } from "~/domain/schema";
+import type { EmittedSignal, Values } from "~/playtest/rules";
 import type { NewStateVariable, Place, Presence, StateVariableChange } from "~/backend/conversation";
 import { createTask } from "~/lib/task";
 import { DeletedList } from "./DeletedList";
@@ -42,8 +42,9 @@ interface StateAndSignalsPanelProps {
   canWriteGame: boolean;
   stateVariables: ReadonlyArray<StateVariable>;
   voices: ReadonlyArray<Voice>;
-  kvState: Record<string, StateValue>;
-  signalLog: ReadonlyArray<GodotSignalEvent>;
+  /** As they are in the playtest. */
+  values: Values;
+  signals: ReadonlyArray<EmittedSignal>;
   diagnostics: ReadonlyArray<GraphDiagnostic>;
   presence: ReadonlyArray<Presence>;
   onPlace: (place: Place | undefined) => void;
@@ -52,10 +53,13 @@ interface StateAndSignalsPanelProps {
   onDeleteVariable: (variableId: string) => Promise<void>;
   onRestoreVariable: (variableId: string) => Promise<void>;
   onSetValue: (variableId: string, value: StateValue) => void;
-  onResetSession: () => void;
+  onResetValues: () => void;
   onClearSignals: () => void;
   onSelectNode: (nodeId: string) => void;
 }
+
+const timeOfDay = (time: number) =>
+  new Date(time).toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
   /** A State Variable's id, or "new". */
@@ -144,7 +148,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
   const renderVarRow = (def: () => StateVariable) => {
     const meta = () => STATE_TYPE_META[def().type];
     const currentValue = () =>
-      props.kvState[def().id] ?? def().defaultValue;
+      props.values[def().id] ?? def().defaultValue;
 
     return (
       <>
@@ -278,8 +282,8 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
             <button
               type="button"
               class="inline-flex items-center gap-1 font-mono text-sm text-bone-300 hover:text-brass-400"
-              onClick={() => props.onResetSession()}
-              title="Reset runtime values to schema defaults"
+              onClick={() => props.onResetValues()}
+              title="Put every value in the playtest back at its default"
             >
               <RotateCcw class="h-3.5 w-3.5" />
               Reset
@@ -409,7 +413,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
               Godot Signal Bus
             </h3>
             <span class="rounded-[2px] bg-ink-800 px-1.5 py-0.5 font-mono text-sm text-brass-400">
-              {props.signalLog.length}
+              {props.signals.length}
             </span>
           </div>
           <button
@@ -423,7 +427,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
         </div>
 
         <Show
-          when={props.signalLog.length > 0}
+          when={props.signals.length > 0}
           fallback={
             <div class="rounded-[2px] border border-dashed border-bone-300/20 bg-ink-950/50 px-3 py-4 text-center font-mono text-sm text-bone-400">
               No signals emitted yet.
@@ -433,22 +437,22 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
           }
         >
           <div class="space-y-2">
-            <For each={props.signalLog}>
-              {(evt) => (
+            <For each={props.signals} keyed={(signal) => signal.id}>
+              {(signal) => (
                 <div class="rounded-[2px] border border-brass-400/25 bg-ink-950/90 p-2.5 space-y-1.5">
                   <div class="flex items-center justify-between gap-2">
                     <span class="truncate font-mono text-sm font-medium text-brass-400">
-                      {evt.signalName}
+                      {signal().name}
                     </span>
                     <span class="shrink-0 font-mono text-sm text-bone-400">
-                      {evt.timestamp}
+                      {timeOfDay(signal().time)}
                     </span>
                   </div>
                   <code class="block overflow-x-auto rounded-[2px] bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200">
-                    {formatGdscriptEmit(evt.signalName, evt.payload)}
+                    {formatGdscriptEmit(signal().name, signal().payload)}
                   </code>
                   <div class="truncate font-mono text-sm text-bone-400">
-                    from "{evt.sourceOptionText.slice(0, 34)}"
+                    from "{(signal().optionText || "Continue…").slice(0, 34)}"
                   </div>
                 </div>
               )}
@@ -478,26 +482,29 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
           }
         >
           <div class="space-y-1.5">
-            <For each={props.diagnostics}>
+            <For each={props.diagnostics} keyed={(diag) => diag.id}>
               {(diag) => (
                 <button
                   type="button"
                   class={`flex w-full items-start gap-2 rounded-[2px] border px-3 py-2 text-left transition hover:brightness-110 ${
-                    diag.severity === "error"
+                    diag().severity === "error"
                       ? "border-vermilion-400/45 bg-vermilion-500/12 text-vermilion-400"
-                      : diag.severity === "warning"
+                      : diag().severity === "warning"
                         ? "border-brass-400/40 bg-brass-500/12 text-brass-400"
                         : "border-bone-400/25 bg-ink-950/75 text-bone-200"
                   }`}
-                  onClick={() => diag.nodeId && props.onSelectNode(diag.nodeId)}
+                  onClick={() => {
+                    const { nodeId } = diag();
+                    if (nodeId) props.onSelectNode(nodeId);
+                  }}
                 >
                   <Show
-                    when={diag.severity !== "info"}
+                    when={diag().severity !== "info"}
                     fallback={<Info class="mt-0.5 h-4 w-4 shrink-0" />}
                   >
                     <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0" />
                   </Show>
-                  <span class="text-sm leading-[1.45]">{diag.message}</span>
+                  <span class="text-sm leading-[1.45]">{diag().message}</span>
                 </button>
               )}
             </For>

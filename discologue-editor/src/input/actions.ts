@@ -33,6 +33,11 @@ export const ACTIONS = {
   addPassage: { label: "Add a Passage", takes: "press", button: true },
   deleteSelected: { label: "Delete what's selected", takes: "press", button: true },
   autoLayout: { label: "Arrange Passages left to right", takes: "press", button: true },
+
+  togglePlaytest: { label: "Open or leave the playtest", takes: "press", button: true },
+  undoChoice: { label: "Take back the last choice in the playtest", takes: "press", button: true },
+  playAgain: { label: "Play the Conversation again", takes: "press", button: true },
+  restartPlaytest: { label: "Start a new playthrough", takes: "press", button: true },
 } as const satisfies Record<string, { label: string; takes: Takes; button?: true }>;
 
 export type Takes = "press" | "drag" | "scroll" | "pinch";

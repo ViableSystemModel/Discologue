@@ -67,6 +67,11 @@ export const DEFAULT_BINDINGS: Bindings = {
   addPassage: [],
   deleteSelected: ["Delete", "Backspace"],
   autoLayout: [],
+
+  togglePlaytest: [],
+  undoChoice: [],
+  playAgain: [],
+  restartPlaytest: [],
 };
 
 export type ParsedInput = { held: string; what: string; where?: string; takes: Takes };

@@ -1,0 +1,60 @@
+{
+  "scene": {
+    "schemaVersion": 3,
+    "title": "Signals",
+    "subtitle": "",
+    "startNodeId": "deal",
+    "stateVariables": [{"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1}],
+    "voices": [{"id": "mara", "name": "Mara", "color": "#5cb0d6"}],
+    "nodes": [
+      {
+        "id": "deal",
+        "title": "deal",
+        "voiceId": "mara",
+        "text": "This is deal.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "agree",
+            "text": "agree",
+            "targetId": "deal",
+            "mutations": [{"id": "agree-m1", "variableId": "trust", "op": "increment", "value": 1}],
+            "signals": [
+              {
+                "id": "agree-s1",
+                "name": " deal_made ",
+                "fields": [{"name": "price", "value": 40}, {"name": " with ", "value": "Mara"}, {"name": "final", "value": true}, {"name": "", "value": "ignored"}]
+              },
+              {"id": "agree-s2", "name": "", "fields": [{"name": "lost", "value": 1}]},
+              {"id": "agree-s3", "name": "door_opened", "fields": []}
+            ]
+          },
+          {"id": "wait", "text": "wait", "targetId": "deal", "mutations": [], "signals": []},
+          {
+            "id": "bribe",
+            "text": "bribe",
+            "targetId": "deal",
+            "condition": {"kind": "compare", "variableId": "trust", "op": "gt", "value": 5},
+            "mutations": [],
+            "signals": [{"id": "bribe-s1", "name": "bribed", "fields": []}]
+          }
+        ]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "emits Signals in order, with their fields",
+      "steps": [
+        {"do": "start", "expect": {"emits": []}},
+        {
+          "do": "choose",
+          "option": "agree",
+          "expect": {"emits": [{"name": "deal_made", "payload": {"price": 40, "final": true, "with": "Mara"}}, {"name": "door_opened", "payload": {}}]}
+        },
+        {"do": "choose", "option": "wait", "expect": {"emits": []}},
+        {"do": "choose", "option": "bribe", "expect": {"refused": "locked", "emits": []}}
+      ]
+    }
+  ]
+}

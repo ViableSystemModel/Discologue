@@ -49,7 +49,8 @@ interface GraphCanvasProps {
   presence: Record<string, Presence[]>;
   playtestActive: boolean;
   playtestNodeId: string | null;
-  lastTraversedEdge: { nodeId: string; optionId: string } | null;
+  /** The last one in the playtest. */
+  lastChoice?: { passageId: string; optionId: string };
   diagnosticNodeIds: Set<string>;
   /** Told what's drawn and how large it is. */
   canvas: Canvas;
@@ -228,7 +229,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const single = picked.size === 1 ? selection()[0] : undefined;
     const line = selectedLine();
     const hovered = hoveredEdgeKey();
-    const traversed = props.lastTraversedEdge;
+    const traversed = props.lastChoice;
 
     for (const node of props.graph.nodes) {
       const voice = voices.get(node.voiceId ?? "");
@@ -246,7 +247,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         const { path, mid } = linkCurve(start, end);
 
         const isActiveTraversed =
-          traversed?.nodeId === node.id && traversed?.optionId === option.id;
+          traversed?.passageId === node.id && traversed?.optionId === option.id;
         const isSelected =
           single === node.id || single === target.id;
 
@@ -596,8 +597,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
                         const targetTitle = () => titles().get(option().targetId ?? "") ?? "a missing Passage";
                         const targetIsGone = () => hasLink() && !nodeMap().has(option().targetId!);
                                                 const isTraversed = () =>
-                          props.lastTraversedEdge?.nodeId === node().id &&
-                          props.lastTraversedEdge?.optionId === option().id;
+                          props.lastChoice?.passageId === node().id &&
+                          props.lastChoice?.optionId === option().id;
 
                         return (
                           <div

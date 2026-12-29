@@ -1,0 +1,79 @@
+import { Clock, Context, Effect, Layer, Ref, Schema } from "effect";
+import { type StateValue, StateValueSchema } from "../domain/schema";
+import {
+  type Playthrough,
+  type Script,
+  BEGINNING,
+  choose,
+  clearSignals,
+  goBack,
+  resetValues,
+  setValue,
+  startAgain,
+  startAt,
+} from "./rules";
+
+/** Its Condition isn't met. */
+export class OptionLocked extends Schema.TaggedError<OptionLocked>()("OptionLocked", {
+  optionId: Schema.String,
+  /** Which part of its Condition isn't met. */
+  reason: Schema.String,
+}) {}
+
+/** The current Passage doesn't have it, or no longer. */
+export class OptionAbsent extends Schema.TaggedError<OptionAbsent>()("OptionAbsent", {
+  optionId: Schema.String,
+}) {}
+
+/** The State Variable can't have this value, or is gone. */
+export class ValueRefused extends Schema.TaggedError<ValueRefused>()("ValueRefused", {
+  variableId: Schema.String,
+  value: StateValueSchema,
+}) {}
+
+/**
+ * Holds the playthrough of a playtest and applies the rules to it. The Conversation may change
+ * while it's played, so each step takes it as it is now. Every step gives the new playthrough, and
+ * one that fails changes nothing.
+ */
+export class Playtest extends Context.Service<Playtest, {
+  choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionLocked | OptionAbsent>;
+  /** Undoes a choice and all those after it. The last one, unless told which. */
+  goBack(index?: number): Effect.Effect<Playthrough>;
+  /** A new playthrough. */
+  restart: Effect.Effect<Playthrough>;
+  /** The Conversation again in the same playthrough. */
+  startAgain(script: Script): Effect.Effect<Playthrough>;
+  startAt(passageId: string): Effect.Effect<Playthrough>;
+  setValue(script: Script, variableId: string, value: StateValue): Effect.Effect<Playthrough, ValueRefused>;
+  resetValues: Effect.Effect<Playthrough>;
+  clearSignals: Effect.Effect<Playthrough>;
+}>()("discologue/playtest/Playtest") {
+  static readonly layer = Layer.effect(
+    Playtest,
+    Effect.gen(function* () {
+      const playthrough = yield* Ref.make(BEGINNING);
+      const update = (step: (play: Playthrough) => Playthrough) => Ref.updateAndGet(playthrough, step);
+
+      return Playtest.of({
+        choose: Effect.fnUntraced(function* (script, optionId) {
+          const now = yield* Clock.currentTimeMillis;
+          const next = choose(yield* Ref.get(playthrough), script, optionId, now);
+          if (!("refused" in next)) return yield* update(() => next);
+          if (next.refused === "locked") return yield* new OptionLocked({ optionId, reason: next.reason });
+          return yield* new OptionAbsent({ optionId });
+        }),
+        goBack: (index) => update((play) => goBack(play, index)),
+        restart: update(() => BEGINNING),
+        startAgain: (script) => update((play) => startAgain(play, script)),
+        startAt: (passageId) => update((play) => startAt(play, passageId)),
+        setValue: Effect.fnUntraced(function* (script, variableId, value) {
+          const next = setValue(yield* Ref.get(playthrough), script, variableId, value);
+          return next ? yield* update(() => next) : yield* new ValueRefused({ variableId, value });
+        }),
+        resetValues: update(resetValues),
+        clearSignals: update(clearSignals),
+      });
+    })
+  );
+}

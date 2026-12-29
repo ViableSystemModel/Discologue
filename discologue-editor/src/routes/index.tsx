@@ -7,6 +7,7 @@ import {
   Show,
 } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
+import { Result } from "effect";
 import {
   AlertTriangle,
   Database,
@@ -27,26 +28,24 @@ import {
 } from "@lucide/solid";
 import {
   type ConversationGraph,
-  type GodotSignalEvent,
   type PassageNode,
   type Position,
-  type ResponseOption,
   type Scene,
-  type StateValue,
   MAX_LABEL_LENGTH,
   newStoredId,
   usable,
 } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { computeAutoLayout } from "~/domain/layout";
-import { createDialogueRuntime } from "~/domain/runtime";
+import { createEditorRuntime } from "~/domain/runtime";
+import { type EmittedSignal, type Playthrough, BEGINNING, look } from "~/playtest/rules";
 import { GraphCanvas, heldKeys, targetOf } from "~/components/GraphCanvas";
 import { type CanvasState, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
 import { DEFAULT_BINDINGS } from "~/input/bindings";
 import { createInput, type Performed } from "~/input/input";
 import { InspectorPanel } from "~/components/InspectorPanel";
-import { PlaytestPanel, type TranscriptEntry } from "~/components/PlaytestPanel";
+import { PlaytestPanel } from "~/components/PlaytestPanel";
 import { StateAndSignalsPanel } from "~/components/StateAndSignalsPanel";
 import { ExportModal } from "~/components/ExportModal";
 import { SaveStatus } from "~/components/SaveStatus";
@@ -66,13 +65,15 @@ import { loginUrl, useAccount } from "~/lib/account";
 import { recordRecentConversation } from "~/lib/recents";
 
 type SidebarTab = "inspector" | "playtest" | "state";
+/** On the button that opens the panels on a phone. */
+const PANEL_NAMES: Record<SidebarTab, string> = { inspector: "Passage inspector", playtest: "Playtest", state: "State" };
 type ThemePreference = "system" | "light" | "dark";
 
 export default function Home() {
   const { account, profile, freshToken } = useAccount();
   const location = useLocation();
   const navigate = useNavigate();
-  const runtime = createDialogueRuntime([]);
+  const runtime = createEditorRuntime();
 
   const [conversation, setConversation] = createSignal<ConversationState>({ phase: "loading" });
   const opened = createMemo(() => {
@@ -101,16 +102,12 @@ export default function Home() {
   const [activeTab, setActiveTab] = createSignal<SidebarTab>("inspector");
   const [mobileInspectorOpen, setMobileInspectorOpen] = createSignal(false);
 
-  // Playtest & Effect runtime state
-  const [kvState, setKvState] = createSignal<Record<string, StateValue>>({});
-  const [signalLog, setSignalLog] = createSignal<ReadonlyArray<GodotSignalEvent>>([]);
-  const [playtestNodeId, setPlaytestNodeId] = createSignal<string | null>(null);
-  const [transcript, setTranscript] = createSignal<ReadonlyArray<TranscriptEntry>>([]);
-  const [lastTraversedEdge, setLastTraversedEdge] = createSignal<{
-    nodeId: string;
-    optionId: string;
-  } | null>(null);
-  const [toastSignal, setToastSignal] = createSignal<GodotSignalEvent | null>(null);
+  const [playthrough, setPlaythrough] = createSignal<Playthrough>(BEGINNING);
+  /** Follows changes to the Conversation, also by others. */
+  const playing = createMemo(() => look(playthrough(), graph()));
+  const lastChoice = createMemo(() => playthrough().path.at(-1));
+  /** The ones to show for a moment. */
+  const [emitted, setEmitted] = createSignal<ReadonlyArray<EmittedSignal>>([]);
 
   // Export modal state
   const [exportOpen, setExportOpen] = createSignal(false);
@@ -161,8 +158,8 @@ export default function Home() {
 
   const showNothing = () => {
     canvas.reset();
-    setPlaytestNodeId(null);
-    setTranscript([]);
+    setPlaythrough(runtime.play((playtest) => playtest.restart));
+    setEmitted([]);
     setPresence([]);
     setExportOpen(false);
   };
@@ -203,10 +200,7 @@ export default function Home() {
             if (next.phase !== "open") {
               showNothing();
             } else {
-              if (last.phase !== "open") {
-                select(next.graph.startNodeId);
-                setPlaytestNodeId(next.graph.startNodeId);
-              }
+              if (last.phase !== "open") select(next.graph.startNodeId);
               if (last.phase !== "open" || last.info !== next.info) remember(next.info);
             }
             last = next;
@@ -217,12 +211,6 @@ export default function Home() {
         },
       );
     },
-  );
-
-  // State Variables may change at any time, also by others.
-  createEffect(
-    () => graph().stateVariables,
-    (variables) => { void runtime.syncVariables(variables).then(setKvState); },
   );
 
   const remember = (info: ConversationInfo) =>
@@ -377,7 +365,6 @@ export default function Home() {
     if (doomed.size === 0) return;
     changeNodes((all) => all.filter((node) => !doomed.has(node.id)));
     if (selection().some((id) => doomed.has(id))) select(startNodeId);
-    if (doomed.has(playtestNodeId() ?? "")) setPlaytestNodeId(startNodeId);
   };
 
   const handleLink = (sourceNodeId: string, optionId: string, targetId: string | null) =>
@@ -402,6 +389,15 @@ export default function Home() {
     addPassage: () => { if (canEdit()) handleCreateNodeAt(canvas.makeRoom()); },
     deleteSelected: () => handleDeleteNodes(selection()),
     autoLayout: () => { if (canEdit()) handleAutoLayout(); },
+    togglePlaytest: () => {
+      // On a phone, the panels may be closed.
+      const visible = mobileInspectorOpen() || !window.matchMedia("(max-width: 720px)").matches;
+      if (activeTab() === "playtest" && visible) setActiveTab("inspector");
+      else openPlaytest();
+    },
+    undoChoice: () => arriveAt(runtime.play((playtest) => playtest.goBack())),
+    playAgain: () => arriveAt(runtime.play((playtest) => playtest.startAgain(graph()))),
+    restartPlaytest: () => arriveAt(runtime.play((playtest) => playtest.restart)),
   };
   const input = createInput(DEFAULT_BINDINGS, (action, moment) => actions[action](moment));
   /** For buttons, which aren't anywhere on the canvas. */
@@ -410,70 +406,53 @@ export default function Home() {
     actions[action]({ phase: "once", at: nowhere, from: nowhere, by: nowhere, scale: 1, on: { on: "background" } });
   };
 
-  // Playtest actions backed by Effect ManagedRuntime
-  const startPlaytestFrom = async (nodeId: string) => {
-    const reset = await runtime.resetSession(graph().stateVariables);
-    setKvState(reset.state);
-    setSignalLog(reset.log);
-    setTranscript([]);
-    setLastTraversedEdge(null);
-    setPlaytestNodeId(nodeId);
-    select(nodeId);
+  // ---- Playtest ----
+
+  /** Shows the Passage that a step in the playtest led to. */
+  const arriveAt = (next: Playthrough) => {
+    setPlaythrough(next);
+    const { passage } = look(next, graph());
+    if (!passage) return;
+    select(passage.id);
+    canvas.reveal(passage.id);
+  };
+
+  const openPlaytest = () => {
     setActiveTab("playtest");
+    setMobileInspectorOpen(true);
   };
 
-  const handleRestartPlaytest = () => {
-    void startPlaytestFrom(graph().startNodeId);
+  const handleTestFrom = (passageId: string) => {
+    arriveAt(runtime.play((playtest) => playtest.startAt(passageId)));
+    openPlaytest();
   };
 
-  const handlePlayAgain = async () => {
-    setKvState(await runtime.revisit());
-    setTranscript([]);
-    setLastTraversedEdge(null);
-    setPlaytestNodeId(graph().startNodeId);
-    select(graph().startNodeId);
-  };
-
-  const handleChooseOption = async (node: PassageNode, option: ResponseOption) => {
-    const voice = graph().voices.find((s) => s.id === node.voiceId);
-    const result = await runtime.executeOption(node.id, option);
-
-    setKvState(result.nextState);
-    setSignalLog(result.nextLog);
-    setLastTraversedEdge({ nodeId: node.id, optionId: option.id });
-    setTranscript((prev) => [
-      ...prev,
-      {
-        nodeId: node.id,
-        voiceName: voice?.name ?? "No Voice",
-        voiceAccent: voice?.color ?? "#d4b054",
-        text: node.text,
-        chosenText: option.text,
-      },
-    ]);
-    setPlaytestNodeId(result.nextNodeId);
-    if (result.nextNodeId) select(result.nextNodeId);
-
-    if (result.emittedSignals.length > 0) {
-      setToastSignal(result.emittedSignals[result.emittedSignals.length - 1]);
-      if (toastTimer) window.clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => setToastSignal(null), 3200);
+  let chosenAt = -Infinity;
+  const handleChoose = (optionId: string) => {
+    // The second click of a double-click would otherwise make a choice at the next Passage.
+    if (performance.now() - chosenAt < 300) return;
+    const result = runtime.tryPlay((playtest) => playtest.choose(graph(), optionId));
+    if (Result.isFailure(result)) {
+      showNote(result.failure._tag === "OptionLocked"
+        ? `This answer is locked: ${result.failure.reason}`
+        : "This answer isn't there anymore.");
+      return;
     }
-  };
+    chosenAt = performance.now();
+    arriveAt(result.success);
 
-  const handleSetValue = async (variableId: string, value: StateValue) => {
-    setKvState(await runtime.setValue(variableId, value));
+    const signals = result.success.path.at(-1)!.emitted;
+    if (signals.length > 0) {
+      setEmitted(signals);
+      window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => setEmitted([]), 3200);
+    }
   };
 
   /** For what's saved straight away. The forms show the message when it fails. */
   const defining = () => {
     if (!session) throw new Error("The Conversation isn't open.");
     return session;
-  };
-
-  const handleClearSignals = async () => {
-    await runtime.clearSignals();
-    setSignalLog([]);
   };
 
   const handleExport = async () => {
@@ -593,13 +572,7 @@ export default function Home() {
 
           <button
             type="button"
-            onClick={() => {
-              if (activeTab() === "playtest") {
-                setActiveTab("inspector");
-              } else {
-                void startPlaytestFrom(playtestNodeId() ?? graph().startNodeId);
-              }
-            }}
+            onClick={() => perform("togglePlaytest")}
             class={`inline-flex h-8 items-center gap-1.5 rounded-[2px] border px-3 font-mono text-sm font-medium transition ${
               activeTab() === "playtest"
                 ? "border-brass-400/75 bg-brass-500/28 text-brass-400"
@@ -675,8 +648,8 @@ export default function Home() {
             graph={graph()}
             presence={presenceByPassage()}
             playtestActive={activeTab() === "playtest"}
-            playtestNodeId={playtestNodeId()}
-            lastTraversedEdge={lastTraversedEdge()}
+            playtestNodeId={playing().passageId}
+            lastChoice={lastChoice()}
             diagnosticNodeIds={diagnosticNodeIds()}
             canvas={canvas}
             state={canvasState()}
@@ -702,20 +675,18 @@ export default function Home() {
           </Show>
 
           {/* Live Godot Signal Toast */}
-          <Show when={toastSignal()}>
-            {(sig) => (
-              <div
-                role="status"
-                aria-live="polite"
-                class="pointer-events-none absolute top-4 right-4 z-30 flex items-center gap-2 rounded-[2px] border border-brass-400/55 bg-ink-900/95 px-3.5 py-2 shadow-2xl backdrop-blur"
-              >
-                <Radio class="h-4 w-4 text-brass-400" />
-                <div class="font-mono text-sm">
-                  <span class="text-bone-300">godot signal · </span>
-                  <span class="font-medium text-brass-400">{sig().signalName}</span>
-                </div>
+          <Show when={emitted().length > 0}>
+            <div
+              role="status"
+              aria-live="polite"
+              class="pointer-events-none absolute top-4 right-4 z-30 flex items-center gap-2 rounded-[2px] border border-brass-400/55 bg-ink-900/95 px-3.5 py-2 shadow-2xl backdrop-blur"
+            >
+              <Radio class="h-4 w-4 text-brass-400" />
+              <div class="font-mono text-sm">
+                <span class="text-bone-300">godot signal · </span>
+                <span class="font-medium text-brass-400">{emitted().map((signal) => signal.name).join(", ")}</span>
               </div>
-            )}
+            </div>
           </Show>
         </div>
 
@@ -726,7 +697,7 @@ export default function Home() {
             onClick={() => setMobileInspectorOpen(true)}
             class="mobile-inspector-toggle"
           >
-            <SlidersHorizontal class="h-4 w-4" /> Passage inspector
+            <SlidersHorizontal class="h-4 w-4" /> {PANEL_NAMES[activeTab()]}
           </button>
         </Show>
         <Show when={mobileInspectorOpen()}>
@@ -752,9 +723,9 @@ export default function Home() {
             <TabsTrigger value="state" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-intellect-400 data-[selected]:bg-ink-900 data-[selected]:text-intellect-400">
               <Database class="h-3.5 w-3.5" />
               State
-              <Show when={signalLog().length > 0}>
+              <Show when={playthrough().signals.length > 0}>
                 <span class="rounded-full bg-brass-500/25 px-1.5 font-mono text-sm text-brass-400">
-                  {signalLog().length}
+                  {playthrough().signals.length}
                 </span>
               </Show>
             </TabsTrigger>
@@ -790,7 +761,7 @@ export default function Home() {
                   select(id);
                 }}
                 onSelectNode={select}
-                onPlayFromNode={(id) => void startPlaytestFrom(id)}
+                onPlayFromNode={handleTestFrom}
                 presence={presence()}
                 onPlace={(place) => session?.setPlace(place)}
               />
@@ -799,13 +770,12 @@ export default function Home() {
             <Show when={activeTab() === "playtest"}>
               <PlaytestPanel
                 graph={graph()}
-                kvState={kvState()}
-                currentNodeId={playtestNodeId()}
-                transcript={transcript()}
-                onChooseOption={(node, opt) => void handleChooseOption(node, opt)}
-                onRestart={handleRestartPlaytest}
-                onPlayAgain={() => void handlePlayAgain()}
-                onJumpToStart={(id) => void startPlaytestFrom(id)}
+                path={playthrough().path}
+                now={playing()}
+                onChoose={handleChoose}
+                onGoBackTo={(index) => arriveAt(runtime.play((playtest) => playtest.goBack(index)))}
+                onJump={handleTestFrom}
+                onAction={perform}
               />
             </Show>
 
@@ -815,8 +785,8 @@ export default function Home() {
                 canWriteGame={canWriteGame()}
                 stateVariables={graph().stateVariables}
                 voices={graph().voices}
-                kvState={kvState()}
-                signalLog={signalLog()}
+                values={playing().values}
+                signals={playthrough().signals}
                 diagnostics={diagnostics()}
                 presence={presence()}
                 onPlace={(place) => session?.setPlace(place)}
@@ -824,9 +794,13 @@ export default function Home() {
                 onUpdateVariable={async (id, change) => defining().updateStateVariable(id, change)}
                 onDeleteVariable={async (id) => defining().deleteStateVariable(id)}
                 onRestoreVariable={async (id) => defining().restoreStateVariable(id)}
-                onSetValue={(id, value) => void handleSetValue(id, value)}
-                onResetSession={() => void startPlaytestFrom(graph().startNodeId)}
-                onClearSignals={() => void handleClearSignals()}
+                onSetValue={(id, value) => {
+                  // The field then still shows what someone typed, until they type something that fits.
+                  const result = runtime.tryPlay((playtest) => playtest.setValue(graph(), id, value));
+                  if (Result.isSuccess(result)) setPlaythrough(result.success);
+                }}
+                onResetValues={() => setPlaythrough(runtime.play((playtest) => playtest.resetValues))}
+                onClearSignals={() => setPlaythrough(runtime.play((playtest) => playtest.clearSignals))}
                 onSelectNode={(id) => {
                   select(id);
                   setActiveTab("inspector");

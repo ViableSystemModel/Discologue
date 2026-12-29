@@ -96,6 +96,21 @@ describe("the view", () => {
     act("scrollZoom", { by: at(0, 10) });
     expect(canvas.state().smooth).toBe(false);
   });
+
+  it("shows a Passage without moving more than it has to", () => {
+    canvas.resize({ width: 500, height: 400 });
+    act("zoomIn");
+    canvas.reveal("a");
+    const before = view();
+    canvas.reveal("a");
+    expect(view()).toEqual(before);
+    canvas.reveal("c");
+    expect(canvas.state().smooth).toBe(true);
+    expect(view().zoom).toBe(before.zoom);
+    expect(screen(600, 400).x).toBeGreaterThanOrEqual(0);
+    expect(screen(600 + NODE_WIDTH, 600).x).toBeLessThanOrEqual(500);
+    expect(screen(600, 600).y).toBeLessThanOrEqual(400);
+  });
 });
 
 describe("selecting", () => {
