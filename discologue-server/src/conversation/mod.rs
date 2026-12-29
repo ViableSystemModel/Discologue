@@ -14,5 +14,8 @@ mod text;
 
 pub use access::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_conversation, write_passage};
 
+// Only for `crate::migration`, and to be removed with it.
+pub(crate) use scene::{Conversation, conversation};
+
 #[cfg(test)]
 pub use {edit::*, passage::*, passage_option::*, scene::*, sharing::*, text::*};

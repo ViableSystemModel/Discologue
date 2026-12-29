@@ -91,6 +91,8 @@ describe("what the server stores", () => {
       [{ of: "option", id, field: "targetId", value: null }, option({ tag: "Target", value: undefined })],
       [{ of: "option", id, field: "toneTag", value: "Calm" }, option({ tag: "ToneTag", value: "Calm" })],
       [{ of: "option", id, field: "condition", value: undefined }, option({ tag: "Condition", value: undefined })],
+      [{ of: "option", id, field: "hideWhenUnmet", value: true }, option({ tag: "HideWhenUnmet", value: true })],
+      [{ of: "option", id, field: "hideWhenUnmet", value: undefined }, option({ tag: "HideWhenUnmet", value: false })],
       [{ of: "option", id, field: "mutations", value: [] }, option({ tag: "Mutations", value: [] })],
       [{ of: "option", id, field: "signals", value: [] }, option({ tag: "Signals", value: [] })],
     ];
@@ -111,7 +113,7 @@ describe("what the server stores", () => {
   });
 
   it("finds portraits on the server it's connected to", () => {
-    const voice = { voiceId: 7n, name: "Mara", title: undefined, color: "#5cb0d6", portraitPath: "/v1/files/x", deleted: false };
+    const voice = { voiceId: 7n, name: "Mara", identifier: "mara", title: undefined, color: "#5cb0d6", portraitPath: "/v1/files/x", deleted: false };
     expect(readVoice(voice, "wss://db.example").portraitUrl).toBe("https://db.example/v1/files/x");
     expect(readVoice(voice, "http://127.0.0.1:3001").portraitUrl).toBe("http://127.0.0.1:3001/v1/files/x");
     expect(readVoice({ ...voice, portraitPath: undefined }, "https://db.example").portraitUrl).toBeUndefined();

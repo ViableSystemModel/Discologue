@@ -23,8 +23,10 @@ Anything a step doesn't mention isn't checked by it.
 | `standing` | `open`: waits for a choice. `stuck`: every Response Option is unavailable, so the Conversation stays paused and the game decides. `ended`: the last choice ended it, or the Passage has no Response Options. `missing`: the Passage doesn't exist. |
 | `passage` | The id of the current Passage, or `null` after a choice that ended the Conversation. |
 | `available` | The ids of the Response Options that can be chosen, in order. |
+| `locked` | The ids of those that can't be chosen but are shown to the player, in order. |
+| `hidden` | The ids of those that can't be chosen and that the player doesn't see, in order. |
 | `values` | Values by State Variable id. State Variables that aren't mentioned aren't checked. |
 | `emits` | The Signals this step emits, in order. |
-| `refused` | The step isn't possible, and changes nothing. `locked`: the Condition isn't met. `absent`: the current Passage doesn't have the Response Option. `value`: the State Variable can't have this value. |
+| `refused` | The step isn't possible, and changes nothing. `unavailable`: the Condition isn't met, whether the Response Option is locked or hidden. `absent`: the current Passage doesn't have the Response Option. `value`: the State Variable can't have this value. |
 
 Numbers are 64-bit floating point. Text is compared without regard to upper and lower case.

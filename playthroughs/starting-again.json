@@ -1,7 +1,8 @@
 {
   "scene": {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "title": "Starting again",
+    "identifier": "starting_again",
     "subtitle": "",
     "startNodeId": "greeting",
     "stateVariables": [
@@ -9,7 +10,7 @@
       {"id": "met", "name": "met", "type": "boolean", "scope": "conversation", "defaultValue": false},
       {"id": "asked", "name": "asked", "type": "boolean", "scope": "conversation", "defaultValue": false, "autoReset": true}
     ],
-    "voices": [{"id": "mara", "name": "Mara", "color": "#5cb0d6"}],
+    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
     "nodes": [
       {
         "id": "greeting",

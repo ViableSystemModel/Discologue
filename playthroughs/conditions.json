@@ -1,7 +1,8 @@
 {
   "scene": {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "title": "Conditions",
+    "identifier": "conditions",
     "subtitle": "",
     "startNodeId": "comparisons",
     "stateVariables": [
@@ -11,7 +12,7 @@
       {"id": "mood", "name": "mood", "type": "enum", "scope": "global", "defaultValue": "calm", "enumValues": ["calm", "tense"]},
       {"id": "gone", "name": "gone", "type": "boolean", "scope": "global", "defaultValue": true, "deleted": "itself"}
     ],
-    "voices": [{"id": "mara", "name": "Mara", "color": "#5cb0d6"}],
+    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
     "nodes": [
       {
         "id": "comparisons",
@@ -338,7 +339,7 @@
       "name": "refuses a locked Response Option",
       "steps": [
         {"do": "start"},
-        {"do": "choose", "option": "ready", "expect": {"refused": "locked", "standing": "open", "passage": "comparisons", "values": {"trust": 1}}},
+        {"do": "choose", "option": "ready", "expect": {"refused": "unavailable", "standing": "open", "passage": "comparisons", "values": {"trust": 1}}},
         {"do": "choose", "option": "all-of", "expect": {"refused": "absent", "passage": "comparisons"}},
         {"do": "set", "variable": "ready", "value": true},
         {"do": "choose", "option": "ready", "expect": {"standing": "ended", "passage": null}}

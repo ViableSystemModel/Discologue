@@ -76,6 +76,8 @@ pub enum ResponseOptionChange {
     Signals(Vec<Signal>),
     /// A Yjs update.
     Text(Vec<u8>),
+    /// Whether players don't see it at all while its Condition isn't met, or see it as locked.
+    HideWhenUnmet(bool),
 }
 
 /// The only way to change what's in a Conversation. Makes all of the edits, or none if any is
@@ -246,6 +248,7 @@ impl Editing<'_> {
                 }
                 option.condition = condition;
             }
+            ResponseOptionChange::HideWhenUnmet(hide) => option.hide_when_unmet = hide,
             ResponseOptionChange::Mutations(mutations) => {
                 self.check_mutations(&mutations)?;
                 option.mutations = mutations;
@@ -281,6 +284,7 @@ impl Editing<'_> {
             created: self.now.clone(),
             updated: None,
             deleted: None,
+            hide_when_unmet: false,
         });
         Ok(())
     }

@@ -39,6 +39,8 @@ export type Signal = typeof SignalSchema.Type;
 export const VoiceSchema = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
+  /** What game code calls it. Unlike the name, no other Voice of the Game has it. */
+  identifier: Schema.String,
   title: Schema.optional(Schema.String),
   color: Schema.String,
   portraitUrl: Schema.optional(Schema.String),
@@ -51,6 +53,8 @@ export const ResponseOptionSchema = Schema.Struct({
   text: Schema.String,
   targetId: Schema.NullOr(Schema.String),
   condition: Schema.optional(ConditionExprSchema),
+  /** While its Condition isn't met, players don't see it at all. Otherwise they see it as locked. */
+  hideWhenUnmet: Schema.optional(Schema.Boolean),
   mutations: Schema.Array(StateMutationSchema),
   signals: Schema.Array(SignalSchema),
   toneTag: Schema.optional(Schema.String),
@@ -77,8 +81,10 @@ export type PassageNode = typeof PassageNodeSchema.Type;
 
 /** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(3),
+  schemaVersion: Schema.Literal(4),
   title: Schema.String,
+  /** What game code calls the Conversation. Unique within the Game. */
+  identifier: Schema.String,
   subtitle: Schema.String,
   startNodeId: Schema.String,
   stateVariables: Schema.Array(StateVariableSchema),
@@ -213,16 +219,23 @@ export function createId(prefix: string): string {
 }
 
 export function buildVariableMap(definitions: Definitions): VariableMap {
-  const voiceNames = new Map(definitions.voices.map((voice) => [voice.id, voice.name]));
+  const voices = new Map(definitions.voices.map((voice) => [voice.id, voice.identifier]));
   return new Map(definitions.stateVariables.map((variable): [string, KnownVariable] => {
-    const voiceName = variable.voiceId === undefined ? undefined : voiceNames.get(variable.voiceId);
-    return [variable.id, { ...variable, label: voiceName ? `${voiceName}.${variable.name}` : variable.name }];
+    const voice = variable.voiceId === undefined ? undefined : voices.get(variable.voiceId);
+    return [variable.id, { ...variable, label: voice ? `${voice}.${variable.name}` : variable.name }];
   }));
 }
 
 /** The ones that can be used in something new. */
 export function usable<T extends { readonly deleted?: unknown }>(items: ReadonlyArray<T>): T[] {
   return items.filter((item) => !item.deleted);
+}
+
+/** Its name, and its identifier too when another Voice has the same name. */
+export function voiceLabel(voice: Voice, voices: ReadonlyArray<Voice>): string {
+  const name = voice.name.toLowerCase();
+  const shared = voices.some((other) => other.id !== voice.id && other.name.toLowerCase() === name);
+  return shared ? `${voice.name} (${voice.identifier})` : voice.name;
 }
 
 export function formatMutationSummary(m: StateMutation, variables: VariableMap): string {

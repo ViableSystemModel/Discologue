@@ -13,6 +13,7 @@ import {
 export default {
   gameId: __t.u64(),
   name: __t.string(),
+  identifier: __t.option(__t.string()),
   title: __t.option(__t.string()),
   color: __t.string(),
   portrait: __t.option(__t.byteArray()),

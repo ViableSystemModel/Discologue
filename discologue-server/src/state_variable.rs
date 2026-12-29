@@ -5,6 +5,7 @@ use spacetimedb::{CtxDbRead, ReducerContext, SpacetimeType, Table, ViewContext, 
 use crate::access::Access;
 use crate::conversation::{game_of, read_conversation, write_conversation};
 use crate::helpers::optional_text;
+use crate::identifier::fits_in_code;
 use crate::team::TeamReadable;
 use crate::user_edit_event::UserEditEvent;
 use crate::voice::write_voice;
@@ -223,8 +224,7 @@ fn require_write(ctx: &ReducerContext, game_id: u64, owner: &StateVariableOwner)
 /// Tidies what was typed, and refuses what makes no sense.
 fn checked(variable: StateVariable) -> Result<StateVariable, String> {
     let name = variable.name.trim().to_string();
-    let starts_well = name.starts_with(|first: char| first.is_ascii_alphabetic() || first == '_');
-    if !starts_well || !name.chars().all(|each| each.is_ascii_alphanumeric() || each == '_') {
+    if !fits_in_code(&name) {
         return Err(
             "A State Variable's name can use letters, digits and underscores, and can't start with a digit.".to_string()
         );

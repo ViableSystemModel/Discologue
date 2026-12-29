@@ -111,6 +111,9 @@ pub trait TeamReadable: CtxDbRead {
     /// with what the whole Game shares, like its Voices.
     fn access_to_game(&self, game_id: u64, user_id: u64) -> Option<Access>;
 
+    /// Every Team working on a Game.
+    fn teams_of(&self, game_id: u64) -> Vec<Team>;
+
     /// Every Team in the Games someone owns or has a Team in.
     fn teams_in_users_games(&self, user_id: u64) -> Vec<Team>;
 
@@ -164,12 +167,12 @@ impl<Db: CtxDbRead> TeamReadable for Db {
             .max()
     }
 
+    fn teams_of(&self, game_id: u64) -> Vec<Team> {
+        self.db_read_only().team().game_id().filter(game_id).filter(|team| team.deleted.is_none()).collect()
+    }
+
     fn teams_in_users_games(&self, user_id: u64) -> Vec<Team> {
-        self.games_for_user(user_id)
-            .into_iter()
-            .flat_map(|game| self.db_read_only().team().game_id().filter(game.game_id))
-            .filter(|team| team.deleted.is_none())
-            .collect()
+        self.games_for_user(user_id).into_iter().flat_map(|game| self.teams_of(game.game_id)).collect()
     }
 
     fn can_manage_team(&self, team: &Team, user_id: u64) -> bool {

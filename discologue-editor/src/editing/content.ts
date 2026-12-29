@@ -21,6 +21,7 @@ export type OptionFields = {
   readonly targetId: string | null;
   readonly toneTag?: string;
   readonly condition?: ConditionExpr;
+  readonly hideWhenUnmet?: boolean;
   readonly mutations: ReadonlyArray<StateMutation>;
   readonly signals: ReadonlyArray<Signal>;
 };
@@ -56,13 +57,14 @@ export type Edit =
 export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
 
 const PASSAGE_FIELDS = ["title", "voiceId", "skillCheck", "position"] as const;
-const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "mutations", "signals"] as const;
+const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "hideWhenUnmet", "mutations", "signals"] as const;
 
 export const EMPTY_PASSAGE: PassageFields = {
   title: "", voiceId: null, skillCheck: undefined, position: { x: 0, y: 0 },
 };
 export const EMPTY_OPTION: OptionFields = {
-  place: 0, targetId: null, toneTag: undefined, condition: undefined, mutations: [], signals: [],
+  place: 0, targetId: null, toneTag: undefined, condition: undefined, hideWhenUnmet: undefined,
+  mutations: [], signals: [],
 };
 
 /** Whether two values say the same. Something undefined is the same as something missing. */
@@ -156,6 +158,7 @@ export function createSceneReader() {
           text: textOf("option", optionId),
           targetId: option.targetId,
           condition: option.condition,
+          hideWhenUnmet: option.hideWhenUnmet,
           mutations: option.mutations,
           signals: option.signals,
           toneTag: option.toneTag,

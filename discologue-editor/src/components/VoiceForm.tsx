@@ -27,6 +27,7 @@ interface VoiceFormProps {
  */
 export function VoiceForm(props: VoiceFormProps) {
   const [name, setName] = createSignal<string>();
+  const [identifier, setIdentifier] = createSignal<string>();
   const [title, setTitle] = createSignal<string>();
   const [color, setColor] = createSignal<string>();
   /** Null to take it away. */
@@ -38,6 +39,7 @@ export function VoiceForm(props: VoiceFormProps) {
   onCleanup(forgetPreview);
 
   const shownName = () => name() ?? props.voice?.name ?? "";
+  const shownIdentifier = () => identifier() ?? props.voice?.identifier ?? "";
   const shownTitle = () => title() ?? props.voice?.title ?? "";
   const shownColor = () => color() ?? props.voice?.color ?? NEW_VOICE_COLOR;
   const shownPortrait = () => (portrait() === undefined ? props.voice?.portraitUrl : portrait()?.preview);
@@ -64,12 +66,13 @@ export function VoiceForm(props: VoiceFormProps) {
     if (!shownName().trim()) return task.fail("A Voice needs a name.");
     if (!voice) {
       return run(() => props.onCreate({
-        name: shownName(), title: shownTitle(), color: shownColor(), portrait: picture?.bytes,
+        name: shownName(), identifier: shownIdentifier(), title: shownTitle(), color: shownColor(), portrait: picture?.bytes,
       }));
     }
     const changed = <T,>(next: T | undefined, current: T) => (next === current ? undefined : next);
     return run(() => props.onUpdate(voice.id, {
       name: changed(name(), voice.name),
+      identifier: changed(identifier()?.trim(), voice.identifier),
       title: changed(title(), voice.title ?? ""),
       color: changed(color(), voice.color),
       portrait: picture ? picture.bytes : picture === null && voice.portraitUrl ? null : undefined,
@@ -118,6 +121,25 @@ export function VoiceForm(props: VoiceFormProps) {
           />
         </PresenceField>
       </div>
+
+      <PresenceField place={place("identifier")} presence={props.presence} onPlace={props.onPlace}>
+        <label
+          class="flex items-center gap-2 font-mono text-sm text-bone-400"
+          title="What game code calls this Voice. It stays the same when the Voice is renamed."
+        >
+          <span class="shrink-0">In code</span>
+          <input
+            type="text"
+            spellcheck="false"
+            autocapitalize="off"
+            aria-label="Voice identifier"
+            value={shownIdentifier()}
+            onInput={(e) => setIdentifier(e.currentTarget.value)}
+            placeholder={props.voice ? "" : "made from the name"}
+            class={`${inputClass} font-mono`}
+          />
+        </label>
+      </PresenceField>
 
       <PresenceField place={place("color")} presence={props.presence} onPlace={props.onPlace}>
         <label class="flex items-center justify-between font-mono text-sm text-bone-400 uppercase">

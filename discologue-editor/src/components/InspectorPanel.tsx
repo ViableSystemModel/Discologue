@@ -27,6 +27,7 @@ import {
   getAllowedMutationOps,
   newStoredId,
   usable,
+  voiceLabel,
 } from "~/domain/schema";
 import { Portrait } from "./Portrait";
 import { ConditionBuilder } from "./ConditionBuilder";
@@ -431,12 +432,12 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   >
                     <option value="" selected={!nodeAccessor().voiceId}>— No Voice —</option>
                     <Show when={currentVoice()?.deleted ? currentVoice() : undefined}>
-                      {(voice) => <option value={voice().id} selected>{voice().name} (deleted)</option>}
+                      {(voice) => <option value={voice().id} selected>{voiceLabel(voice(), props.graph.voices)} (deleted)</option>}
                     </Show>
                     <For each={usable(props.graph.voices)} keyed={(voice) => voice.id}>
                       {(voice) => (
                         <option value={voice().id} selected={nodeAccessor().voiceId === voice().id}>
-                          {voice().name}
+                          {voiceLabel(voice(), usable(props.graph.voices))}
                         </option>
                       )}
                     </For>
@@ -467,7 +468,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
               </Show>
               <Show when={props.canWriteGame}>
                 <DeletedList
-                  items={props.graph.voices.filter((voice) => voice.deleted)}
+                  items={props.graph.voices.filter((voice) => voice.deleted)
+                    .map((voice) => ({ id: voice.id, name: voiceLabel(voice, props.graph.voices) }))}
                   onRestore={props.onRestoreVoice}
                 />
               </Show>
@@ -734,7 +736,13 @@ export function InspectorPanel(props: InspectorPanelProps) {
                             updateOption(option().id, (o) => ({
                               ...o,
                               condition: nextCondition,
+                              // So that a later Condition doesn't start out hiding it.
+                              hideWhenUnmet: nextCondition && o.hideWhenUnmet,
                             }))
+                          }
+                          hides={option().hideWhenUnmet ?? false}
+                          onHidesChange={(hides) =>
+                            updateOption(option().id, (o) => ({ ...o, hideWhenUnmet: hides || undefined }))
                           }
                         />
                         </PresenceField>

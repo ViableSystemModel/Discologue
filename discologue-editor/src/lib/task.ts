@@ -9,6 +9,7 @@ export function createTask() {
   return {
     busy,
     status,
+    clear: () => setStatus(null),
     fail: (text: string) => setStatus({ kind: "error", text }),
     /** Resolves to whether it worked. */
     run: async (work: () => Promise<void>, success: string) => {

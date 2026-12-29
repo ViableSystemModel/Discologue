@@ -29,6 +29,7 @@ import {
 import type { EmittedSignal, Values } from "~/playtest/rules";
 import type { NewStateVariable, Place, Presence, StateVariableChange } from "~/backend/conversation";
 import { createTask } from "~/lib/task";
+import { ConversationIdentifier } from "./ConversationIdentifier";
 import { DeletedList } from "./DeletedList";
 import { Portrait } from "./Portrait";
 import { PresenceAvatars } from "./PresenceAvatars";
@@ -40,6 +41,9 @@ interface StateAndSignalsPanelProps {
   canWrite: boolean;
   /** Whether they have Write on one of the Game's Teams, which lets them change what it shares. */
   canWriteGame: boolean;
+  /** The Conversation's own. */
+  identifier: string;
+  onSetIdentifier: (identifier: string) => Promise<void>;
   stateVariables: ReadonlyArray<StateVariable>;
   voices: ReadonlyArray<Voice>;
   /** As they are in the playtest. */
@@ -124,8 +128,9 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
       globalVars: grouped().globalVars.filter(matchesKey),
       convVars: grouped().convVars.filter(matchesKey),
       charGroups: grouped().charGroups.flatMap(([voiceId, vars]) => {
-        const voiceName = voiceMap().get(voiceId)?.name ?? "Unassigned";
-        const matchesCharacter = voiceName.toLocaleLowerCase().includes(query);
+        const voice = voiceMap().get(voiceId);
+        const matchesCharacter = [voice?.name ?? "Unassigned", voice?.identifier ?? ""]
+          .some((each) => each.toLocaleLowerCase().includes(query));
         const matchingVars = matchesCharacter ? vars : vars.filter(matchesKey);
         return matchingVars.length ? [[voiceId, matchingVars] as const] : [];
       }),
@@ -366,6 +371,9 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                         >
                           {spk()?.name ?? "Unassigned"}
                         </span>
+                        <span class="truncate font-mono text-sm text-bone-400" title="What game code calls this Voice">
+                          {spk()?.identifier}
+                        </span>
                       </div>
                       <div class="divide-y divide-bone-300/12">
                         <For each={vars()} keyed={(variable) => variable.id}>{renderVarRow}</For>
@@ -387,6 +395,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
             <span class="text-bone-400">({grouped().convVars.length})</span>
           </button>
           <Show when={!collapsedCategories().conversation}>
+          <ConversationIdentifier identifier={props.identifier} canWrite={props.canWrite} onChange={props.onSetIdentifier} />
           <div class="overflow-hidden rounded-[2px] border border-intellect-400/25 bg-ink-950/75 divide-y divide-bone-300/12">
             <Show
               when={filteredGrouped().convVars.length > 0}

@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import {
   Database,
+  EyeOff,
   Filter,
   Flag,
   LayoutGrid,
@@ -629,9 +630,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   <Show when={option().condition}>
                                     <span
                                       class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-psyche-400/40 bg-psyche-400/14 px-1.5 py-0.5 font-mono text-sm text-psyche-400"
-                                      title={`IF ${formatCondition(option().condition, variables())}`}
+                                      title={`IF ${formatCondition(option().condition, variables())}, otherwise ${option().hideWhenUnmet ? "hidden" : "locked"}`}
                                     >
-                                      <Filter class="h-3 w-3 shrink-0" />
+                                      <Show when={option().hideWhenUnmet} fallback={<Filter class="h-3 w-3 shrink-0" />}>
+                                        <EyeOff class="h-3 w-3 shrink-0" />
+                                      </Show>
                                       <span class="truncate">{formatCondition(option().condition, variables())}</span>
                                     </span>
                                   </Show>

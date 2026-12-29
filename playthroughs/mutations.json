@@ -1,7 +1,8 @@
 {
   "scene": {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "title": "State Mutations",
+    "identifier": "mutations",
     "subtitle": "",
     "startNodeId": "changes",
     "stateVariables": [
@@ -11,7 +12,7 @@
       {"id": "mood", "name": "mood", "type": "enum", "scope": "global", "defaultValue": "calm", "enumValues": ["calm", "tense"]},
       {"id": "gone", "name": "gone", "type": "boolean", "scope": "global", "defaultValue": true, "deleted": "itself"}
     ],
-    "voices": [{"id": "mara", "name": "Mara", "color": "#5cb0d6"}],
+    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
     "nodes": [
       {
         "id": "changes",
@@ -164,7 +165,7 @@
     },
     {
       "name": "doesn't change anything when a choice is refused",
-      "steps": [{"do": "start"}, {"do": "choose", "option": "needs-ready", "expect": {"refused": "locked", "values": {"trust": 1}}}]
+      "steps": [{"do": "start"}, {"do": "choose", "option": "needs-ready", "expect": {"refused": "unavailable", "values": {"trust": 1}}}]
     },
     {
       "name": "refuses values that a State Variable can't have",

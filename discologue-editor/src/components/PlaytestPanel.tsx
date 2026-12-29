@@ -24,7 +24,7 @@ const SMALL_BUTTON = "inline-flex max-[720px]:min-h-10 items-center gap-1 rounde
 const NO_TEXT = "Continue…";
 
 export function PlaytestPanel(props: PlaytestPanelProps) {
-  const [showLocked, setShowLocked] = createSignal(false);
+  const [showHidden, setShowHidden] = createSignal(false);
   let scroller!: HTMLDivElement;
   let current!: HTMLDivElement;
 
@@ -37,10 +37,10 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   });
 
   const numbered = createMemo(() => props.now.choices.map((choice, index) => ({ ...choice, number: index + 1 })));
-  const lockedCount = createMemo(() => numbered().filter(({ check }) => !check.passed).length);
+  const hiddenCount = createMemo(() => numbered().filter(({ hidden }) => hidden).length);
   // When none can be chosen, someone wants to know why.
   const displayedOptions = createMemo(() =>
-    showLocked() || props.now.standing === "stuck" ? numbered() : numbered().filter(({ check }) => check.passed)
+    showHidden() || props.now.standing === "stuck" ? numbered() : numbered().filter(({ hidden }) => !hidden)
   );
 
   const missingTitle = () =>
@@ -76,7 +76,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
       case "ended": return { title: "End of conversation", text: "The State tab shows what it changed and which Signals it emitted." };
       case "stuck": return {
         title: "The player can’t go on from here",
-        text: "Every answer is locked. The Conversation stays paused, and what happens next is up to the game.",
+        text: "Every answer is locked or hidden. The Conversation stays paused, and what happens next is up to the game.",
       };
       case "missing": {
         const title = missingTitle();
@@ -116,22 +116,22 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <Show when={props.now.standing !== "stuck" && (lockedCount() > 0 || showLocked())}>
+          <Show when={props.now.standing !== "stuck" && (hiddenCount() > 0 || showHidden())}>
             <button
               type="button"
-              aria-pressed={showLocked() ? "true" : "false"}
+              aria-pressed={showHidden() ? "true" : "false"}
               class={`inline-flex max-[720px]:min-h-10 items-center gap-1 rounded-[2px] border px-2 py-1 font-mono text-sm transition ${
-                showLocked()
+                showHidden()
                   ? "border-psyche-400/50 bg-psyche-400/15 text-psyche-400"
                   : "border-bone-300/20 bg-ink-850 text-bone-300 hover:text-bone-100"
               }`}
-              title="Toggle hidden options whose display condition is currently false"
-              onClick={() => setShowLocked((v) => !v)}
+              title="Show the answers that players don’t see, because their Condition isn’t met"
+              onClick={() => setShowHidden((v) => !v)}
             >
-              <Show when={showLocked()} fallback={<Eye class="h-3 w-3" />}>
+              <Show when={showHidden()} fallback={<Eye class="h-3 w-3" />}>
                 <EyeOff class="h-3 w-3" />
               </Show>
-              {lockedCount()} locked
+              {hiddenCount()} hidden
             </button>
           </Show>
           {backButton()}
@@ -226,7 +226,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                     {node().text || "(Empty passage)"}
                   </p>
 
-                  {/* Above what's locked, which may be long */}
+                  {/* Above what can't be chosen, which may be long */}
                   <Show when={props.now.standing === "stuck"}>{notice()}</Show>
 
                   {/* Choices */}
@@ -253,7 +253,11 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                     unlocked() ? "text-vermilion-400" : "text-psyche-400"
                                   }`}
                                 >
-                                  <Show when={unlocked()} fallback={<Lock class="h-3.5 w-3.5" />}>
+                                  <Show when={unlocked()} fallback={
+                                    <Show when={item().hidden} fallback={<Lock class="h-3.5 w-3.5" />}>
+                                      <EyeOff class="h-3.5 w-3.5" />
+                                    </Show>
+                                  }>
                                     {item().number}.
                                   </Show>
                                 </span>
@@ -270,7 +274,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
                                   <Show when={!unlocked()}>
                                     <p class="font-mono text-sm text-psyche-400">
-                                      Locked: {item().check.reason}
+                                      {item().hidden ? "Hidden" : "Locked"}: {item().check.reason}
                                     </p>
                                   </Show>
 

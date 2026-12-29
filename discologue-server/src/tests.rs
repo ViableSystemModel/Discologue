@@ -140,7 +140,7 @@ impl World {
     }
 
     fn try_voice(&self, person: Person, scene: &Scene, name: &str) -> Outcome {
-        self.act(person, |ctx| create_voice(ctx, scene.game, name.into(), None, "#5CB0D6".into(), None))
+        self.act(person, |ctx| create_voice(ctx, scene.game, name.into(), None, None, "#5CB0D6".into(), None))
     }
 
     fn add_voice(&self, scene: &Scene, name: &str) -> u64 {
@@ -214,7 +214,7 @@ fn in_text(scene: &Scene, anchor: u32, head: u32) -> Option<Place> {
     Some(Place { subject: PresenceSubject::Passage(scene.passage), field: "text".into(), anchor, head })
 }
 
-const NO_CHANGE: VoiceChange = VoiceChange { name: None, title: None, color: None, portrait: PortraitChange::Keep };
+const NO_CHANGE: VoiceChange = VoiceChange { name: None, identifier: None, title: None, color: None, portrait: PortraitChange::Keep };
 const SAME: StateVariableChange =
     StateVariableChange { name: None, enum_values: None, default_value: None, auto_reset: None, description: None };
 
@@ -969,4 +969,101 @@ fn presence_on_a_voice_takes_write_and_ends_with_it() {
     assert_eq!(conversation_presence(&world.view(OLA), scene.conversation).len(), 1);
     world.act(OLA, |ctx| set_team_member_role(ctx, scene.team, ana, Reader)).unwrap();
     assert!(conversation_presence(&world.view(OLA), scene.conversation).is_empty());
+}
+
+// ---- Identifiers ----
+
+fn identifiers(voices: Vec<ConversationVoice>) -> Vec<String> {
+    let mut voices = voices;
+    voices.sort_by_key(|voice| voice.voice_id);
+    voices.into_iter().map(|voice| voice.identifier).collect()
+}
+
+#[test]
+fn voices_can_share_a_name_but_not_an_identifier() {
+    let (world, scene) = World::new();
+    let first = world.add_voice(&scene, "Guard");
+    let second = world.add_voice(&scene, "Guard");
+    assert_eq!(identifiers(world.voices(OLA, &scene)), ["guard", "guard2"]);
+
+    let identify = |voice, identifier: &str| {
+        world.act(OLA, |ctx| update_voice(ctx, voice, VoiceChange { identifier: Some(identifier.into()), ..NO_CHANGE }))
+    };
+    assert_eq!(identify(second, "GUARD"), Err("The Voice \"Guard\" already uses the identifier \"guard\".".into()));
+    assert!(identify(second, "gate guard").is_err());
+    identify(second, "gate_guard").unwrap();
+    // Its own, written differently.
+    identify(first, "Guard").unwrap();
+    // A new name leaves it alone.
+    world.act(OLA, |ctx| update_voice(ctx, first, VoiceChange { name: Some("Captain".into()), ..NO_CHANGE })).unwrap();
+    assert_eq!(identifiers(world.voices(OLA, &scene)), ["Guard", "gate_guard"]);
+}
+
+#[test]
+fn a_new_voice_can_come_with_an_identifier() {
+    let (world, scene) = World::new();
+    let create = |identifier: &str| {
+        world.act(OLA, |ctx| {
+            create_voice(ctx, scene.game, "Guard".into(), Some(identifier.into()), None, "#5cb0d6".into(), None)
+        })
+    };
+    create("tower_guard").unwrap();
+    assert!(create("Tower_Guard").is_err());
+    assert!(create("tower guard").is_err());
+    create(" ").unwrap();
+    assert_eq!(identifiers(world.voices(OLA, &scene)), ["tower_guard", "guard"]);
+}
+
+#[test]
+fn a_deleted_voice_gives_up_its_identifier() {
+    let (world, scene) = World::new();
+    let first = world.add_voice(&scene, "Guard");
+    world.act(OLA, |ctx| delete_voice(ctx, first)).unwrap();
+    let second = world.add_voice(&scene, "Guard");
+    assert_eq!(identifiers(world.voices(OLA, &scene)), ["guard", "guard"]);
+    assert!(world.act(OLA, |ctx| restore_voice(ctx, first)).is_err());
+    world
+        .act(OLA, |ctx| update_voice(ctx, second, VoiceChange { identifier: Some("new_guard".into()), ..NO_CHANGE }))
+        .unwrap();
+    world.act(OLA, |ctx| restore_voice(ctx, first)).unwrap();
+}
+
+#[test]
+fn a_conversations_identifier_is_unique_across_the_games_teams() {
+    let (world, scene) = World::new();
+    let audio = world.add_team(scene.game, "Audio");
+    world.join(ANA, audio, Write);
+    let theirs = world.add_conversation(ANA, audio, "Dockside");
+    let identifier = |person, scene: &Scene| world.open(person, scene.conversation).unwrap().identifier;
+    let identify = |person, scene: &Scene, identifier: &str| {
+        world.act(person, |ctx| set_conversation_identifier(ctx, scene.conversation, identifier.into()))
+    };
+    assert_eq!((identifier(OLA, &scene), identifier(ANA, &theirs)), ("dockside".into(), "dockside2".into()));
+
+    // Ana may not know what the other Team calls theirs.
+    assert_eq!(identify(ANA, &theirs, "Dockside"), Err("This identifier is being used by another Team.".into()));
+    world.share(&scene, audio, Read);
+    assert_eq!(
+        identify(ANA, &theirs, "dockside"),
+        Err("The Conversation \"Dockside\" already uses the identifier \"dockside\".".into())
+    );
+    assert_eq!(identify(ANA, &scene, "mine"), Err(READ_ONLY.into()));
+    assert_eq!(identify(STRANGER, &scene, "mine"), Err(NO_ACCESS.into()));
+
+    identify(ANA, &theirs, " radio_play ").unwrap();
+    world.edit(ANA, &theirs, vec![Edit::Rename("Finale".into())]).unwrap();
+    assert_eq!(identifier(ANA, &theirs), "radio_play");
+
+    // Another Game has its own.
+    world.act(BEN, |ctx| create_game(ctx, "Elsewhere".into())).unwrap();
+    let elsewhere = world.add_conversation(BEN, world.teams(BEN)[0].team_id, "Dockside");
+    assert_eq!(identifier(BEN, &elsewhere), "dockside");
+}
+
+#[test]
+fn a_response_option_is_locked_unless_the_writer_hides_it() {
+    let (world, scene) = World::new();
+    assert!(!world.option(&scene).hide_when_unmet);
+    world.edit(OLA, &scene, vec![option(ResponseOptionChange::HideWhenUnmet(true))]).unwrap();
+    assert!(world.option(&scene).hide_when_unmet);
 }

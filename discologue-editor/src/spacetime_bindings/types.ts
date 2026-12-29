@@ -85,6 +85,7 @@ export const Conversation = __t.object("Conversation", {
   conversationId: __t.u64(),
   teamId: __t.u64(),
   name: __t.string(),
+  identifier: __t.string(),
   entryPoint: __t.u64(),
   get created() {
     return UserEditEvent;
@@ -133,6 +134,7 @@ export type ConversationShare = __Infer<typeof ConversationShare>;
 export const ConversationVoice = __t.object("ConversationVoice", {
   voiceId: __t.u64(),
   name: __t.string(),
+  identifier: __t.string(),
   title: __t.option(__t.string()),
   color: __t.string(),
   portraitPath: __t.option(__t.string()),
@@ -174,6 +176,7 @@ export const MyConversation = __t.object("MyConversation", {
   gameId: __t.u64(),
   teamId: __t.u64(),
   name: __t.string(),
+  identifier: __t.string(),
   entryPoint: __t.u64(),
   userId: __t.u64(),
   get access() {
@@ -300,6 +303,7 @@ export const PassageOption = __t.object("PassageOption", {
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  hideWhenUnmet: __t.bool(),
 });
 export type PassageOption = __Infer<typeof PassageOption>;
 
@@ -384,6 +388,7 @@ export const ResponseOptionChange = __t.enum("ResponseOptionChange", {
     return __t.array(Signal);
   },
   Text: __t.byteArray(),
+  HideWhenUnmet: __t.bool(),
 });
 export type ResponseOptionChange = __Infer<typeof ResponseOptionChange>;
 
@@ -599,6 +604,7 @@ export const Voice = __t.object("Voice", {
   voiceId: __t.u64(),
   gameId: __t.u64(),
   name: __t.string(),
+  identifier: __t.string(),
   title: __t.option(__t.string()),
   color: __t.string(),
   portrait: __t.option(__t.u128()),
@@ -616,6 +622,7 @@ export type Voice = __Infer<typeof Voice>;
 
 export const VoiceChange = __t.object("VoiceChange", {
   name: __t.option(__t.string()),
+  identifier: __t.option(__t.string()),
   title: __t.option(__t.string()),
   color: __t.option(__t.string()),
   get portrait() {

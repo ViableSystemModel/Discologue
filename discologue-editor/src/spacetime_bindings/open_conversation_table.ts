@@ -20,6 +20,7 @@ export default __t.row({
   gameId: __t.u64().name("game_id"),
   teamId: __t.u64().name("team_id"),
   name: __t.string(),
+  identifier: __t.string(),
   entryPoint: __t.u64().name("entry_point"),
   userId: __t.u64().name("user_id"),
   get access() {

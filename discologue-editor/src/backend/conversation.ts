@@ -31,10 +31,11 @@ export type Presence = Required<Place> & {
   color: string;
 };
 
-export type NewVoice = { name: string; title?: string; color: string; portrait?: Uint8Array };
+/** Without an identifier, the server makes one from the name. */
+export type NewVoice = { name: string; identifier?: string; title?: string; color: string; portrait?: Uint8Array };
 
 /** Only what changed. A portrait of null is taken away. */
-export type VoiceChange = { name?: string; title?: string; color?: string; portrait?: Uint8Array | null };
+export type VoiceChange = { name?: string; identifier?: string; title?: string; color?: string; portrait?: Uint8Array | null };
 
 export type NewStateVariable = {
   name: string;
@@ -74,6 +75,7 @@ export type ConversationSession = Pick<EditingSession, "change" | "restorePassag
   /** Shows others where the person is. Without a place, they're hidden. */
   setPlace: (place: Place | undefined) => void;
   // These fail with a message for the person when the server refuses.
+  setIdentifier: (identifier: string) => Promise<void>;
   /** Gives the new Voice's id. */
   createVoice: (voice: NewVoice) => Promise<string | undefined>;
   updateVoice: (voiceId: string, change: VoiceChange) => Promise<void>;
@@ -143,7 +145,7 @@ export function openConversation(
   const tell = () => {
     if (closed) return;
     if (phase !== "open" || !editing || !info) return on.changed({ phase: phase === "shut" ? "shut" : "loading" });
-    on.changed({ phase, info, graph: conversationGraph(subtitle, definitions, editing.scene()), ...editing.status() });
+    on.changed({ phase, info, graph: conversationGraph(info.identifier, subtitle, definitions, editing.scene()), ...editing.status() });
   };
 
   /** Rows by the object the SDK keeps them as, which stays the same for as long as they do. */
@@ -351,10 +353,12 @@ export function openConversation(
       place = next;
       publishPlace();
     },
+    setIdentifier: (identifier) =>
+      define(() => connection.reducers.setConversationIdentifier({ conversationId, identifier })),
     createVoice: async (voice) => {
       const before = new Set([...connection.db.conversationVoices.iter()].map((row) => row.voiceId));
       await define((gameId) => connection.reducers.createVoice({
-        gameId, name: voice.name, title: voice.title, color: voice.color, portrait: voice.portrait,
+        gameId, name: voice.name, identifier: voice.identifier, title: voice.title, color: voice.color, portrait: voice.portrait,
       }));
       // A reducer can't answer with the id, but the Voice is here by the time it's done.
       const created = [...connection.db.conversationVoices.iter()]
@@ -366,6 +370,7 @@ export function openConversation(
         voiceId: BigInt(voiceId),
         change: {
           name: change.name,
+          identifier: change.identifier,
           title: change.title,
           color: change.color,
           portrait: portrait ? { tag: "Replace", value: portrait } : { tag: portrait === null ? "Remove" : "Keep" },
@@ -424,8 +429,8 @@ function remembering() {
   };
 }
 
-const conversationGraph = (subtitle: string, definitions: Definitions, scene: Scene): ConversationGraph =>
-  ({ ...EMPTY_GRAPH, ...definitions, ...scene, subtitle });
+const conversationGraph = (identifier: string, subtitle: string, definitions: Definitions, scene: Scene): ConversationGraph =>
+  ({ ...EMPTY_GRAPH, ...definitions, ...scene, identifier, subtitle });
 
 function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVariableOwner {
   switch (variable.scope) {

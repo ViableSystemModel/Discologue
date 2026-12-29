@@ -130,14 +130,14 @@ describe("saving", () => {
     const condition = { kind: "compare" as const, variableId: "5", op: "gte" as const, value: 1 };
     ola.add({
       id: "4", title: "New", text: "Hello", skillCheck: "Empathy", voiceId: "7", position: { x: 5, y: 6 },
-      options: [option("41", { text: "Go", targetId: "2", toneTag: "Calm", mutations, signals, condition }), option("42")],
+      options: [option("41", { text: "Go", targetId: "2", toneTag: "Calm", mutations, signals, condition, hideWhenUnmet: true }), option("42")],
     });
     ola.setOption("11", { targetId: "4" });
     ola.change((scene) => ({ ...scene, title: "Pier", startNodeId: "4" }));
     await pause();
     expect(ana.scene()).toMatchObject({ title: "Pier", startNodeId: "4" });
     expect(ana.passage("4")).toEqual(ola.passage("4"));
-    expect(ana.passage("4")).toMatchObject({ text: "Hello", skillCheck: "Empathy", options: [{ text: "Go", mutations, signals, condition }, {}] });
+    expect(ana.passage("4")).toMatchObject({ text: "Hello", skillCheck: "Empathy", options: [{ text: "Go", mutations, signals, condition, hideWhenUnmet: true }, {}] });
     expect(ana.passage("1").options[0].targetId).toBe("4");
   });
 

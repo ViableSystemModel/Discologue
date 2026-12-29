@@ -16,7 +16,7 @@ const locked = { condition: { kind: "compare" as const, variableId: "1", op: "gt
 const script: Script = {
   startNodeId: "a",
   nodes: [passage("a", [option("to-b", "b", more), option("locked", "b", locked)]), passage("b", [option("to-a", "a", more), option("end", null)])],
-  voices: [{ id: "7", name: "Mara", color: "#5cb0d6" }],
+  voices: [{ id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" }],
   stateVariables: [trust, mood],
 };
 const withNodes = (update: (nodes: Script["nodes"]) => Script["nodes"]): Script => ({ ...script, nodes: update(script.nodes) });
@@ -41,7 +41,7 @@ describe("the playtest", () => {
 
   it("says why a choice is refused, and changes nothing", () => {
     choose("to-b", "to-a");
-    expect(Result.getFailure(attempt("locked"))).toMatchObject({ value: { _tag: "OptionLocked", optionId: "locked", reason: "trust is 3 (need > 9)" } });
+    expect(Result.getFailure(attempt("locked"))).toMatchObject({ value: { _tag: "OptionUnavailable", optionId: "locked", reason: "trust is 3 (need > 9)" } });
     // Such as when a second click arrives after the first one was handled.
     expect(Result.getFailure(attempt("to-a"))).toMatchObject({ value: { _tag: "OptionAbsent" } });
     expect(Result.getFailure(runtime.tryPlay((playtest) => playtest.setValue(script, "2", "furious")))).toMatchObject({ value: { _tag: "ValueRefused" } });

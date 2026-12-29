@@ -118,6 +118,10 @@ pub struct PassageOption {
     pub updated: Option<UserEditEvent>,
 
     pub deleted: Option<UserEditEvent>,
+
+    /// While its Condition isn't met, players don't see it at all. Otherwise they see it as locked.
+    #[default(false)]
+    pub hide_when_unmet: bool,
 }
 
 /// The Response Options of all of a Conversation's Passages. Includes deleted ones, since they can

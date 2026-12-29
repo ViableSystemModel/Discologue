@@ -13,6 +13,7 @@ import {
 export default __t.row({
   voiceId: __t.u64().name("voice_id"),
   name: __t.string(),
+  identifier: __t.string(),
   title: __t.option(__t.string()),
   color: __t.string(),
   portraitPath: __t.option(__t.string()).name("portrait_path"),

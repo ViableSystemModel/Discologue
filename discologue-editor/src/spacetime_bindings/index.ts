@@ -50,6 +50,7 @@ import RemoveTeamMemberReducer from "./remove_team_member_reducer";
 import RestoreStateVariableReducer from "./restore_state_variable_reducer";
 import RestoreVoiceReducer from "./restore_voice_reducer";
 import RevokeTeamInviteReducer from "./revoke_team_invite_reducer";
+import SetConversationIdentifierReducer from "./set_conversation_identifier_reducer";
 import SetProfileReducer from "./set_profile_reducer";
 import SetTeamMemberRoleReducer from "./set_team_member_role_reducer";
 import ShareConversationReducer from "./share_conversation_reducer";
@@ -189,6 +190,7 @@ const reducersSchema = __reducers(
   __reducerSchema("restore_state_variable", RestoreStateVariableReducer),
   __reducerSchema("restore_voice", RestoreVoiceReducer),
   __reducerSchema("revoke_team_invite", RevokeTeamInviteReducer),
+  __reducerSchema("set_conversation_identifier", SetConversationIdentifierReducer),
   __reducerSchema("set_profile", SetProfileReducer),
   __reducerSchema("set_team_member_role", SetTeamMemberRoleReducer),
   __reducerSchema("share_conversation", ShareConversationReducer),

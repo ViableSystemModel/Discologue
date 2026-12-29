@@ -1,0 +1,129 @@
+{
+  "scene": {
+    "schemaVersion": 4,
+    "title": "Locked and hidden",
+    "identifier": "locked_and_hidden",
+    "subtitle": "",
+    "startNodeId": "door",
+    "stateVariables": [{"id": "ready", "name": "ready", "type": "boolean", "scope": "global", "defaultValue": false}],
+    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
+    "nodes": [
+      {
+        "id": "door",
+        "title": "door",
+        "voiceId": "mara",
+        "text": "This is door.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "always",
+            "text": "always",
+            "targetId": "secrets",
+            "mutations": [],
+            "signals": []
+          },
+          {
+            "id": "locked",
+            "text": "locked",
+            "targetId": "secrets",
+            "condition": {"kind": "compare", "variableId": "ready", "op": "eq", "value": true},
+            "mutations": [],
+            "signals": []
+          },
+          {
+            "id": "shown",
+            "text": "shown",
+            "targetId": "secrets",
+            "condition": {"kind": "compare", "variableId": "ready", "op": "eq", "value": true},
+            "hideWhenUnmet": false,
+            "mutations": [],
+            "signals": []
+          },
+          {
+            "id": "hidden",
+            "text": "hidden",
+            "targetId": "secrets",
+            "condition": {"kind": "compare", "variableId": "ready", "op": "eq", "value": true},
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": []
+          },
+          {
+            "id": "unfinished",
+            "text": "unfinished",
+            "targetId": "secrets",
+            "condition": {"kind": "compare", "variableId": null, "op": "eq", "value": true},
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": []
+          },
+          {
+            "id": "hides-nothing",
+            "text": "hides-nothing",
+            "targetId": "secrets",
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": []
+          }
+        ]
+      },
+      {
+        "id": "secrets",
+        "title": "secrets",
+        "voiceId": "mara",
+        "text": "This is secrets.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "secret",
+            "text": "secret",
+            "targetId": null,
+            "condition": {"kind": "compare", "variableId": "ready", "op": "eq", "value": true},
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": []
+          }
+        ]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "shows a Response Option as locked unless it hides",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {"standing": "open", "available": ["always", "hides-nothing"], "locked": ["locked", "shown"], "hidden": ["hidden", "unfinished"]}
+        }
+      ]
+    },
+    {
+      "name": "never lets a locked or hidden one be chosen",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "locked", "expect": {"refused": "unavailable", "passage": "door"}},
+        {"do": "choose", "option": "hidden", "expect": {"refused": "unavailable", "passage": "door"}}
+      ]
+    },
+    {
+      "name": "brings both back once the Condition is met",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "set",
+          "variable": "ready",
+          "value": true,
+          "expect": {"available": ["always", "locked", "shown", "hidden", "hides-nothing"], "locked": [], "hidden": ["unfinished"]}
+        },
+        {"do": "choose", "option": "hidden", "expect": {"passage": "secrets", "available": ["secret"], "hidden": []}}
+      ]
+    },
+    {
+      "name": "stays paused when every Response Option is hidden",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "always", "expect": {"standing": "stuck", "passage": "secrets", "available": [], "locked": [], "hidden": ["secret"]}}
+      ]
+    }
+  ]
+}

@@ -433,8 +433,8 @@ export default function Home() {
     if (performance.now() - chosenAt < 300) return;
     const result = runtime.tryPlay((playtest) => playtest.choose(graph(), optionId));
     if (Result.isFailure(result)) {
-      showNote(result.failure._tag === "OptionLocked"
-        ? `This answer is locked: ${result.failure.reason}`
+      showNote(result.failure._tag === "OptionUnavailable"
+        ? `This answer isn't available: ${result.failure.reason}`
         : "This answer isn't there anymore.");
       return;
     }
@@ -783,6 +783,8 @@ export default function Home() {
               <StateAndSignalsPanel
                 canWrite={canEdit()}
                 canWriteGame={canWriteGame()}
+                identifier={graph().identifier}
+                onSetIdentifier={async (identifier) => defining().setIdentifier(identifier)}
                 stateVariables={graph().stateVariables}
                 voices={graph().voices}
                 values={playing().values}

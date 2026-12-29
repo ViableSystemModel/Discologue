@@ -430,6 +430,7 @@ const FIELD_NAMES: Record<string, string> = {
   targetId: "link",
   toneTag: "Tone Tag",
   condition: "Condition",
+  hideWhenUnmet: "choice between hidden and locked",
   mutations: "list of State Mutations",
   signals: "list of Signals",
 };

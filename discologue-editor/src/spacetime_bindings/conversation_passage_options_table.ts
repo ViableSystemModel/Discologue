@@ -41,4 +41,5 @@ export default __t.row({
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  hideWhenUnmet: __t.bool().name("hide_when_unmet"),
 });

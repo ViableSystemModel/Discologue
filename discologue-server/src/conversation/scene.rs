@@ -2,12 +2,13 @@ use std::collections::BTreeSet;
 
 use spacetimedb::{ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
 
-use super::access::{Reading, may_share, read_conversation};
+use super::access::{NO_ACCESS, Reading, Writing, access_to, game_of, may_share, read_conversation, write_conversation};
 use super::passage::{Passage, conversation_passages, passage};
 use super::passage_option::conversation_passage_options;
 use super::sharing::{SharedTeam, conversation_share__view};
 use crate::access::Access;
 use crate::helpers::required_name;
+use crate::identifier::{checked_identifier, identifier_from};
 use crate::team::TeamReadable;
 use crate::user::{UserFindBy, UserReadable};
 use crate::user_edit_event::UserEditEvent;
@@ -23,7 +24,11 @@ pub struct Conversation {
     #[index(btree)]
     pub team_id: u64,
 
+    /// Needn't be unique.
     pub name: String,
+
+    /// What game code calls it. Unique within the Game, across its Teams.
+    pub identifier: String,
 
     /// The Passage it starts with. Never a deleted one.
     #[unique]
@@ -43,6 +48,7 @@ pub struct MyConversation {
     pub game_id: u64,
     pub team_id: u64,
     pub name: String,
+    pub identifier: String,
     pub entry_point: u64,
     /// The caller.
     pub user_id: u64,
@@ -71,6 +77,7 @@ pub fn create_conversation(ctx: &ReducerContext, team_id: u64, name: String) -> 
     let conversation = ctx.db.conversation().insert(Conversation {
         conversation_id: 0,
         team_id: team.team_id,
+        identifier: identifier_from(&name, "conversation", |each| holder_of(ctx, team.game_id, each).is_some()),
         name,
         entry_point: opening,
         created: created.clone(),
@@ -84,6 +91,31 @@ pub fn create_conversation(ctx: &ReducerContext, team_id: u64, name: String) -> 
         ..Passage::empty(opening, conversation.conversation_id, created)
     });
     Ok(())
+}
+
+/// Not one of the edits that can be undone, as it may no longer be free by then.
+#[reducer]
+pub fn set_conversation_identifier(ctx: &ReducerContext, conversation_id: u64, identifier: String) -> Result<(), String> {
+    let Writing { item: conversation, edit } = write_conversation(ctx, conversation_id)?;
+    let identifier = checked_identifier(&identifier)?;
+    let game_id = game_of(ctx, &conversation).ok_or(NO_ACCESS)?;
+    if let Some(holder) = holder_of(ctx, game_id, &identifier).filter(|holder| holder.conversation_id != conversation_id) {
+        // Its name is only for those who can open it.
+        return Err(match access_to(ctx, &holder, edit.by) {
+            Some(_) => format!("The Conversation \"{}\" already uses the identifier \"{}\".", holder.name, holder.identifier),
+            None => "This identifier is being used by another Team.".to_string(),
+        });
+    }
+    ctx.db.conversation().conversation_id().update(Conversation { identifier, updated: Some(edit), ..conversation });
+    Ok(())
+}
+
+/// The Conversation that uses an identifier, whichever of the Game's Teams owns it.
+fn holder_of(ctx: &ReducerContext, game_id: u64, identifier: &str) -> Option<Conversation> {
+    ctx.teams_of(game_id)
+        .into_iter()
+        .flat_map(|team| ctx.db.conversation().team_id().filter(team.team_id))
+        .find(|each| each.deleted.is_none() && each.identifier.eq_ignore_ascii_case(identifier))
 }
 
 /// Someone who made or changed something in a Conversation.
@@ -130,6 +162,7 @@ pub fn open_conversation(ctx: &ViewContext, conversation_id: u64) -> Option<MyCo
         game_id: team.game_id,
         team_id: team.team_id,
         name: conversation.name,
+        identifier: conversation.identifier,
         entry_point: conversation.entry_point,
         user_id,
         access,

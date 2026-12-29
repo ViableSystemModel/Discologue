@@ -8,6 +8,7 @@ import {
   type Voice,
   STATE_SCOPE_META,
   coerceValue,
+  voiceLabel,
 } from "~/domain/schema";
 import { createTask } from "~/lib/task";
 import { PresenceField } from "./PresenceField";
@@ -159,7 +160,7 @@ export function StateVariableForm(props: StateVariableFormProps) {
             <For each={props.voices} keyed={(voice) => voice.id}>
               {(voice) => (
                 <option value={voice().id} selected={voiceId() === voice().id}>
-                  Belongs to: {voice().name}
+                  Belongs to: {voiceLabel(voice(), props.voices)}
                 </option>
               )}
             </For>

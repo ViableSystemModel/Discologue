@@ -128,7 +128,7 @@ test("two people write together until one of them loses access", async () => {
     title: "Pier",
     nodes: [
       ...scene.nodes.map((node) => ({
-        ...node, options: [{ id: wait, text: "Wait.", targetId: pier, toneTag: "Calm", mutations: [], signals: [] }],
+        ...node, options: [{ id: wait, text: "Wait.", targetId: pier, toneTag: "Calm", hideWhenUnmet: true, mutations: [], signals: [] }],
       })),
       { id: pier, title: "At the pier", voiceId: null, text: "Fog.", skillCheck: "Empathy", position: { x: 9, y: -9 }, options: [] },
     ],
@@ -140,7 +140,7 @@ test("two people write together until one of them loses access", async () => {
     expect(anasEditor.passages()).toEqual(olasEditor.passages());
     expect(olasEditor.open().saving).toBe("saved");
   });
-  expect(anasEditor.passages()[0].options[0]).toMatchObject({ text: "Wait.", targetId: pier, toneTag: "Calm" });
+  expect(anasEditor.passages()[0].options[0]).toMatchObject({ text: "Wait.", targetId: pier, toneTag: "Calm", hideWhenUnmet: true });
   expect(ola.view.data.conversations[0].name).toBe("Pier");
 
   // They type in the same Response Option at once.
@@ -258,6 +258,22 @@ test("Voices and State Variables are shared live, and portraits are checked", as
     expect(cys.page.presence).toMatchObject([{ label: "Bo", subject: "voice", id: voiceId, field: "name" }]));
   bos.setPlace(undefined);
   await waitFor(() => expect(cys.page.presence).toEqual([]));
+
+  // Voices can share a name, but not what game code calls them.
+  const second = (await bos.createVoice({ name: "Captain", color: "#e6bb62" }))!;
+  const identifiers = () => cys.open().graph.voices.map((voice) => voice.identifier);
+  expect(cysVoice().identifier).toBe("captain");
+  await waitFor(() => expect(identifiers()).toEqual(["captain", "captain2"]));
+  await expect(cys.updateVoice(second, { identifier: "Captain" })).rejects.toThrow("already uses the identifier");
+  await cys.updateVoice(second, { identifier: "first_mate" });
+  await waitFor(() => expect(identifiers()).toEqual(["captain", "first_mate"]));
+  await bos.deleteVoice(second);
+
+  // The Conversation's own is shared live too.
+  expect(cys.open().graph.identifier).toBe("dockside");
+  await expect(cys.setIdentifier("the docks")).rejects.toThrow("letters, digits and underscores");
+  await cys.setIdentifier("the_docks");
+  await waitFor(() => expect(bos.open().graph.identifier).toBe("the_docks"));
 
   // A State Variable can be made, renamed, deleted and restored in front of the other person.
   await bos.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId, defaultValue: 2 });

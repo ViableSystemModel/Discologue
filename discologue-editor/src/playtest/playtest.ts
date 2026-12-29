@@ -14,7 +14,7 @@ import {
 } from "./rules";
 
 /** Its Condition isn't met. */
-export class OptionLocked extends Schema.TaggedError<OptionLocked>()("OptionLocked", {
+export class OptionUnavailable extends Schema.TaggedError<OptionUnavailable>()("OptionUnavailable", {
   optionId: Schema.String,
   /** Which part of its Condition isn't met. */
   reason: Schema.String,
@@ -37,7 +37,7 @@ export class ValueRefused extends Schema.TaggedError<ValueRefused>()("ValueRefus
  * one that fails changes nothing.
  */
 export class Playtest extends Context.Service<Playtest, {
-  choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionLocked | OptionAbsent>;
+  choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionUnavailable | OptionAbsent>;
   /** Undoes a choice and all those after it. The last one, unless told which. */
   goBack(index?: number): Effect.Effect<Playthrough>;
   /** A new playthrough. */
@@ -60,7 +60,7 @@ export class Playtest extends Context.Service<Playtest, {
           const now = yield* Clock.currentTimeMillis;
           const next = choose(yield* Ref.get(playthrough), script, optionId, now);
           if (!("refused" in next)) return yield* update(() => next);
-          if (next.refused === "locked") return yield* new OptionLocked({ optionId, reason: next.reason });
+          if (next.refused === "unavailable") return yield* new OptionUnavailable({ optionId, reason: next.reason });
           return yield* new OptionAbsent({ optionId });
         }),
         goBack: (index) => update((play) => goBack(play, index)),

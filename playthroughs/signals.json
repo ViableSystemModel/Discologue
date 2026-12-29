@@ -1,11 +1,12 @@
 {
   "scene": {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "title": "Signals",
+    "identifier": "signals",
     "subtitle": "",
     "startNodeId": "deal",
     "stateVariables": [{"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1}],
-    "voices": [{"id": "mara", "name": "Mara", "color": "#5cb0d6"}],
+    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
     "nodes": [
       {
         "id": "deal",
@@ -53,7 +54,7 @@
           "expect": {"emits": [{"name": "deal_made", "payload": {"price": 40, "final": true, "with": "Mara"}}, {"name": "door_opened", "payload": {}}]}
         },
         {"do": "choose", "option": "wait", "expect": {"emits": []}},
-        {"do": "choose", "option": "bribe", "expect": {"refused": "locked", "emits": []}}
+        {"do": "choose", "option": "bribe", "expect": {"refused": "unavailable", "emits": []}}
       ]
     }
   ]

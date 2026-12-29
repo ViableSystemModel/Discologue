@@ -70,6 +70,7 @@ export function readVoice(row: Stored.ConversationVoice, serverUri: string): Voi
   return {
     id: String(row.voiceId),
     name: row.name,
+    identifier: row.identifier,
     title: row.title,
     color: row.color,
     portraitUrl: row.portraitPath && new URL(row.portraitPath, serverUri.replace(/^ws/, "http")).href,
@@ -201,6 +202,7 @@ export function readOption(row: Stored.PassageOption): OptionRecord {
     place: row.place,
     targetId: readId(row.targetPassageId),
     condition: row.condition && readCondition(row.condition),
+    hideWhenUnmet: row.hideWhenUnmet || undefined,
     mutations: row.mutations.map(readMutation),
     signals: row.signals.map(readSignal),
     toneTag: row.toneTag,
@@ -255,6 +257,7 @@ function optionChange(edit: Extract<Edit, { of: "option" }>): Stored.ResponseOpt
     case "targetId": return { tag: "Target", value: storeId(edit.value) };
     case "toneTag": return { tag: "ToneTag", value: edit.value };
     case "condition": return { tag: "Condition", value: edit.value && storeCondition(edit.value) };
+    case "hideWhenUnmet": return { tag: "HideWhenUnmet", value: edit.value ?? false };
     case "mutations": return { tag: "Mutations", value: edit.value.map(storeMutation) };
     case "signals": return { tag: "Signals", value: edit.value.map(storeSignal) };
   }

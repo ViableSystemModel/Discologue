@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { createEditorRuntime } from "./runtime";
-import type { ConversationGraph, PassageNode, StateVariable } from "./schema";
+import { type ConversationGraph, type PassageNode, type StateVariable, voiceLabel } from "./schema";
 
 const trust: StateVariable = { id: "1", name: "trust", type: "number", scope: "global", defaultValue: 1 };
 const ready: StateVariable = { id: "2", name: "ready", type: "boolean", scope: "conversation", defaultValue: false };
@@ -17,11 +17,11 @@ describe("checking and exporting", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 3, deletedPassages: [], title: "", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 4, deletedPassages: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
-      { id: "7", name: "Mara", color: "#5cb0d6" },
-      { id: "8", name: "Ivo", color: "#5cb0d6", deleted: true },
-      { id: "9", name: "Unused", color: "#5cb0d6" },
+      { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
+      { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
+      { id: "9", name: "Unused", identifier: "unused", color: "#5cb0d6" },
     ],
     stateVariables: [trust, ready, { ...trust, id: "5", name: "unused" }, { ...trust, id: "6", name: "warmth", scope: "character", voiceId: "9" }],
   });
@@ -32,6 +32,12 @@ describe("checking and exporting", () => {
     expect(messages("7")).toEqual([]);
     expect(messages(null)).toEqual(['Passage "a" has no Voice.']);
     expect(messages("8")).toEqual(['Passage "a" uses the deleted Voice "Ivo".']);
+  });
+
+  it("tells Voices with the same name apart by identifier", () => {
+    const voice = (id: string, name: string, identifier: string) => ({ id, name, identifier, color: "#5cb0d6" });
+    const voices = [voice("1", "Guard", "guard"), voice("2", "guard", "gate_guard"), voice("3", "Mara", "mara")];
+    expect(voices.map((each) => voiceLabel(each, voices))).toEqual(["Guard (guard)", "guard (gate_guard)", "Mara"]);
   });
 
   it("points out a Response Option that leads to a deleted Passage", () => {

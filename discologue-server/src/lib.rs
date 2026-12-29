@@ -4,6 +4,8 @@ mod access;
 mod conversation;
 mod game;
 mod helpers;
+mod identifier;
+mod migration;
 mod presence;
 mod state_variable;
 mod team;

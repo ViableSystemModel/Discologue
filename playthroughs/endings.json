@@ -1,11 +1,12 @@
 {
   "scene": {
-    "schemaVersion": 3,
+    "schemaVersion": 4,
     "title": "Endings",
+    "identifier": "endings",
     "subtitle": "",
     "startNodeId": "start",
     "stateVariables": [{"id": "ready", "name": "ready", "type": "boolean", "scope": "global", "defaultValue": false}],
-    "voices": [{"id": "mara", "name": "Mara", "color": "#5cb0d6"}],
+    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
     "nodes": [
       {
         "id": "start",

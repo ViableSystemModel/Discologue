@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { ConversationGraphSchema, StateValueSchema } from "../domain/schema";
-import { type Playthrough, BEGINNING, choose, look, setValue, startAgain, startAt } from "./rules";
+import { type Choice, type Playthrough, BEGINNING, choose, look, setValue, startAgain, startAt } from "./rules";
 
 /** What `playthroughs/README.md` describes. */
 const PlaythroughFile = Schema.Struct({
@@ -18,12 +18,14 @@ const PlaythroughFile = Schema.Struct({
         standing: Schema.optional(Schema.Literals(["open", "stuck", "ended", "missing"])),
         passage: Schema.optional(Schema.NullOr(Schema.String)),
         available: Schema.optional(Schema.Array(Schema.String)),
+        locked: Schema.optional(Schema.Array(Schema.String)),
+        hidden: Schema.optional(Schema.Array(Schema.String)),
         values: Schema.optional(Schema.Record(Schema.String, StateValueSchema)),
         emits: Schema.optional(Schema.Array(Schema.Struct({
           name: Schema.String,
           payload: Schema.Record(Schema.String, StateValueSchema),
         }))),
-        refused: Schema.optional(Schema.Literals(["locked", "absent", "value"])),
+        refused: Schema.optional(Schema.Literals(["unavailable", "absent", "value"])),
       })),
     })),
   })),
@@ -59,10 +61,13 @@ for (const [path, content] of Object.entries(files)) {
 
         const now = look(play, scene);
         const expected = step.expect ?? {};
+        const optionsThat = (fits: (choice: Choice) => boolean) => now.choices.filter(fits).map(({ option }) => option.id);
         const actual = {
           standing: now.standing,
           passage: now.passageId,
-          available: now.choices.filter(({ check }) => check.passed).map(({ option }) => option.id),
+          available: optionsThat(({ check }) => check.passed),
+          locked: optionsThat(({ check, hidden }) => !check.passed && !hidden),
+          hidden: optionsThat(({ hidden }) => hidden),
           values: Object.fromEntries(Object.keys(expected.values ?? {}).map((id) => [id, now.values[id]])),
           emits: emitted.map(({ name, payload }) => ({ name, payload })),
         };

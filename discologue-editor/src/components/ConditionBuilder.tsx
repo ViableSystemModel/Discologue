@@ -1,5 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
-import { Filter, FolderPlus, Plus, Trash2, X } from "@lucide/solid";
+import { EyeOff, Filter, FolderPlus, Lock, Plus, Trash2, X } from "@lucide/solid";
 import {
   type CompareExpr,
   type CompareOp,
@@ -23,7 +23,15 @@ interface ConditionBuilderProps {
   condition: ConditionExpr | undefined;
   variables: VariableMap;
   onChange: (next: ConditionExpr | undefined) => void;
+  /** Whether players don't see the Response Option at all while its Condition isn't met. */
+  hides: boolean;
+  onHidesChange: (hides: boolean) => void;
 }
+
+const WHEN_UNMET = [
+  { hides: false, label: "Locked", icon: Lock, meaning: "Players see it, but can’t choose it." },
+  { hides: true, label: "Hidden", icon: EyeOff, meaning: "Players don’t know it’s there." },
+] as const;
 
 interface GroupEditorProps {
   group: GroupExpr;
@@ -330,7 +338,7 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
       <div class="flex items-center justify-between">
         <span class="inline-flex items-center gap-1.5 font-mono text-sm font-medium text-psyche-400 uppercase">
           <Filter class="h-3 w-3" />
-          Display Condition
+          Condition
         </span>
         <Show
           when={rootGroup()}
@@ -371,6 +379,29 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
               title={formatCondition(props.condition, props.variables)}
             >
               IF {formatCondition(props.condition, props.variables)}
+            </div>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <span class="font-mono text-sm text-bone-400">Otherwise</span>
+              <div role="group" aria-label="When the Condition isn’t met" class="flex overflow-hidden rounded-[2px] border border-psyche-400/35 bg-ink-950">
+                <For each={WHEN_UNMET}>
+                  {(choice) => (
+                    <button
+                      type="button"
+                      aria-pressed={props.hides === choice.hides ? "true" : "false"}
+                      class={`inline-flex items-center gap-1 px-2 py-0.5 font-mono text-sm transition max-[720px]:min-h-10 ${
+                        props.hides === choice.hides ? "bg-psyche-400/25 text-psyche-400" : "text-bone-400 hover:text-bone-200"
+                      }`}
+                      onClick={() => props.onHidesChange(choice.hides)}
+                    >
+                      <choice.icon class="h-3 w-3" />
+                      {choice.label}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <span class="text-sm text-bone-400">
+                {WHEN_UNMET.find((choice) => choice.hides === props.hides)!.meaning}
+              </span>
             </div>
           </>
         )}

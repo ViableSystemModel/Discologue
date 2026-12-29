@@ -3,6 +3,7 @@ use spacetimedb::{CtxDbRead, FileId, FileUrl, ReducerContext, SpacetimeType, Tab
 use crate::access::Access;
 use crate::conversation::{game_of, read_conversation};
 use crate::helpers::{optional_text, required_name};
+use crate::identifier::{checked_identifier, identifier_from};
 use crate::team::TeamReadable;
 use crate::user_edit_event::UserEditEvent;
 
@@ -24,6 +25,9 @@ pub struct Voice {
     /// Needn't be unique. A Game can have several called "Guard".
     pub name: String,
 
+    /// What game code calls it. Unique within the Game, but for deleted ones.
+    pub identifier: String,
+
     pub title: Option<String>,
 
     pub color: String,
@@ -42,6 +46,7 @@ pub struct Voice {
 pub struct ConversationVoice {
     pub voice_id: u64,
     pub name: String,
+    pub identifier: String,
     pub title: Option<String>,
     pub color: String,
     /// Where to download it, as a path on this server. Whoever has it can download the picture.
@@ -60,6 +65,7 @@ pub enum PortraitChange {
 #[derive(SpacetimeType, Clone, Debug)]
 pub struct VoiceChange {
     pub name: Option<String>,
+    pub identifier: Option<String>,
     pub title: Option<String>,
     pub color: Option<String>,
     pub portrait: PortraitChange,
@@ -70,6 +76,8 @@ pub fn create_voice(
     ctx: &ReducerContext,
     game_id: u64,
     name: String,
+    // Made from the name when it's empty.
+    identifier: Option<String>,
     title: Option<String>,
     color: String,
     portrait: Option<Vec<u8>>,
@@ -78,10 +86,17 @@ pub fn create_voice(
     if ctx.access_to_game(game_id, created.by) != Some(Access::Write) {
         return Err("This Game doesn't exist or you can't add Voices to it.".to_string());
     }
+    let name = required_name("Voice", &name)?;
+    let identifier = match optional_text(identifier.as_deref()) {
+        Some(typed) => checked_identifier(&typed)?,
+        None => identifier_from(&name, "voice", |each| holder_of(ctx, game_id, each).is_some()),
+    };
+    require_free_identifier(ctx, game_id, 0, &identifier)?;
     ctx.db.voice().insert(Voice {
         voice_id: 0,
         game_id,
-        name: required_name("Voice", &name)?,
+        name,
+        identifier,
         title: optional_text(title.as_deref()),
         color: valid_color(color)?,
         portrait: portrait.map(|picture| portrait::store(ctx, picture)).transpose()?,
@@ -95,6 +110,10 @@ pub fn create_voice(
 #[reducer]
 pub fn update_voice(ctx: &ReducerContext, voice_id: u64, change: VoiceChange) -> Result<(), String> {
     let (voice, edit) = write_voice(ctx, voice_id)?;
+    let identifier = change.identifier.map_or(Ok(voice.identifier), |typed| checked_identifier(&typed))?;
+    if voice.deleted.is_none() {
+        require_free_identifier(ctx, voice.game_id, voice_id, &identifier)?;
+    }
     let portrait = match change.portrait {
         PortraitChange::Keep => voice.portrait,
         PortraitChange::Remove => None,
@@ -105,6 +124,7 @@ pub fn update_voice(ctx: &ReducerContext, voice_id: u64, change: VoiceChange) ->
     }
     ctx.db.voice().voice_id().update(Voice {
         name: change.name.map_or(Ok(voice.name), |name| required_name("Voice", &name))?,
+        identifier,
         title: change.title.map_or(voice.title, |title| optional_text(Some(&title))),
         color: change.color.map_or(Ok(voice.color), valid_color)?,
         portrait,
@@ -129,6 +149,7 @@ pub fn delete_voice(ctx: &ReducerContext, voice_id: u64) -> Result<(), String> {
 pub fn restore_voice(ctx: &ReducerContext, voice_id: u64) -> Result<(), String> {
     let (voice, edit) = write_voice(ctx, voice_id)?;
     if voice.deleted.is_some() {
+        require_free_identifier(ctx, voice.game_id, voice_id, &voice.identifier)?;
         ctx.db.voice().voice_id().update(Voice { deleted: None, updated: Some(edit), ..voice });
     }
     Ok(())
@@ -148,6 +169,7 @@ pub fn conversation_voices(ctx: &ViewContext, conversation_id: u64) -> Vec<Conve
         .map(|voice| ConversationVoice {
             voice_id: voice.voice_id,
             name: voice.name,
+            identifier: voice.identifier,
             title: voice.title,
             color: voice.color,
             portrait_path: voice.portrait.and_then(|file| ctx.files().reference(file)).map(|file| file.url()),
@@ -168,6 +190,22 @@ pub fn write_voice(ctx: &ReducerContext, voice_id: u64) -> Result<(Voice, UserEd
 /// Without asking who wants to know.
 pub fn find_voice(db: &impl CtxDbRead, voice_id: u64) -> Option<Voice> {
     db.db_read_only().voice().voice_id().find(voice_id)
+}
+
+/// The Voice that uses an identifier. A deleted one gives up its own.
+fn holder_of(ctx: &ReducerContext, game_id: u64, identifier: &str) -> Option<Voice> {
+    ctx.db
+        .voice()
+        .game_id()
+        .filter(game_id)
+        .find(|voice| voice.deleted.is_none() && voice.identifier.eq_ignore_ascii_case(identifier))
+}
+
+fn require_free_identifier(ctx: &ReducerContext, game_id: u64, voice_id: u64, identifier: &str) -> Result<(), String> {
+    match holder_of(ctx, game_id, identifier).filter(|holder| holder.voice_id != voice_id) {
+        Some(holder) => Err(format!("The Voice \"{}\" already uses the identifier \"{}\".", holder.name, holder.identifier)),
+        None => Ok(()),
+    }
 }
 
 fn valid_color(color: String) -> Result<String, String> {

@@ -19,7 +19,7 @@ const stateVariables: StateVariable[] = [
 ];
 const variables = buildVariableMap({
   stateVariables,
-  voices: [{ id: "7", name: "Ivo", color: "#5cb0d6" }, { id: "8", name: "Mara", color: "#5cb0d6", deleted: true }],
+  voices: [{ id: "7", name: "Ivo", identifier: "ivo", color: "#5cb0d6" }, { id: "8", name: "Mara", identifier: "mara", color: "#5cb0d6", deleted: true }],
 });
 
 const compare = (variableId: string | null, op: CompareOp, value: StateValue): ConditionExpr =>
@@ -33,13 +33,13 @@ describe("Conditions", () => {
   it("use current values, and defaults where there are none", () => {
     expect(passes(compare("1", "gte", 3), { 1: 4 })).toBe(true);
     expect(evaluateCondition(compare("1", "gte", 3), {}, variables)).toEqual({
-      passed: false, reason: "Ivo.trust is 2 (need >= 3)",
+      passed: false, reason: "ivo.trust is 2 (need >= 3)",
     });
   });
 
   it("can nest groups and negate them", () => {
     const expr = all(compare("1", "gt", 1), any(compare("2", "eq", "Ana"), not(compare("3", "eq", "tense"))));
-    expect(formatCondition(expr, variables)).toBe('Ivo.trust > 1 AND (name == "Ana" OR NOT (mood == "tense"))');
+    expect(formatCondition(expr, variables)).toBe('ivo.trust > 1 AND (name == "Ana" OR NOT (mood == "tense"))');
     expect(passes(expr)).toBe(true);
     expect(passes(expr, { 3: "tense" })).toBe(false);
     expect(passes(expr, { 3: "tense", 2: "Ana" })).toBe(true);
@@ -56,7 +56,7 @@ describe("Conditions", () => {
     ["an unfinished rule", compare(null, "eq", true), "missing a State Variable"],
     ["a State Variable that doesn't exist", compare("99", "eq", true), "doesn't exist"],
     ["a deleted State Variable", compare("4", "eq", true), 'deleted State Variable "gone"'],
-    ["one whose Voice was deleted", compare("5", "eq", 0), 'deleted State Variable "Mara.trust"'],
+    ["one whose Voice was deleted", compare("5", "eq", 0), 'deleted State Variable "mara.trust"'],
     ["an operator that means nothing here", compare("2", "lt", "x"), "not valid"],
     ["a value of the wrong type", compare("1", "eq", "2"), "does not match"],
   ])("never pass with %s, not even negated or beside something true", (_what, rule, reason) => {

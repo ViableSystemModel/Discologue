@@ -24,14 +24,18 @@ Said of a **Conversation** that its owning **Team** has opened to another Team i
 A dialogue scene made up of connected **Passages**. A Conversation is owned by exactly one **Team** and may be **Shared** with others in the same **Game**. Each time the engine receives a Passage, the Conversation pauses until the engine resumes it, leaving pacing and continuation behavior to the game.
 
 **Voice**:
-The source or identity associated with a **Passage** line, such as a character, narrator, or skill. A Voice belongs to a **Game**, so every **Team** working on that Game writes with the same Voices. It has a name, and may have a title, a color, and a portrait; game-specific skill mechanics are defined by each game.
+The source or identity associated with a **Passage** line, such as a character, narrator, or skill. A Voice belongs to a **Game**, so every **Team** working on that Game writes with the same Voices. It has a name, which needn't be unique, and an **Identifier**. It may have a title, a color, and a portrait; game-specific skill mechanics are defined by each game.
 _Avoid_: Speaker
+
+**Identifier**:
+What game code calls a **Voice** or **Conversation**. It is unique within the **Game**, without regard to upper and lower case, and made from the name unless a **Developer** chooses another. Renaming a Voice or Conversation doesn't change it, so three Voices called "Guard" can be `guard`, `guard2` and `guard3`. A deleted Voice gives up its Identifier.
+_Avoid_: slug, key, code name
 
 **Passage**:
 A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**, and a Passage without any ends it too. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
 
 **Condition**:
-A rule evaluated against **State Variables** to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable was deleted, leaves the Response Option unavailable, even when negated. Text is compared without regard to upper and lower case.
+A rule evaluated against **State Variables** to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable was deleted, leaves the Response Option **Unavailable**, even when negated. Text is compared without regard to upper and lower case.
 
 **State Variable**:
 A named value that **Conditions** check and **State Mutations** change. **Developers** define State Variables in Discologue; the running game holds their current values. A State Variable is global (belonging to the **Game**), character-scoped (belonging to one **Voice**), or conversation-scoped (belonging to one **Conversation**). Its name is unique only within what it belongs to, so two Voices may each have a "trust". Renaming one doesn't affect the Conditions and State Mutations that use it. Values last for the whole playthrough, except that a conversation-scoped State Variable may be set to **Auto-reset**.
@@ -49,6 +53,9 @@ The wait after the game engine receives a **Passage** and before it resumes the 
 A possible continuation from a **Passage**, represented in the graph with a target **Passage** or a conversation-ending outcome. A player may select one, or the game engine may select one after the **Conversation** pauses.
 _Avoid_: Player Choice
 
+**Unavailable**:
+Said of a **Response Option** whose **Condition** isn't met. Nobody can select it, not even the game. The writer decides what the player sees: **Locked**, which shows it as something that can't be chosen, or **Hidden**, which doesn't show it at all. It is Locked unless the writer chooses Hidden. One without a Condition is always available.
+
 **Skill Check**:
 A label on a **Passage** saying which check it reflects and how it went, such as "Empathy, Medium, Success". It is only shown; the game performs any actual check, and selects the **Response Option** for its outcome.
 
@@ -58,6 +65,10 @@ A short label on a **Response Option** hinting at its skill or tone. It is only 
 **Entry Point**:
 The **Passage** where a **Conversation** begins. Every Conversation has one, so it can't be deleted until another Passage is chosen as the Entry Point.
 _Avoid_: start node
+
+**Pull**:
+Copying a **Game**, as it is in Discologue at that moment, into its Godot project as files. A **Developer** does it from the Godot editor, and gets the **Conversations** they have **Access** to. The game plays from these files, and never connects to Discologue itself.
+_Avoid_: sync, import
 
 **CRDT-based real-time collaboration**:
 Concurrent edits to the text of a **Passage** or **Response Option** are represented by conflict-free replicated data types and merged as updates synchronize. The editor currently uses Yjs for this collaboration. Everything else in a **Conversation** keeps the last change made to it.

@@ -111,7 +111,12 @@ export const clearSignals = (play: Playthrough): Playthrough => ({
  */
 export type Standing = "open" | "stuck" | "ended" | "missing";
 
-export type Choice = { option: ResponseOption; check: ConditionEvalResult };
+export type Choice = {
+  option: ResponseOption;
+  check: ConditionEvalResult;
+  /** The player doesn't see it at all. One that's neither available nor hidden is shown as locked. */
+  hidden: boolean;
+};
 
 export type Look = {
   standing: Standing;
@@ -133,20 +138,23 @@ export function look(play: Playthrough, script: Script): Look {
   if (!passage) return { standing: "missing", passageId, choices: [], values };
 
   const variables = buildVariableMap(script);
-  const choices = passage.options.map((option) => ({ option, check: evaluateCondition(option.condition, values, variables) }));
+  const choices = passage.options.map((option): Choice => {
+    const check = evaluateCondition(option.condition, values, variables);
+    return { option, check, hidden: !check.passed && option.hideWhenUnmet === true };
+  });
   const standing = choices.length === 0 ? "ended" : choices.some(({ check }) => check.passed) ? "open" : "stuck";
   return { standing, passageId, passage, choices, values };
 }
 
 /** Why a Response Option can't be chosen. */
-export type Refusal = { refused: "locked"; reason: string } | { refused: "absent" };
+export type Refusal = { refused: "unavailable"; reason: string } | { refused: "absent" };
 
 /** Selects a Response Option of the current Passage. */
 export function choose(play: Playthrough, script: Script, optionId: string, now: number): Playthrough | Refusal {
   const { passage, choices, values } = look(play, script);
   const choice = choices.find(({ option }) => option.id === optionId);
   if (!passage || !choice) return { refused: "absent" };
-  if (!choice.check.passed) return { refused: "locked", reason: choice.check.reason };
+  if (!choice.check.passed) return { refused: "unavailable", reason: choice.check.reason };
 
   const { option } = choice;
   const lastSignal = play.signals[0]?.id ?? 0;
