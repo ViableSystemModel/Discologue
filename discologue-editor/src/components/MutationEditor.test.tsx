@@ -10,7 +10,7 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 
 const known: References = {
   variables: buildVariableMap({ voices: [], stateVariables: [{ id: "1", name: "trust", type: "number", scope: "global", defaultValue: 0 }] }),
-  checks: new Map([["1", { id: "1", name: "sway", skillName: "Rhetoric" }], ["2", { id: "2", name: "charm" }]]),
+  checks: new Map([["1", { id: "1", name: "sway", voiceName: "Rhetoric" }], ["2", { id: "2", name: "charm" }]]),
 };
 
 let stop: () => void;
@@ -23,18 +23,18 @@ const pick = (label: string, name: string) => {
   flush();
 };
 
-it("changes a State Variable or locks a Skill Check, whichever is picked", () => {
+it("changes a State Variable or locks a Check, whichever is picked", () => {
   const [mutations, setMutations] = createSignal<ReadonlyArray<StateMutation>>([{ id: "a", variableId: "1", op: "increment", value: 2 }]);
   stop = render(() => <MutationEditor mutations={mutations()} known={known} onChange={(next) => { setMutations(next); }} />, document.body);
   flush();
 
-  pick("State Variable or Skill Check", "sway (Rhetoric)");
+  pick("State Variable or Check", "sway (Rhetoric)");
   expect(mutations()).toEqual([{ id: "a", op: "lock", checkId: "1" }]);
   expect(select("How it changes")).toBeNull();
-  pick("What it does to the Skill Check", "unlock");
-  pick("State Variable or Skill Check", "charm (no skill)");
+  pick("What it does to the Check", "unlock");
+  pick("State Variable or Check", "charm");
   expect(mutations()).toEqual([{ id: "a", op: "unlock", checkId: "2" }]);
-  pick("State Variable or Skill Check", "trust (num)");
+  pick("State Variable or Check", "trust (num)");
   expect(mutations()).toEqual([{ id: "a", variableId: "1", op: "set", value: 0 }]);
-  expect(select("What it does to the Skill Check")).toBeNull();
+  expect(select("What it does to the Check")).toBeNull();
 });

@@ -26,7 +26,7 @@ export const VariableMutationSchema = Schema.Struct({
 });
 export type VariableMutation = typeof VariableMutationSchema.Type;
 
-/** Gives a Skill Check of the same Conversation a Check Lock, or takes it away. */
+/** Gives a Check of the same Conversation a Check Lock, or takes it away. */
 export const LockMutationSchema = Schema.Struct({
   id: Schema.String,
   checkId: Schema.String,
@@ -62,14 +62,14 @@ export const VoiceSchema = Schema.Struct({
 });
 export type Voice = typeof VoiceSchema.Type;
 
-/** What a result of a Skill Check does, besides leading somewhere. */
+/** What a result of a Check does, besides leading somewhere. */
 export const OutcomeSchema = Schema.Struct({
   mutations: Schema.Array(StateMutationSchema),
   signals: Schema.Array(SignalSchema),
 });
 export type Outcome = typeof OutcomeSchema.Type;
 
-export const SkillCheckSchema = Schema.Struct({
+export const CheckSchema = Schema.Struct({
   id: Schema.String,
   /** What game code calls it. Unique within the Conversation. */
   name: Schema.String,
@@ -77,8 +77,8 @@ export const SkillCheckSchema = Schema.Struct({
   passive: Schema.optional(Schema.Boolean),
   /** It gets a Check Lock as soon as it was attempted. */
   onceOnly: Schema.optional(Schema.Boolean),
-  /** The Voice that is the skill. Null while unfinished. */
-  skillId: Schema.NullOr(Schema.String),
+  /** Such as the skill that it takes. Null when the writer picked none. */
+  voiceId: Schema.NullOr(Schema.String),
   /** What it means is up to the game. */
   difficulty: Schema.Number,
   success: OutcomeSchema,
@@ -89,7 +89,7 @@ export const SkillCheckSchema = Schema.Struct({
    */
   failureTargetId: Schema.optional(Schema.NullOr(Schema.String)),
 });
-export type SkillCheck = typeof SkillCheckSchema.Type;
+export type Check = typeof CheckSchema.Type;
 
 export const ResponseOptionSchema = Schema.Struct({
   id: Schema.String,
@@ -103,7 +103,7 @@ export const ResponseOptionSchema = Schema.Struct({
   signals: Schema.Array(SignalSchema),
   toneTag: Schema.optional(Schema.String),
   /** An Active one is attempted by selecting it, and a Passive one before its Passage arrives. */
-  check: Schema.optional(SkillCheckSchema),
+  check: Schema.optional(CheckSchema),
 });
 export type ResponseOption = typeof ResponseOptionSchema.Type;
 
@@ -121,7 +121,7 @@ export const PassageNodeSchema = Schema.Struct({
   text: Schema.String,
   position: PositionSchema,
   /** A Passive one, attempted before the Passage arrives. Success shows it. */
-  check: Schema.optional(SkillCheckSchema),
+  check: Schema.optional(CheckSchema),
   options: Schema.Array(ResponseOptionSchema),
 });
 export type PassageNode = typeof PassageNodeSchema.Type;
@@ -133,8 +133,8 @@ export const targetsOf = ({ check, options }: Pick<PassageNode, "check" | "optio
     ...options.flatMap((option) => [option.targetId, option.check?.passive ? undefined : option.check?.failureTargetId]),
   ].filter((id) => typeof id === "string");
 
-/** Everything that something with a Skill Check can change and emit, whatever comes of it. */
-export const effectsOf = ({ check, ...own }: Partial<Outcome> & { check?: SkillCheck }): Outcome[] => [
+/** Everything that something with a Check can change and emit, whatever comes of it. */
+export const effectsOf = ({ check, ...own }: Partial<Outcome> & { check?: Check }): Outcome[] => [
   { mutations: own.mutations ?? [], signals: own.signals ?? [] },
   ...(check ? [check.success, check.failure] : []),
 ];
@@ -164,7 +164,7 @@ export type DeletedPassage = {
 };
 
 /** One that was deleted, also with its Passage or Response Option. Something may still refer to it. */
-export type DeletedCheck = Pick<SkillCheck, "id" | "name">;
+export type DeletedCheck = Pick<Check, "id" | "name">;
 
 export interface ConversationGraph extends ExportedGraph {
   readonly deletedPassages: ReadonlyArray<DeletedPassage>;
@@ -196,7 +196,7 @@ export function conversationForExport({ deletedPassages: _, deletedChecks: __, .
   const usedVoices = new Set([
     ...graph.nodes.map((node) => node.voiceId),
     ...stateVariables.map((variable) => variable.voiceId),
-    ...[...graph.nodes, ...options].map(({ check }) => check?.skillId),
+    ...[...graph.nodes, ...options].map(({ check }) => check?.voiceId),
   ]);
   return { ...graph, stateVariables, voices: graph.voices.filter((voice) => usedVoices.has(voice.id)) };
 }
@@ -300,15 +300,15 @@ export function buildReferences(
 ): References {
   const deleted = (graph.deletedChecks ?? []).map(({ id, name }): KnownCheck => ({ id, name, deleted: true }));
   const existing = checksOf(graph.nodes).map((check): KnownCheck =>
-    ({ id: check.id, name: check.name, skillName: skillOf(check, graph.voices)?.name }));
+    ({ id: check.id, name: check.name, voiceName: voiceOf(check, graph.voices)?.name }));
   return {
     variables: buildVariableMap(graph),
     checks: new Map([...deleted, ...existing].map((check) => [check.id, check])),
   };
 }
 
-/** Every Skill Check of these Passages and their Response Options. */
-export const checksOf = (nodes: ReadonlyArray<PassageNode>): SkillCheck[] =>
+/** Every Check of these Passages and their Response Options. */
+export const checksOf = (nodes: ReadonlyArray<PassageNode>): Check[] =>
   nodes.flatMap((node) => [node, ...node.options]).flatMap(({ check }) => check ?? []);
 
 /** The ones that can be used in something new. */
@@ -316,9 +316,13 @@ export function usable<T extends { readonly deleted?: unknown }>(items: Readonly
   return items.filter((item) => !item.deleted);
 }
 
-/** The skill of a Skill Check. Undefined while the check is unfinished: nobody chose one, or it's deleted. */
-export const skillOf = (check: SkillCheck, voices: ReadonlyArray<Voice>): Voice | undefined =>
-  usable(voices).find((voice) => voice.id === check.skillId);
+/** Also one that's deleted, as the Check keeps it. */
+export const voiceOf = (check: Check, voices: ReadonlyArray<Voice>): Voice | undefined =>
+  voices.find((voice) => voice.id === check.voiceId);
+
+/** What to show first of a Check: its Voice, or its own name when it has none. */
+export const checkHeading = (check: Check, voices: ReadonlyArray<Voice>): string =>
+  voiceOf(check, voices)?.name ?? check.name;
 
 /** Its name, and its identifier too when another Voice has the same name. */
 export function voiceLabel(voice: Voice, voices: ReadonlyArray<Voice>): string {

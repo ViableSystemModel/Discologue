@@ -3,7 +3,7 @@ import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { createCanvas } from "~/canvas/canvas";
-import type { ConversationGraph, PassageNode, ResponseOption, SkillCheck } from "~/domain/schema";
+import type { ConversationGraph, PassageNode, ResponseOption, Check } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { DEFAULT_BINDINGS } from "~/input/bindings";
 import { targetOf } from "~/input/dom";
@@ -14,16 +14,16 @@ import { GraphCanvas } from "./GraphCanvas";
 vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, name) => name === "then" ? undefined : () => null }));
 
 const nothing = { mutations: [], signals: [] };
-const passage = (id: string, x: number, options: ResponseOption[] = [], check?: SkillCheck): PassageNode =>
+const passage = (id: string, x: number, options: ResponseOption[] = [], check?: Check): PassageNode =>
   ({ id, title: id, voiceId: null, text: "", position: { x, y: 0 }, options, check });
 const option = (targetId: string | null, failureTargetId?: string | null): ResponseOption => ({
   id: "o", text: "Go", targetId, ...nothing,
   check: failureTargetId === undefined ? undefined
-    : { id: "c", name: "try", skillId: null, difficulty: 1, success: nothing, failure: nothing, failureTargetId },
+    : { id: "c", name: "try", voiceId: null, difficulty: 1, success: nothing, failure: nothing, failureTargetId },
 });
 
 let stop = () => {};
-const draw = (first: ResponseOption, check?: SkillCheck) => {
+const draw = (first: ResponseOption, check?: Check) => {
   const graph: ConversationGraph = { ...EMPTY_GRAPH, startNodeId: "a", nodes: [passage("a", 0, [first], check), passage("b", 600), passage("c", 1200)] };
   const canvas = createCanvas({ changed() {}, opened() {}, moved() {}, linked() {}, wanted() {} });
   stop = render(() => (
@@ -46,7 +46,7 @@ const lines = () => [...document.querySelectorAll("path[data-line]")].map((line)
 });
 afterEach(() => { stop(); document.body.innerHTML = ""; });
 
-it("draws a line for both outcomes of a Skill Check, and tells them apart", () => {
+it("draws a line for both outcomes of a Check, and tells them apart", () => {
   draw(option("b", "c"));
   const [success, failure] = lines();
   expect(lines()).toHaveLength(2);
@@ -66,24 +66,24 @@ it("draws links that lead back to their own Passage around it, each on its own",
   expect(above[0]).not.toBe(above[1]);
 });
 
-it("draws only the link of a Response Option with a Passive Skill Check, as failure leads nowhere", () => {
+it("draws only the link of a Response Option with a Passive Check, as failure leads nowhere", () => {
   const { check, ...rest } = option("b", "c");
   draw({ ...rest, hideWhenUnmet: true, check: { ...check!, passive: true, success: { mutations: [], signals: [{ id: "s", name: "s", fields: [] }] } } });
   expect(lines()).toMatchObject([{ failure: false, dotted: false, badge: undefined }]);
   expect(document.querySelectorAll("[data-dot]")).toHaveLength(1);
   const chip = document.querySelector("[data-testid=check-chip]")!;
-  expect(chip.textContent).toBe("No skill· 1· Passive1");
-  expect(chip.getAttribute("title")).toBe("Passive Skill Check: try, otherwise hidden");
+  expect(chip.textContent).toBe("try· 1· Passive1");
+  expect(chip.getAttribute("title")).toBe("Passive Check: try, otherwise hidden");
 });
 
-it("draws where failing a Passage's own Skill Check leads, from a dot of its own", () => {
+it("draws where failing a Passage's own Check leads, from a dot of its own", () => {
   const { check } = option(null, "c");
   draw(option("b"), { ...check!, passive: true });
   expect(lines()).toMatchObject([{ failure: true, dotted: true, badge: "failure-badge" }, { failure: false, badge: undefined }]);
   expect(lines()[0].numbers.at(-2)).toBe(1200);
   const dot = document.querySelector("[data-failure][data-dot]")!;
   expect(targetOf(dot)).toEqual({ on: "dot", cardId: "a", optionId: undefined, failure: true });
-  expect(dot.getAttribute("aria-label")).toBe("Skill Check failure link handle, connected to c");
+  expect(dot.getAttribute("aria-label")).toBe("Check failure link handle, connected to c");
   stop();
 
   draw(option("b"), { ...check!, passive: true, failureTargetId: undefined });

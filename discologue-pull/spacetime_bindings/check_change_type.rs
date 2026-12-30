@@ -4,15 +4,15 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::check_owner_type::CheckOwner;
 use super::failure_target_type::FailureTarget;
 use super::signal_type::Signal;
-use super::skill_check_owner_type::SkillCheckOwner;
 use super::state_mutation_type::StateMutation;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub enum SkillCheckChange {
-    Create(SkillCheckOwner),
+pub enum CheckChange {
+    Create(CheckOwner),
 
     Delete,
 
@@ -20,7 +20,7 @@ pub enum SkillCheckChange {
 
     Name(String),
 
-    Skill(Option<u64>),
+    Voice(Option<u64>),
 
     Difficulty(f64),
 
@@ -39,6 +39,6 @@ pub enum SkillCheckChange {
     OnceOnly(bool),
 }
 
-impl __sdk::InModule for SkillCheckChange {
+impl __sdk::InModule for CheckChange {
     type Module = super::RemoteModule;
 }

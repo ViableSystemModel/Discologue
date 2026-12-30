@@ -2,9 +2,9 @@
 import { render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type ConversationGraph, type ResponseOption, type SkillCheck, buildReferences } from "~/domain/schema";
+import { type ConversationGraph, type ResponseOption, type Check, buildReferences } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
-import { SkillCheckEditor } from "./SkillCheckEditor";
+import { CheckEditor } from "./CheckEditor";
 
 // Its thousands of files take seconds to load, and no icon is drawn here.
 vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, name) => name === "then" ? undefined : () => null }));
@@ -12,7 +12,7 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 const plain: ResponseOption = { id: "o", text: "Talk your way in", targetId: "b", mutations: [], signals: [] };
 const [option, setOption] = createSignal<ResponseOption>(plain);
 /** That of the Passage itself. */
-const [own, setOwn] = createSignal<SkillCheck>();
+const [own, setOwn] = createSignal<Check>();
 const graph = (): ConversationGraph => ({
   ...EMPTY_GRAPH,
   nodes: ["a", "b", "c"].map((id) => ({
@@ -45,7 +45,7 @@ beforeEach(() => {
   setOwn(undefined);
   flush();
   stop = render(() => (
-    <SkillCheckEditor
+    <CheckEditor
       {...shared} graph={graph()} passage={graph().nodes[0]} option={option()} known={buildReferences(graph())}
       onChange={(update) => { setOption({ ...option(), check: update(option().check) }); }}
       onOptionChange={(change) => { setOption({ ...option(), ...change }); }}
@@ -57,7 +57,7 @@ afterEach(() => { stop(); document.body.innerHTML = ""; });
 const showOwn = () => {
   stop();
   stop = render(() => (
-    <SkillCheckEditor
+    <CheckEditor
       {...shared} graph={graph()} passage={graph().nodes[0]} known={buildReferences(graph())}
       onChange={(update) => { setOwn(update(own())); }}
     />
@@ -65,26 +65,28 @@ const showOwn = () => {
   flush();
 };
 
-it("adds one, which says that it's unfinished until it has a skill", () => {
-  press("+ skill check");
-  expect(option()).toMatchObject({ targetId: "b", check: { name: "talk_your_way_in", skillId: null, difficulty: 10, failureTargetId: null } });
-  expect(text()).toContain("players can’t choose the option");
-  fill(field<HTMLSelectElement>("Skill"), "7", "change");
-  expect(option().check!.skillId).toBe("7");
-  expect(text()).not.toContain("players can’t choose the option");
+it("adds one, which can have a Voice, and keeps one that's deleted", () => {
+  press("+ check");
+  expect(option()).toMatchObject({ targetId: "b", check: { name: "talk_your_way_in", voiceId: null, difficulty: 10, failureTargetId: null } });
+  const voice = () => field<HTMLSelectElement>("Voice");
+  const shown = () => voice().selectedOptions[0].text;
+  expect(shown()).toBe("— None —");
+  fill(voice(), "7", "change");
+  expect(option().check!.voiceId).toBe("7");
+  fill(voice(), "", "change");
+  expect(option().check!.voiceId).toBeNull();
 
-  setOption({ ...option(), check: { ...option().check!, skillId: "8" } });
+  setOption({ ...option(), check: { ...option().check!, voiceId: "8" } });
   flush();
-  expect(text()).toContain("Logic (deleted)");
-  expect(text()).toContain("players can’t choose the option");
+  expect(shown()).toBe("Logic (deleted)");
 
   // Success keeps leading where the Response Option did, and so does the option without it.
-  press("Remove Skill Check");
+  press("Remove Check");
   expect(option()).toEqual({ ...plain, check: undefined });
 });
 
 it("changes what follows success and failure", () => {
-  press("+ skill check");
+  press("+ check");
   fill(find("[aria-label='Passage that success leads to']"), "c", "change");
   fill(find("[aria-label='Passage that failure leads to']"), "b", "change");
   expect(option()).toMatchObject({ targetId: "c", check: { failureTargetId: "b" } });
@@ -96,7 +98,7 @@ it("changes what follows success and failure", () => {
 });
 
 it("tidies a name, and never empties the difficulty", () => {
-  press("+ skill check");
+  press("+ check");
   const name = field<HTMLInputElement>("Name in code");
   fill(name, " Sway the guard ", "change");
   expect([option().check!.name, name.value]).toEqual(["Sway_the_guard", "Sway_the_guard"]);
@@ -108,10 +110,15 @@ it("tidies a name, and never empties the difficulty", () => {
   expect(option().check!.difficulty).toBe(10);
   fill(difficulty, "-2.5", "input");
   expect(option().check!.difficulty).toBe(-2.5);
+  // On the way to -0.5.
+  fill(difficulty, "-0", "input");
+  expect(difficulty.value).toBe("-0");
+  fill(difficulty, "-0.5", "input");
+  expect([option().check!.difficulty, difficulty.value]).toEqual([-0.5, "-0.5"]);
 });
 
 it("becomes Passive and Active again without losing anything", () => {
-  press("+ skill check");
+  press("+ check");
   fill(find("[aria-label='Passage that failure leads to']"), "c", "change");
   const active = option();
   press("Passive");
@@ -128,7 +135,7 @@ it("becomes Passive and Active again without losing anything", () => {
 });
 
 it("can be Once Only, and says what that means for a Passive one", () => {
-  press("+ skill check");
+  press("+ check");
   const once = () => field<HTMLInputElement>("Once Only");
   expect(once().checked).toBe(false);
   once().click();
@@ -144,18 +151,18 @@ it("can be Once Only, and says what that means for a Passive one", () => {
   expect(text()).not.toContain("without knowing");
 });
 
-it("locks and unlocks Skill Checks as easily as it sets State Variables", () => {
-  press("+ skill check");
+it("locks and unlocks Checks as easily as it sets State Variables", () => {
+  press("+ check");
   const success = () => find("[aria-label=Success]");
-  const picker = () => success().querySelector<HTMLSelectElement>("[aria-label='State Variable or Skill Check']")!;
+  const picker = () => success().querySelector<HTMLSelectElement>("[aria-label='State Variable or Check']")!;
   const pick = (name: string) => fill(picker(), [...picker().options].find((each) => each.text.startsWith(name))!.value, "change");
   const mutations = () => option().check!.success.mutations;
   press("+ state or lock", success());
   const [{ id }] = mutations();
   pick("talk_your_way_in");
   expect(mutations()).toEqual([{ id, checkId: option().check!.id, op: "lock" }]);
-  expect(picker().selectedOptions[0].text).toBe("talk_your_way_in (no skill)");
-  fill(success().querySelector<HTMLSelectElement>("[aria-label='What it does to the Skill Check']")!, "unlock", "change");
+  expect(picker().selectedOptions[0].text).toBe("talk_your_way_in");
+  fill(success().querySelector<HTMLSelectElement>("[aria-label='What it does to the Check']")!, "unlock", "change");
   expect(mutations()).toEqual([{ id, checkId: option().check!.id, op: "unlock" }]);
   pick("trust");
   expect(mutations()).toEqual([{ id, variableId: "1", op: "set", value: 0 }]);
@@ -163,11 +170,10 @@ it("locks and unlocks Skill Checks as easily as it sets State Variables", () => 
 
 it("asks where failure leads on a Passage, until someone chooses", () => {
   showOwn();
-  press("+ skill check");
+  press("+ check");
   expect(own()).toMatchObject({ name: "a", passive: true });
   expect(own()!.failureTargetId).toBeUndefined();
   expect(button("Active")).toBeUndefined();
-  expect(text()).toContain("never see this Passage");
   const leads = find<HTMLSelectElement>("[aria-label='Passage that failure leads to']");
   expect([leads.value, leads.options[0].text]).toEqual(["", "— Choose where this leads —"]);
 
@@ -176,6 +182,6 @@ it("asks where failure leads on a Passage, until someone chooses", () => {
   fill(leads, "end", "change");
   expect(own()!.failureTargetId).toBeNull();
   expect([leads.value, leads.options[0].text]).toEqual(["end", "— None (end conversation) —"]);
-  press("Remove Skill Check");
+  press("Remove Check");
   expect(own()).toBeUndefined();
 });

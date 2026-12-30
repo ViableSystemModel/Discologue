@@ -1,4 +1,4 @@
-//! Leaves out the text that Passages used to have for a Skill Check, now that Response Options have
+//! Leaves out the text that Passages used to have for a Check, now that Response Options have
 //! real ones. It keeps everything else.
 
 use spacetimedb::{MigrationContext, Table};

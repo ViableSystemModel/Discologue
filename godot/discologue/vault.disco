@@ -51,7 +51,7 @@
             "id": "60",
             "name": "pry_door",
             "onceOnly": true,
-            "skillId": "2",
+            "voiceId": "2",
             "difficulty": 9,
             "success": {
               "mutations": [],
@@ -79,7 +79,7 @@
           "check": {
             "id": "63",
             "name": "kick_door",
-            "skillId": "2",
+            "voiceId": "2",
             "difficulty": 9,
             "success": {
               "mutations": [],
@@ -102,7 +102,7 @@
             "id": "61",
             "name": "peek",
             "passive": true,
-            "skillId": "3",
+            "voiceId": "3",
             "difficulty": 9,
             "success": {
               "mutations": [],
@@ -121,10 +121,16 @@
           "targetId": "last",
           "mutations": [],
           "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "20",
+            "op": "lt",
+            "value": 0
+          },
           "check": {
             "id": "62",
             "name": "recall_code",
-            "skillId": "4",
+            "voiceId": "4",
             "difficulty": 9,
             "success": {
               "mutations": [],

@@ -3,7 +3,7 @@ import { createRouter } from "@solidjs/router";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ConversationGraph, PassageNode, ResponseOption, SkillCheck } from "~/domain/schema";
+import type { ConversationGraph, PassageNode, ResponseOption, Check } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import Editor from "./index";
 
@@ -128,7 +128,7 @@ it("leaves the arrows to the tabs of the side panel", async () => {
 
 it("links the outcome whose dot was pulled", async () => {
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  const check = { id: "c", name: "try", skillId: null, difficulty: 1, success: nothing, failure: nothing, failureTargetId: null };
+  const check = { id: "c", name: "try", voiceId: null, difficulty: 1, success: nothing, failure: nothing, failureTargetId: null };
   graph = {
     ...graph, startNodeId: "a",
     nodes: [passage("a", 0, [{ id: "o", text: "Go", targetId: null, ...nothing, check }]), passage("b", 600), passage("c", 1200)],
@@ -152,9 +152,9 @@ it("links the outcome whose dot was pulled", async () => {
   expect(leads()).toEqual(["c", "a"]);
 });
 
-const skill = { id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" };
-const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
-  ({ id, name: id, passive: true, skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null, ...change });
+const logic = { id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" };
+const check = (id: string, change: Partial<Check> = {}): Check =>
+  ({ id, name: id, passive: true, voiceId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null, ...change });
 
 it("asks once whether an unavailable Response Option is hidden, and forgets it with the last reason", async () => {
   graph = {
@@ -165,7 +165,7 @@ it("asks once whether an unavailable Response Option is hidden, and forgets it w
   const option = () => graph.nodes[0].options[0];
   const asked = () => document.querySelectorAll("[aria-label='While it’s unavailable']").length;
   /** The first is for the Passage's own. */
-  const addCheck = () => { [...document.querySelectorAll("button")].filter((each) => each.textContent?.trim() === "+ skill check").at(-1)!.click(); flush(); };
+  const addCheck = () => { [...document.querySelectorAll("button")].filter((each) => each.textContent?.trim() === "+ check").at(-1)!.click(); flush(); };
   expect(asked()).toBe(0);
 
   // Active or Passive, it's the same choice.
@@ -177,13 +177,13 @@ it("asks once whether an unavailable Response Option is hidden, and forgets it w
   expect(asked()).toBe(1);
   press("+ if");
   expect(asked()).toBe(1);
-  press("Remove Skill Check");
+  press("Remove Check");
   expect(option()).toMatchObject({ hideWhenUnmet: true, check: undefined });
   addCheck();
   press("clear");
   expect(option()).toMatchObject({ hideWhenUnmet: true, condition: undefined });
 
-  press("Remove Skill Check");
+  press("Remove Check");
   expect(asked()).toBe(0);
   press("+ if");
   expect(option().hideWhenUnmet).toBeUndefined();
@@ -196,9 +196,9 @@ it("asks once whether an unavailable Response Option is hidden, and forgets it w
   expect(option().hideWhenUnmet).toBeUndefined();
 });
 
-it("duplicates a Passage with a Skill Check of its own", async () => {
+it("duplicates a Passage with a Check of its own", async () => {
   graph = {
-    ...graph, startNodeId: "a", voices: [skill],
+    ...graph, startNodeId: "a", voices: [logic],
     nodes: [{ ...passage("a", 0, [{ id: "o", text: "Go", targetId: "a", ...nothing, check: check("ask") }]), check: check("notice", { failureTargetId: "a" }) }],
   };
   await load();
@@ -209,12 +209,19 @@ it("duplicates a Passage with a Skill Check of its own", async () => {
   expect(original.check).toEqual(check("notice", { failureTargetId: "a" }));
 });
 
+it("keeps the title of a copy as short as the server wants it", async () => {
+  graph = { ...graph, startNodeId: "a", nodes: [{ ...passage("a", 0), title: "🎲".repeat(200) }] };
+  await load();
+  press("Duplicate passage");
+  expect(graph.nodes[1].title).toBe(`${"🎲".repeat(193)} (copy)`);
+});
+
 it("shows on the canvas where the playtest is, and what led there", async () => {
   // Each click is long after the one before.
   let now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
   graph = {
-    ...graph, startNodeId: "a", voices: [skill],
+    ...graph, startNodeId: "a", voices: [logic],
     nodes: [
       passage("a", 0, [{ id: "go", text: "Go", targetId: "b", ...nothing }, { id: "see", text: "See", targetId: null, ...nothing, check: check("see") }]),
       { ...passage("b", 600), check: check("enter", { failureTargetId: "c" }) },
@@ -223,7 +230,7 @@ it("shows on the canvas where the playtest is, and what led there", async () => 
   };
   await load();
   const at = () => [...document.querySelectorAll(".node-playtest-active")].map((each) => each.getAttribute("data-node-id"));
-  /** Of a Response Option, or a Passage's own Skill Check. */
+  /** Of a Response Option, or a Passage's own Check. */
   const isLit = (nodeId: string, optionId = "") => {
     const row = find(`[data-node-id=${nodeId}] [data-option="${optionId}"]`);
     return (optionId ? row : row.parentElement!).classList.contains("bg-brass-500/14");
@@ -259,6 +266,7 @@ it("goes on without the playtest when that can't be loaded, and can try again", 
   vi.mocked(fetch).mockRestore();
   press("Playtest");
   await appears("Restart");
+  expect(document.body.textContent).not.toContain("The playtest couldn’t be loaded.");
 });
 
 it("goes on when the playtest can't play the Conversation, and plays it once it can", async () => {

@@ -112,7 +112,7 @@ impl Conversation {
     }
 
     /// Those of every Passage.
-    pub fn skill_checks(&self) -> impl Iterator<Item = &SkillCheck> {
+    pub fn checks(&self) -> impl Iterator<Item = &Check> {
         self.passages.iter().flat_map(|passage| {
             let of_options = passage.options.iter().filter_map(|option| option.check.as_ref());
             passage.check.iter().chain(of_options)
@@ -120,8 +120,8 @@ impl Conversation {
     }
 
     /// None when it was deleted, also with its Passage or Response Option.
-    pub fn skill_check(&self, id: &str) -> Option<&SkillCheck> {
-        self.skill_checks().find(|check| check.id == id)
+    pub fn check(&self, id: &str) -> Option<&Check> {
+        self.checks().find(|check| check.id == id)
     }
 }
 
@@ -140,7 +140,7 @@ pub struct Voice {
     /// The picture's file, from the folder that the Game's file is in. Exported files don't have it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub portrait: Option<String>,
-    /// Passages may still have it, but it can't be the skill of a Skill Check.
+    /// Passages and Checks may still have it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub deleted: bool,
 }
@@ -204,7 +204,7 @@ pub struct Passage {
     pub text: String,
     /// A Passive one, attempted before the Passage arrives. Success shows it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub check: Option<SkillCheck>,
+    pub check: Option<Check>,
     pub options: Vec<ResponseOption>,
 }
 
@@ -214,7 +214,7 @@ pub struct ResponseOption {
     pub id: String,
     /// Empty for one that only continues.
     pub text: String,
-    /// Where it leads, or where success leads when it has an Active Skill Check. None when that ends
+    /// Where it leads, or where success leads when it has an Active Check. None when that ends
     /// the Conversation.
     pub target_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -228,12 +228,12 @@ pub struct ResponseOption {
     pub tone_tag: String,
     /// An Active one is attempted by selecting it, and a Passive one before its Passage arrives.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub check: Option<SkillCheck>,
+    pub check: Option<Check>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SkillCheck {
+pub struct Check {
     pub id: String,
     /// Unique within the Conversation.
     pub name: String,
@@ -243,8 +243,8 @@ pub struct SkillCheck {
     /// It gets a Check Lock as soon as it was attempted.
     #[serde(default, skip_serializing_if = "is_false")]
     pub once_only: bool,
-    /// The Voice that is the skill. None while unfinished.
-    pub skill_id: Option<String>,
+    /// None unless a writer picks one.
+    pub voice_id: Option<String>,
     /// What it means is up to the game.
     pub difficulty: f64,
     pub success: Outcome,
@@ -254,7 +254,7 @@ pub struct SkillCheck {
     pub failure_target_id: Option<String>,
 }
 
-/// What a result of a Skill Check does, besides leading somewhere.
+/// What a result of a Check does, besides leading somewhere.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Outcome {
     pub mutations: Vec<Mutation>,
@@ -268,7 +268,7 @@ pub enum Mutation {
     Set { variable_id: Option<String>, value: Value },
     Increment { variable_id: Option<String>, value: Value },
     Toggle { variable_id: Option<String> },
-    /// Gives a Skill Check of the same Conversation a Check Lock.
+    /// Gives a Check of the same Conversation a Check Lock.
     Lock { check_id: String },
     Unlock { check_id: String },
 }

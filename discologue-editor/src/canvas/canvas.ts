@@ -1,5 +1,5 @@
 import type { Position } from "../domain/schema";
-import type { LinkSource } from "../domain/skill-checks";
+import type { LinkSource } from "../domain/checks";
 import { NODE_WIDTH } from "../domain/layout";
 import type { Action } from "../input/actions";
 import type { Performed } from "../input/input";

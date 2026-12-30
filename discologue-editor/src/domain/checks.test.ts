@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ConditionExpr, PassageNode, ResponseOption } from "./schema";
-import { checkNames, copyContents, freeName, nameInCode, newCheck, relink } from "./skill-checks";
+import { checkNames, copyContents, freeName, nameInCode, newCheck, relink } from "./checks";
 
 const option = (text: string, change: Partial<ResponseOption> = {}): ResponseOption =>
   ({ id: "o", text, targetId: null, mutations: [], signals: [], ...change });
 const passage = (options: ResponseOption[], title = ""): PassageNode =>
   ({ id: "a", title, voiceId: null, text: "", position: { x: 0, y: 0 }, options });
 
-describe("a Skill Check's name", () => {
+describe("a Check's name", () => {
   it("comes from what the player says", () => {
     const named = (text: string, title = "The gate", taken: string[] = []) => newCheck(passage([], title), option(text), taken).name;
     expect(named("Convince them to let you in, now.")).toBe("convince_them_to_let");
@@ -49,7 +49,7 @@ it("leads a copy back to itself where the original led back to itself", () => {
   expect(copy.options.map(({ targetId, check }) => [targetId, check?.failureTargetId])).toEqual([["b", "b"], ["z", undefined]]);
 });
 
-it("refers to the copied Skill Checks in a copy where the original referred to its own", () => {
+it("refers to the copied Checks in a copy where the original referred to its own", () => {
   const went = (checkId: string): ConditionExpr => ({ kind: "check", checkId, result: "failed" });
   const group = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logic: "and", negate: false, rules });
   const lock = (checkId: string) => ({ id: checkId, checkId, op: "lock" as const });
@@ -75,7 +75,7 @@ it("links either outcome", () => {
   const linked = (from: ResponseOption, failure: boolean) => relink(passage([from]), { optionId: "o", failure }, "b").options[0];
   expect(linked(checked, false)).toMatchObject({ targetId: "b", check: { failureTargetId: null } });
   expect(linked(checked, true)).toMatchObject({ targetId: "a", check: { failureTargetId: "b" } });
-  // Someone else removed the Skill Check meanwhile.
+  // Someone else removed the Check meanwhile.
   expect(linked(option("Go"), true)).toEqual(option("Go"));
 });
 

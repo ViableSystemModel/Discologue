@@ -1,7 +1,7 @@
 import { Result } from "effect";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { type OpenPlaytest, createEditorRuntime } from "../domain/runtime";
-import type { PassageNode, ResponseOption, SkillCheck, StateVariable } from "../domain/schema";
+import type { PassageNode, ResponseOption, Check, StateVariable } from "../domain/schema";
 import type { Script } from "./rules";
 
 const option = (id: string, targetId: string | null, change: Partial<ResponseOption> = {}): ResponseOption =>
@@ -98,23 +98,23 @@ describe("the playtest", () => {
     expect(signals[0].id).toBe(89);
   });
 
-  describe("with a Skill Check", () => {
+  describe("with a Check", () => {
     const outcome = (name: string) => ({ mutations: more.mutations, signals: [{ id: name, name, fields: [] }] });
-    const check = { id: "c", name: "convince", skillId: "7", difficulty: 12, success: outcome("won"), failure: outcome("lost"), failureTargetId: "a" };
+    const check = { id: "c", name: "convince", voiceId: "7", difficulty: 12, success: outcome("won"), failure: outcome("lost"), failureTargetId: "a" };
     const checked = withNodes(([a, b]) => [{ ...a, options: [option("try", "b", { ...more, check }), a.options[0]] }, b]);
     const answer = (succeeded: boolean, checkId = "c", on = checked) =>
       runtime.tryPlay((playtest) => playtest.answer(on, checkId, succeeded));
 
     it("waits for a result, and keeps it in the transcript", () => {
       const waiting = Result.getOrThrow(attempt("try", checked));
-      expect(look(waiting, checked)).toMatchObject({ standing: "waiting", asked: { check, skill: { name: "Mara" } }, choices: [] });
+      expect(look(waiting, checked)).toMatchObject({ standing: "waiting", asked: { check, voice: { name: "Mara" } }, choices: [] });
       expect(Result.getFailure(attempt("to-b", checked))).toMatchObject({ value: { _tag: "CheckPending" } });
       expect(Result.getFailure(answer(true, "other"))).toMatchObject({ value: { _tag: "CheckNotAsked" } });
 
       const { path } = Result.getOrThrow(answer(true));
       expect(path).toMatchObject([
         { kind: "choice", emitted: [{ name: "trusted" }] },
-        { kind: "check", name: "convince", skillName: "Mara", difficulty: 12, succeeded: true, emitted: [{ name: "won" }] },
+        { kind: "check", name: "convince", voiceName: "Mara", difficulty: 12, succeeded: true, emitted: [{ name: "won" }] },
       ]);
       expect(Result.getFailure(answer(false))).toMatchObject({ value: { _tag: "CheckNotAsked" } });
     });
@@ -131,22 +131,27 @@ describe("the playtest", () => {
       expect(back()).toEqual(before);
     });
 
-    it("lets the player choose again when the check is deleted or loses its skill meanwhile", () => {
+    it("lets the player choose again when the check is deleted meanwhile", () => {
       const waiting = Result.getOrThrow(attempt("try", checked));
-      const unskilled = { ...checked, voices: [{ ...script.voices[0], deleted: true }] };
-      expect(look(waiting, unskilled)).toMatchObject({
-        standing: "open",
-        choices: [{ availability: { passed: false, reason: "its Skill Check has no skill" } }, { availability: { passed: true } }],
-      });
-      expect(Result.isFailure(answer(true, "c", unskilled))).toBe(true);
+      expect(Result.isFailure(answer(true, "c", script))).toBe(true);
       expect(look(waiting, script)).toMatchObject({ standing: "open", passageId: "a" });
+    });
+
+    it("keeps waiting when its Voice is deleted or taken away meanwhile", () => {
+      const waiting = Result.getOrThrow(attempt("try", checked));
+      const deleted = { ...checked, voices: [{ ...script.voices[0], deleted: true }] };
+      expect(look(waiting, deleted)).toMatchObject({ standing: "waiting", asked: { voice: { name: "Mara", deleted: true } } });
+      const voiceless = withNodes(([a, b]) => [{ ...a, options: [option("try", "b", { check: { ...check, voiceId: null } })] }, b]);
+      expect(look(waiting, voiceless)).toMatchObject({ standing: "waiting", asked: { check: { name: "convince" }, voice: undefined } });
+      const { path } = Result.getOrThrow(answer(true, "c", voiceless));
+      expect(path.at(-1)).toMatchObject({ kind: "check", name: "convince", voiceName: undefined });
     });
   });
 
-  describe("with Passive Skill Checks", () => {
+  describe("with Passive Checks", () => {
     const outcome = (name: string) => ({ mutations: [], signals: [{ id: name, name, fields: [] }] });
-    const passive = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
-      ({ id, name: id, passive: true, skillId: "7", difficulty: 3, success: outcome("won"), failure: outcome("lost"), failureTargetId: "c", ...change });
+    const passive = (id: string, change: Partial<Check> = {}): Check =>
+      ({ id, name: id, passive: true, voiceId: "7", difficulty: 3, success: outcome("won"), failure: outcome("lost"), failureTargetId: "c", ...change });
     const guarded: Script = {
       ...script,
       nodes: [
@@ -165,7 +170,7 @@ describe("the playtest", () => {
       const open = answer("see", false);
       expect(open.path).toMatchObject([{ kind: "check", passive: true, passageId: "a", optionId: "seen", emitted: [{ name: "lost", from: "seen" }] }]);
       expect(look(open, guarded).choices.map(({ availability }) => availability))
-        .toMatchObject([{ passed: true }, { passed: false, reason: "its Skill Check failed" }]);
+        .toMatchObject([{ passed: true }, { passed: false, reason: "its Check failed" }]);
 
       const { asked, passageId } = look(Result.getOrThrow(attempt("on", guarded)), guarded);
       expect(passageId).toBe("a");
@@ -187,7 +192,7 @@ describe("the playtest", () => {
       expect(look(play, { ...elsewhere, startNodeId: "nowhere" }).standing).toBe("missing");
     });
 
-    it("goes on when someone removes, finishes or changes a Skill Check meanwhile", () => {
+    it("goes on when someone removes or changes a Check meanwhile", () => {
       const start = runtime.play((playtest) => playtest.restart);
       const seen = guarded.nodes[0].options[1];
       const [on] = guarded.nodes[0].options;
@@ -197,8 +202,6 @@ describe("the playtest", () => {
       answer("see", true);
       const waiting = Result.getOrThrow(attempt("on", guarded));
       expect(look(waiting, change("b", { check: undefined }))).toMatchObject({ standing: "open", passageId: "b" });
-      const unfinished = change("b", { check: passive("enter", { skillId: null }) });
-      expect(look(waiting, unfinished)).toMatchObject({ standing: "ended", passageId: "c", skipped: [{ name: "enter", why: "unfinished" }] });
     });
 
     it("only waits for one that was chosen while it's Active, and for others while they're Passive", () => {
@@ -242,13 +245,13 @@ describe("the playtest", () => {
     });
 
     it("still says what it passed over after another one fails", () => {
-      const unfinished = passive("blank", { skillId: null, failureTargetId: "b" });
-      const passing = { ...guarded, nodes: [{ ...passage("d"), check: unfinished }, ...guarded.nodes] };
+      const passing = { ...guarded, nodes: [{ ...passage("d"), check: passive("shut", { failureTargetId: "b" }) }, ...guarded.nodes] };
+      runtime.play((playtest) => playtest.setLocked(passing, "shut", true));
       runtime.play((playtest) => playtest.startAt(passing, "d"));
-      expect(look(answer("enter", false, passing), passing)).toMatchObject({ passageId: "c", skipped: [{ name: "blank", why: "unfinished" }] });
+      expect(look(answer("enter", false, passing), passing)).toMatchObject({ passageId: "c", skipped: ["shut"] });
       const ending = { ...passing, nodes: passing.nodes.map((node) => (node.id === "b" ? { ...node, check: passive("enter", { failureTargetId: null }) } : node)) };
       runtime.play((playtest) => playtest.startAt(ending, "d"));
-      expect(look(answer("enter", false, ending), ending)).toMatchObject({ standing: "ended", skipped: [{ name: "blank", why: "unfinished" }] });
+      expect(look(answer("enter", false, ending), ending)).toMatchObject({ standing: "ended", skipped: ["shut"] });
     });
 
     it("says why it ended when failure leads round", () => {
@@ -260,8 +263,8 @@ describe("the playtest", () => {
 
   describe("with Check Locks", () => {
     const nothing = { mutations: [], signals: [] };
-    const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
-      ({ id, name: id, skillId: "7", difficulty: 3, success: nothing, failure: nothing, failureTargetId: "b", ...change });
+    const check = (id: string, change: Partial<Check> = {}): Check =>
+      ({ id, name: id, voiceId: "7", difficulty: 3, success: nothing, failure: nothing, failureTargetId: "b", ...change });
     const guarded: Script = {
       ...script,
       nodes: [
@@ -279,17 +282,18 @@ describe("the playtest", () => {
       const play = setLocked("sway", true);
       expect(look(play, guarded)).toMatchObject({
         locked: ["sway"],
-        choices: [{ availability: { passed: false, reason: "its Skill Check is locked" }, lockedCheck: { id: "sway" } }, { availability: { passed: true } }],
+        choices: [{ availability: { passed: false, reason: "its Check is locked" }, lockedCheck: { id: "sway" } }, { availability: { passed: true } }],
       });
       expect(look(play, guarded).choices[1].lockedCheck).toBeUndefined();
-      expect(Result.getFailure(attempt("try", guarded))).toMatchObject({ value: { _tag: "OptionUnavailable", reason: "its Skill Check is locked" } });
+      expect(Result.getFailure(attempt("try", guarded))).toMatchObject({ value: { _tag: "OptionUnavailable", reason: "its Check is locked" } });
       // Unlocking wouldn't help.
-      const unfinished = { ...guarded, voices: [] };
-      expect(look(play, unfinished).choices[0]).toMatchObject({ availability: { reason: "its Skill Check has no skill" }, lockedCheck: undefined });
+      const unmet = { condition: { kind: "compare" as const, variableId: "1", op: "gt" as const, value: 99 } };
+      const unavailable = { ...guarded, nodes: [{ ...guarded.nodes[0], options: [option("try", "b", { ...unmet, check: check("sway") })] }, guarded.nodes[1]] };
+      expect(look(play, unavailable).choices[0]).toMatchObject({ availability: { passed: false }, lockedCheck: undefined });
 
       setLocked("enter", true);
       const passed = runtime.play((playtest) => playtest.startAt(guarded, "a"));
-      expect(look(passed, guarded)).toMatchObject({ passageId: "b", skipped: [{ name: "enter", why: "locked" }] });
+      expect(look(passed, guarded)).toMatchObject({ passageId: "b", skipped: ["enter"] });
     });
 
     it("takes them back with a choice, and forgets them with the values", () => {

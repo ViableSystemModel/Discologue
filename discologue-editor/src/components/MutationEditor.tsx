@@ -11,7 +11,7 @@ interface MutationEditorProps {
   onChange: (update: (mutations: ReadonlyArray<StateMutation>) => ReadonlyArray<StateMutation>) => void;
 }
 
-/** The State Mutations of a Response Option, or of an outcome of its Skill Check. */
+/** The State Mutations of a Response Option, or of an outcome of its Check. */
 export function MutationEditor(props: MutationEditorProps) {
   /** What a new one begins with, for as long as there's anything to change. */
   const first = createMemo((): Omit<VariableMutation, "id"> | Omit<LockMutation, "id"> | undefined => {
@@ -81,7 +81,7 @@ export function MutationEditor(props: MutationEditorProps) {
               <Show when={lock()}>
                 {(lock) => (
                   <select
-                    aria-label="What it does to the Skill Check"
+                    aria-label="What it does to the Check"
                     value={lock().op}
                     onChange={(e) => replace({ ...lock(), op: e.currentTarget.value as LockMutation["op"] })}
                     class="max-[720px]:flex-1 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-200 outline-none"

@@ -1,4 +1,4 @@
-//! What game code calls a Voice, a Conversation or a Skill Check.
+//! What game code calls a Voice, a Conversation or a Check.
 
 const MAX_CHARS: usize = 64;
 /// Leaves room for a number.

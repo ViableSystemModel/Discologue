@@ -1,10 +1,10 @@
-use discologue_rules::{Game, SkillCheck};
+use discologue_rules::{Check, Game};
 use godot::prelude::*;
 
 use crate::passage::DiscoVoice;
 use crate::run::DiscoRun;
 
-/// One attempt at a Skill Check. The game decides how it goes.
+/// A Check that can be attempted, or one attempt at it. The game decides how that goes.
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
 pub struct DiscoCheck {
@@ -14,10 +14,10 @@ pub struct DiscoCheck {
     /// No other one in the Conversation has the same.
     #[var(no_set)]
     name: GString,
-    /// Always there while the Conversation waits for the check. Afterwards, null if the Voice is no
-    /// longer in the project's files.
+    /// Such as the skill that it takes. Null when the writer picked none, or when it's no longer in the
+    /// project's files.
     #[var(no_set)]
-    skill: Option<Gd<DiscoVoice>>,
+    voice: Option<Gd<DiscoVoice>>,
     /// What it means is up to the game.
     #[var(no_set)]
     difficulty: f64,
@@ -27,7 +27,7 @@ pub struct DiscoCheck {
     is_passive: bool,
     #[var(no_set)]
     run: Gd<DiscoRun>,
-    /// True or false, and null until the game has answered.
+    /// How this attempt went: true or false, and null until the game has answered.
     #[var(no_set)]
     succeeded: Variant,
 }
@@ -45,11 +45,11 @@ impl DiscoCheck {
 }
 
 impl DiscoCheck {
-    pub fn new(check: &SkillCheck, succeeded: Option<bool>, run: Gd<DiscoRun>, game: &Game) -> Gd<Self> {
+    pub fn new(check: &Check, succeeded: Option<bool>, run: Gd<DiscoRun>, game: &Game) -> Gd<Self> {
         Gd::from_object(DiscoCheck {
             id: check.id.as_str().into(),
             name: check.name.as_str().into(),
-            skill: check.skill_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
+            voice: check.voice_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
             difficulty: check.difficulty,
             is_passive: check.passive,
             run,

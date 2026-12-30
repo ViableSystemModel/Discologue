@@ -9,7 +9,7 @@ import {
   Show,
 } from "solid-js";
 import {
-  Check,
+  Check as CheckMark,
   Database,
   Dices,
   EyeOff,
@@ -30,12 +30,13 @@ import {
   type PassageNode,
   type Position,
   type ResponseOption,
-  type SkillCheck,
+  type Check,
   type Voice,
   buildReferences,
   formatCondition,
   formatMutationSummary,
-  skillOf,
+  checkHeading,
+  voiceOf,
 } from "~/domain/schema";
 import { NODE_WIDTH } from "~/domain/layout";
 import type { Canvas, CanvasState, LinkEnd } from "~/canvas/canvas";
@@ -58,7 +59,7 @@ interface GraphCanvasProps {
   presence: Record<string, Presence[]>;
   playtestActive: boolean;
   playtestNodeId: string | null;
-  /** The last choice in the playtest, or how a Skill Check went. Without a Response Option, that's the Passage's own. */
+  /** The last choice in the playtest, or how a Check went. Without a Response Option, that's the Passage's own. */
   lastStep?: { passageId: string; optionId?: string; succeeded?: boolean };
   diagnosticNodeIds: Set<string>;
   /** Told what's drawn and how large it is. */
@@ -190,7 +191,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const list: Array<{
       key: string;
       from: LinkEnd;
-      /** Only when a Skill Check decides whether it's followed. */
+      /** Only when a Check decides whether it's followed. */
       outcome?: "success" | "failure";
       start: Position;
       end: Position;
@@ -234,7 +235,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           ...(target === node ? linkLoop(start, end, to.y, loops++) : linkCurve(start, end)),
           color: baseColor,
           isSelected: single === node.id || single === target.id,
-          // While its Skill Check has no result, neither has been followed.
+          // While its Check has no result, neither has been followed.
           isActiveTraversed: traversed?.passageId === node.id && traversed.optionId === optionId &&
             (outcome === undefined || traversed.succeeded === !failure),
           isHovered: hovered === key || (line?.cardId === node.id && line.optionId === optionId && line.failure === failure),
@@ -474,7 +475,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
             const titleOf = (targetId: string) => titles().get(targetId) ?? "a missing Passage";
             const isGone = (targetId: string | null | undefined) => typeof targetId === "string" && !nodeMap().has(targetId);
 
-            /** The dot to link from, and the button that takes the link away. Without a Response Option, it's for the Passage's own Skill Check. */
+            /** The dot to link from, and the button that takes the link away. Without a Response Option, it's for the Passage's own Check. */
             const linkControls = (optionId: string | undefined, name: () => string, failure: boolean, targetId: () => string | null | undefined) => (
               <>
                 <button
@@ -538,11 +539,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
               );
             };
 
-            const outcomeRow = (optionId: string | undefined, owner: () => string, check: () => SkillCheck | undefined, failure: boolean, targetId: () => string | null | undefined) => {
+            const outcomeRow = (optionId: string | undefined, owner: () => string, check: () => Check | undefined, failure: boolean, targetId: () => string | null | undefined) => {
               const effects = () => (failure ? check()?.failure : check()?.success);
               return (
                 <div data-outcome={failure ? "failure" : "success"} class="relative flex min-h-10 items-center gap-1.5 pr-14 pl-10 font-mono text-sm">
-                  <Show when={failure} fallback={<Check class="h-3.5 w-3.5 shrink-0 text-bone-100" />}>
+                  <Show when={failure} fallback={<CheckMark class="h-3.5 w-3.5 shrink-0 text-bone-100" />}>
                     <X class="h-3.5 w-3.5 shrink-0 text-bone-100" />
                   </Show>
                   <span class="shrink-0 text-bone-200">{failure ? "Failure" : "Success"}</span>
@@ -559,20 +560,20 @@ export function GraphCanvas(props: GraphCanvasProps) {
             };
 
             /** What it takes, and what becomes of an option that fails it. */
-            const checkChip = (check: () => SkillCheck, option?: () => ResponseOption) => {
-              const skill = () => skillOf(check(), props.graph.voices);
+            const checkChip = (check: () => Check, option?: () => ResponseOption) => {
+              const isVoiceDeleted = () => voiceOf(check(), props.graph.voices)?.deleted;
               const hides = () => option?.().hideWhenUnmet;
               const passive = () => (option && check().passive ? `, otherwise ${hides() ? "hidden" : "locked"}` : "");
               return (
                 <span
                   data-testid="check-chip"
                   class={`inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm ${
-                    skill() ? "border-bone-200/45 bg-bone-100/[0.07] text-bone-100" : "border-vermilion-400/45 bg-vermilion-500/14 text-vermilion-400"
+                    isVoiceDeleted() ? "border-vermilion-400/45 bg-vermilion-500/14 text-vermilion-400" : "border-bone-200/45 bg-bone-100/[0.07] text-bone-100"
                   }`}
-                  title={`${check().passive ? "Passive " : ""}Skill Check: ${check().name}${check().onceOnly ? ", Once Only" : ""}${passive()}`}
+                  title={`${check().passive ? "Passive " : ""}Check: ${check().name}${check().onceOnly ? ", Once Only" : ""}${passive()}`}
                 >
                   <Dices class="h-3.5 w-3.5 shrink-0" />
-                  <span class="truncate">{skill()?.name ?? "No skill"}</span>
+                  <span class="truncate">{checkHeading(check(), props.graph.voices)}{isVoiceDeleted() ? " (deleted)" : ""}</span>
                   <span class="shrink-0">· {check().difficulty}</span>
                   <Show when={check().onceOnly}><span class="shrink-0">· Once</span></Show>
                   <Show when={check().passive}>
@@ -671,7 +672,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   </div>
                 </div>
 
-                {/* Its own Skill Check, which comes before anyone sees the text */}
+                {/* Its own Check, which comes before anyone sees the text */}
                 <Show when={node().check}>
                   {(check) => (
                     <div
@@ -681,7 +682,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     >
                       <div data-option="" class="group relative pt-2">
                         <div class="flex px-4">{checkChip(check)}</div>
-                        {outcomeRow(undefined, () => "Skill Check", () => node().check, true, () => check().failureTargetId)}
+                        {outcomeRow(undefined, () => "Check", () => node().check, true, () => check().failureTargetId)}
                       </div>
                     </div>
                   )}
@@ -711,7 +712,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                           props.lastStep?.passageId === node().id &&
                           props.lastStep?.optionId === option().id;
                         const optionName = () => `Option ${idx() + 1}`;
-                        /** The Skill Check that decides where it leads. */
+                        /** The Check that decides where it leads. */
                         const active = () => (option().check?.passive ? undefined : option().check);
 
                         return (

@@ -4,14 +4,15 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::check_result_type::CheckResult;
+
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub enum SkillCheckOwner {
-    Passage(u64),
-
-    ResponseOption(u64),
+pub struct ConditionCheck {
+    pub check_id: u64,
+    pub result: CheckResult,
 }
 
-impl __sdk::InModule for SkillCheckOwner {
+impl __sdk::InModule for ConditionCheck {
     type Module = super::RemoteModule;
 }

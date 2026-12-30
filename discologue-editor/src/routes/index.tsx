@@ -43,7 +43,7 @@ import { type OpenPlaytest, createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard, report } from "~/errors/errors";
 import type { Playtest } from "~/playtest/playtest";
 import { type EmittedSignal, type Look, type Playthrough, BEGINNING } from "~/playtest/rules";
-import { checkNames, copyContents, relink } from "~/domain/skill-checks";
+import { checkNames, copyContents, relink } from "~/domain/checks";
 import { GraphCanvas } from "~/components/GraphCanvas";
 import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
@@ -132,7 +132,7 @@ export default function Home() {
   /** The last that led somewhere. */
   const lastStep = createMemo(() => playthrough().path.findLast((beat) =>
     beat.kind === "choice" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
-  /** The one that the playtest is at, or that a Skill Check comes before. */
+  /** The one that the playtest is at, or that a Check comes before. */
   const playedPassage = () => playing()?.asked?.passage ?? playing()?.passage;
   /** The ones to show for a moment. */
   const [emitted, setEmitted] = createSignal<ReadonlyArray<EmittedSignal>>([]);
@@ -391,6 +391,7 @@ export default function Home() {
     setActiveTab("inspector");
   };
 
+  const COPY = " (copy)";
   const handleDuplicateNode = (nodeId: string) => {
     const original = graph().nodes.find((n) => n.id === nodeId);
     if (!original || !canEdit()) return;
@@ -398,7 +399,7 @@ export default function Home() {
     const copy: PassageNode = {
       ...structuredClone(original),
       id,
-      title: `${original.title} (copy)`,
+      title: `${[...original.title].slice(0, MAX_LABEL_LENGTH - COPY.length).join("")}${COPY}`,
       position: { x: original.position.x + 48, y: original.position.y + 48 },
       ...copyContents(original, id, checkNames(graph().nodes)),
     };
@@ -462,13 +463,15 @@ export default function Home() {
   let opening: Promise<OpenPlaytest | undefined> | undefined;
   /** Undefined when it can't be loaded, after saying so. */
   const loadPlaytest = async () => {
+    const problem = "The playtest couldn’t be loaded. Check your connection, or reload the page.";
     setPlaytestProblem("");
     try {
       const opened = await runtime.openPlaytest();
       setPlaytest(() => opened);
+      // It could still cover the panel on a phone.
+      if (untrack(note) === problem) setNote("");
       return opened;
     } catch {
-      const problem = "The playtest couldn’t be loaded. Check your connection, or reload the page.";
       setPlaytestProblem(problem);
       showNote(problem);
     } finally {
@@ -484,7 +487,7 @@ export default function Home() {
   };
   createEffect(activeTab, (tab) => { if (tab === "playtest") void withPlaytest(() => {}); });
 
-  /** Shows the Passage that a step in the playtest led to, or that a Skill Check comes before. */
+  /** Shows the Passage that a step in the playtest led to, or that a Check comes before. */
   const arriveAt = (next: Playthrough, { look }: OpenPlaytest) => {
     setPlaythrough(next);
     const { asked, passage: current } = look(next, graph());
@@ -535,7 +538,7 @@ export default function Home() {
     if (isDoubleClick()) return;
     const result = playtest.tryPlay((playtest) => playtest.answer(graph(), checkId, succeeded));
     if (Result.isSuccess(result)) decide(result.success, playtest);
-    else showNote("This Skill Check isn't there anymore.");
+    else showNote("This Check isn't there anymore.");
   });
 
   const setLocked = (checkId: string, locked: boolean) =>

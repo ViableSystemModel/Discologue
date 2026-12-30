@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import { Plus, Radio, X } from "@lucide/solid";
 import { type Signal, type SignalField, type StateValue, MAX_LABEL_LENGTH, createId } from "~/domain/schema";
+import { isHalfwayNumber } from "~/domain/expressions";
 import { SIGNAL_PRESETS } from "~/domain/seed";
 
 interface SignalEditorProps {
@@ -136,8 +137,7 @@ export function SignalEditor(props: SignalEditorProps) {
                         value={String(field().value)}
                         onInput={(e) => {
                           const type = typeof field().value as FieldType;
-                          // Halfway through typing a number, like "-", there isn't one yet.
-                          if (type === "number" && e.currentTarget.value === "") return;
+                          if (type === "number" && isHalfwayNumber(e.currentTarget.value)) return;
                           updateField(signal().id, position, { value: convert(e.currentTarget.value, type) });
                         }}
                         placeholder="value"

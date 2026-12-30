@@ -1,23 +1,24 @@
 import { For, Match, Show, Switch } from "solid-js";
-import { AlertTriangle, Check, Dices, Trash2, X } from "@lucide/solid";
+import { AlertTriangle, Check as CheckMark, Dices, Trash2, X } from "@lucide/solid";
 import type { Place, Presence } from "~/backend/conversation";
 import {
-  type ConversationGraph, type Outcome, type PassageNode, type References, type ResponseOption, type SkillCheck, skillOf, usable, voiceLabel,
+  type ConversationGraph, type Outcome, type PassageNode, type References, type ResponseOption, type Check, usable, voiceLabel, voiceOf,
 } from "~/domain/schema";
-import { MAX_CHECK_NAME_LENGTH, checkNames, freeName, nameInCode, newCheck } from "~/domain/skill-checks";
+import { MAX_CHECK_NAME_LENGTH, checkNames, freeName, nameInCode, newCheck } from "~/domain/checks";
+import { isHalfwayNumber } from "~/domain/expressions";
 import { ChoiceBar } from "./ChoiceBar";
 import { MutationEditor } from "./MutationEditor";
 import { PassageSelect } from "./PassageSelect";
 import { PresenceField } from "./PresenceField";
 import { SignalEditor } from "./SignalEditor";
 
-interface SkillCheckEditorProps {
+interface CheckEditorProps {
   graph: ConversationGraph;
   passage: PassageNode;
   /** The one that it's on. Without one, it's the Passage's own. */
   option?: ResponseOption;
   known: References;
-  onChange: (update: (check: SkillCheck | undefined) => SkillCheck | undefined) => void;
+  onChange: (update: (check: Check | undefined) => Check | undefined) => void;
   /** For the rest of the Response Option. */
   onOptionChange?: (change: Partial<ResponseOption>) => void;
   onSelectNode: (nodeId: string) => void;
@@ -35,13 +36,13 @@ const KINDS = [
   { value: true, label: "Passive", meaning: "Attempted when players get to this Passage, by itself." },
 ];
 
-/** The Skill Check of a Response Option or a Passage, and what follows success and failure. */
-export function SkillCheckEditor(props: SkillCheckEditorProps) {
+/** The Check of a Response Option or a Passage, and what follows success and failure. */
+export function CheckEditor(props: CheckEditorProps) {
   const check = () => (props.option ?? props.passage).check;
-  const change = (update: Partial<SkillCheck> | ((check: SkillCheck) => Partial<SkillCheck>)) =>
+  const change = (update: Partial<Check> | ((check: Check) => Partial<Check>)) =>
     props.onChange((check) => check && { ...check, ...(typeof update === "function" ? update(check) : update) });
 
-  /** Where success or failure leads, as far as that's for the Skill Check to say. */
+  /** Where success or failure leads, as far as that's for the Check to say. */
   const consequence = (failure: boolean, prefix: string) => {
     const link = (label: string, value: () => string | null | undefined, onChange: (targetId: string | null) => void) => (
       <PassageSelect
@@ -84,7 +85,7 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
     return (
       <div role="group" aria-label={failure ? "Failure" : "Success"} class={`space-y-2 border-l-2 pl-2.5 ${failure ? "border-dotted border-vermilion-400/70" : "border-bone-200/50"}`}>
         <span class={`inline-flex items-center gap-1 font-mono text-sm font-semibold uppercase ${failure ? "text-vermilion-400" : "text-bone-100"}`}>
-          <Show when={failure} fallback={<Check class="h-3.5 w-3.5" />}><X class="h-3.5 w-3.5" /></Show>
+          <Show when={failure} fallback={<CheckMark class="h-3.5 w-3.5" />}><X class="h-3.5 w-3.5" /></Show>
           {failure ? "Failure" : "Success"}
         </span>
         {consequence(failure, prefix)}
@@ -110,7 +111,7 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
       <div class="flex items-center justify-between">
         <span class="inline-flex items-center gap-1 font-mono text-sm text-bone-200 uppercase">
           <Dices class="h-3.5 w-3.5" />
-          {props.option ? "" : "Passive "}Skill Check
+          {props.option ? "" : "Passive "}Check
         </span>
         <Show
           when={check()}
@@ -120,15 +121,15 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
               class="font-mono text-sm text-bone-200 hover:underline"
               onClick={() => props.onChange(() => newCheck(props.passage, props.option, checkNames(props.graph.nodes)))}
             >
-              + skill check
+              + check
             </button>
           }
         >
           <button
             type="button"
             class="rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-vermilion-400 pointer-coarse:p-2.5"
-            title="Remove Skill Check"
-            aria-label="Remove Skill Check"
+            title="Remove Check"
+            aria-label="Remove Check"
             onClick={() => props.onChange(() => undefined)}
           >
             <Trash2 class="h-3 w-3" />
@@ -138,16 +139,18 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
 
       <Show when={check()}>
         {(check) => {
-          const skill = () => skillOf(check(), props.graph.voices);
           /** Set when it can't be chosen again. */
-          const deletedSkill = () => props.graph.voices.find((voice) => voice.deleted && voice.id === check().skillId);
+          const deletedVoice = () => {
+            const voice = voiceOf(check(), props.graph.voices);
+            return voice?.deleted ? voice : undefined;
+          };
           return (
             <div class="space-y-2.5">
               <Show when={props.option}>
                 <PresenceField place={props.placeOf("check/kind")} presence={props.presence} onPlace={props.onPlace}>
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
                     <ChoiceBar
-                      label="Kind of Skill Check"
+                      label="Kind of Check"
                       choices={KINDS}
                       value={check().passive ?? false}
                       onChange={(passive) => change({ passive: passive || undefined })}
@@ -161,21 +164,21 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
                   : "The State Mutations and Signals above happen before the check, whatever its result."}
               </p>
               <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
-                <PresenceField place={props.placeOf("check/skill")} presence={props.presence} onPlace={props.onPlace}>
+                <PresenceField place={props.placeOf("check/voice")} presence={props.presence} onPlace={props.onPlace}>
                   <label class={LABEL}>
-                    Skill
+                    Voice
                     <select
-                      value={check().skillId ?? ""}
-                      onChange={(e) => change({ skillId: e.currentTarget.value || null })}
-                      class={`${INPUT} mt-1 ${skill() ? "" : "border-vermilion-400/60"}`}
+                      value={check().voiceId ?? ""}
+                      onChange={(e) => change({ voiceId: e.currentTarget.value || null })}
+                      class={`${INPUT} mt-1 ${deletedVoice() ? "border-vermilion-400/60" : ""}`}
                     >
-                      <option value="" selected={!check().skillId}>— Choose a Voice —</option>
-                      <Show when={deletedSkill()}>
+                      <option value="" selected={!check().voiceId}>— None —</option>
+                      <Show when={deletedVoice()}>
                         {(voice) => <option value={voice().id} selected>{voiceLabel(voice(), props.graph.voices)} (deleted)</option>}
                       </Show>
                       <For each={usable(props.graph.voices)} keyed={(voice) => voice.id}>
                         {(voice) => (
-                          <option value={voice().id} selected={check().skillId === voice().id}>
+                          <option value={voice().id} selected={check().voiceId === voice().id}>
                             {voiceLabel(voice(), usable(props.graph.voices))}
                           </option>
                         )}
@@ -191,9 +194,8 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
                       step="any"
                       value={String(check().difficulty)}
                       onInput={(e) => {
-                        // Empty is only on the way to another number.
                         const { value } = e.currentTarget;
-                        if (value !== "" && Number.isFinite(Number(value))) change({ difficulty: Number(value) });
+                        if (!isHalfwayNumber(value) && Number.isFinite(Number(value))) change({ difficulty: Number(value) });
                       }}
                       onBlur={(e) => { e.currentTarget.value = String((props.option ?? props.passage).check?.difficulty ?? ""); }}
                       class={`${INPUT} mt-1`}
@@ -201,14 +203,6 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
                   </label>
                 </PresenceField>
               </div>
-              <Show when={!skill()}>
-                <p class="flex items-start gap-1.5 text-sm text-vermilion-400">
-                  <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  {props.option
-                    ? "Until this has a skill, players can’t choose the option."
-                    : "Until this has a skill, players go where failure leads and never see this Passage."}
-                </p>
-              </Show>
               <PresenceField place={props.placeOf("check/name")} presence={props.presence} onPlace={props.onPlace}>
                 <label class={LABEL} title="What game code calls it">
                   Name in code

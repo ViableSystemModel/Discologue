@@ -1,8 +1,8 @@
-//! What becomes of a game that was saved while it waited, when a writer changed the Skill Check since.
+//! What becomes of a game that was saved while it waited, when a writer changed the Check since.
 
 use discologue_rules::{Attempt, Conversation, Game, Place, Standing, Step, Values, Visit, answer, choose, look, settle};
 
-/// A Response Option with a Skill Check that's attempted once, unless its Condition isn't met.
+/// A Response Option with a Check that's attempted once, unless its Condition isn't met.
 fn conversation(passive: bool, talked: bool) -> Conversation {
     let nothing = r#"{"mutations": [], "signals": []}"#;
     Conversation::from_json(&format!(
@@ -14,7 +14,7 @@ fn conversation(passive: bool, talked: bool) -> Conversation {
                     {{"id": "leave", "text": "", "targetId": null, "mutations": [], "signals": []}},
                     {{"id": "talk", "text": "", "targetId": "yard", "mutations": [], "signals": [],
                         "condition": {{"kind": "compare", "variableId": "2", "op": "eq", "value": false}},
-                        "check": {{"id": "4", "name": "talk", "passive": {passive}, "skillId": "3", "difficulty": 1,
+                        "check": {{"id": "4", "name": "talk", "passive": {passive}, "voiceId": "3", "difficulty": 1,
                             "failureTargetId": "yard", "success": {nothing}, "failure": {nothing}}}}}
                 ]}},
                 {{"id": "yard", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, "options": []}}
@@ -23,7 +23,7 @@ fn conversation(passive: bool, talked: bool) -> Conversation {
     .unwrap()
 }
 
-/// Where it waits for the only Skill Check there is.
+/// Where it waits for the only Check there is.
 fn waiting(chosen: bool) -> Place {
     let asks = Some(Attempt { check_id: "4".into(), chosen });
     Place::Passage(Visit { passage_id: "gate".into(), arrived: true, asks, ..Visit::default() })

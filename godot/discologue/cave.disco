@@ -44,7 +44,7 @@
         "id": "50",
         "name": "feel_draft",
         "passive": true,
-        "skillId": "3",
+        "voiceId": "3",
         "difficulty": 8,
         "success": {
           "mutations": [],
@@ -67,7 +67,7 @@
             "id": "51",
             "name": "hear_water",
             "passive": true,
-            "skillId": "3",
+            "voiceId": "3",
             "difficulty": 8,
             "success": {
               "mutations": [],
@@ -97,7 +97,7 @@
             "id": "52",
             "name": "see_carvings",
             "passive": true,
-            "skillId": "3",
+            "voiceId": "3",
             "difficulty": 8,
             "success": {
               "mutations": [],
@@ -157,7 +157,7 @@
         "id": "53",
         "name": "keep_balance",
         "passive": true,
-        "skillId": "3",
+        "voiceId": "3",
         "difficulty": 8,
         "success": {
           "mutations": [],
@@ -205,7 +205,7 @@
         "id": "54",
         "name": "grab_root",
         "passive": true,
-        "skillId": "3",
+        "voiceId": "3",
         "difficulty": 8,
         "success": {
           "mutations": [],

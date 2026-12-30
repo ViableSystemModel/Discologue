@@ -6,7 +6,7 @@ export function targetOf(element: EventTarget | null): Target | undefined {
   if (!(element instanceof Element)) return undefined;
   const { nodeId: cardId } = element.closest<HTMLElement>("[data-node-id]")?.dataset ?? {};
   const dot = element.closest<HTMLElement>("[data-dot]");
-  // Empty for a Passage's own Skill Check.
+  // Empty for a Passage's own Check.
   if (dot) return { on: "dot", cardId, optionId: dot.dataset.dot || undefined, failure: "failure" in dot.dataset };
   if (element.closest("button, a, input, [data-control]")) return undefined;
   if (cardId !== undefined) return { on: "card", cardId };

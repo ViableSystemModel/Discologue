@@ -1,4 +1,4 @@
-//! `DiscoState`, the script with a constant for each State Variable, Skill Check, Conversation and Voice.
+//! `DiscoState`, the script with a constant for each State Variable, Check, Conversation and Voice.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -30,7 +30,7 @@ pub fn script(shared: Option<&SharedDefinitions>, conversations: &[Conversation]
     shared.iter().for_each(|shared| game.add(&shared.voices, &shared.state_variables));
     conversations.iter().for_each(|each| game.add(&each.voices, &each.state_variables));
 
-    // Those without State Variables are there too: a game uses the id of a Voice to lock Skill Checks.
+    // Those without State Variables are there too: a game uses the id of a Voice to lock Checks.
     let mut by_voice: BTreeMap<&str, Group> = BTreeMap::new();
     for voice in game.voices() {
         by_voice.insert(&voice.identifier, Group::new(&voice.id));
@@ -99,7 +99,7 @@ fn ids(mut variables: Vec<&StateVariable>, is_reserved: impl Fn(&str) -> bool) -
 }
 
 fn check_ids(conversation: &Conversation, is_reserved: impl Fn(&str) -> bool) -> Constants {
-    let mut checks: Vec<_> = conversation.skill_checks().collect();
+    let mut checks: Vec<_> = conversation.checks().collect();
     checks.sort_by_key(|check| check.name.to_uppercase());
     let mut constants = Constants::new();
     for check in checks {
@@ -147,12 +147,12 @@ mod tests {
         format!(r#"{{"id": "{id}", "name": "{name}", "type": "number", "scope": "{scope}", "defaultValue": 0{more}}}"#)
     }
 
-    /// The first Skill Check is the Passage's own.
+    /// The first Check is the Passage's own.
     fn conversation(identifier: &str, variables: &[String], checks: &[(&str, &str)]) -> Conversation {
         let check = |(id, name): &(&str, &str)| {
             format!(
                 r#""check": {{
-                    "id": "{id}", "name": "{name}", "passive": true, "skillId": null, "difficulty": 1, "failureTargetId": null,
+                    "id": "{id}", "name": "{name}", "passive": true, "voiceId": null, "difficulty": 1, "failureTargetId": null,
                     "success": {{"mutations": [], "signals": []}}, "failure": {{"mutations": [], "signals": []}}
                 }}"#
             )
@@ -192,7 +192,7 @@ mod tests {
             ],
             &[("11", "pick_lock"), ("12", "os")],
         );
-        // It only has Skill Checks of its own, and the identifier of a Voice.
+        // It only has Checks of its own, and the identifier of a Voice.
         let guard = conversation("guard1", &[], &[("13", "persuade")]);
         let pier = conversation("pier", &[days], &[]);
         let made = script(None, &[warehouse.clone(), guard.clone(), pier.clone()], |name| name == "OS");

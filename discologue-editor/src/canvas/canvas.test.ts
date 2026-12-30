@@ -239,7 +239,7 @@ it("links to the Passage under the pointer, also to the one it's on, but not to 
     // Barely pulled, the pointer is still on the Passage that the dot sticks out of.
     [screen(NODE_WIDTH - 15, 100), undefined],
   ] as const;
-  // The last is a Passage's own Skill Check.
+  // The last is a Passage's own Check.
   const ends = [{ optionId: "o", failure: false }, { optionId: "o", failure: true }, { optionId: undefined, failure: true }];
   for (const end of ends) for (const [point, target] of cases) {
     const dot: Target = { on: "dot", cardId: "a", ...end };

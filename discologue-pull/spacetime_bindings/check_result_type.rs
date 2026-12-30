@@ -4,15 +4,17 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::skill_check_change_type::SkillCheckChange;
-
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub struct SkillCheckEdit {
-    pub skill_check_id: u64,
-    pub change: SkillCheckChange,
+#[derive(Copy, Eq, Hash)]
+pub enum CheckResult {
+    NotAttempted,
+
+    Succeeded,
+
+    Failed,
 }
 
-impl __sdk::InModule for SkillCheckEdit {
+impl __sdk::InModule for CheckResult {
     type Module = super::RemoteModule;
 }

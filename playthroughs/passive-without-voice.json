@@ -1,0 +1,70 @@
+{
+  "scene": {
+    "schemaVersion": 5,
+    "id": "passive-without-voice",
+    "title": "Passive Checks of Response Options, without a Voice",
+    "identifier": "passive_without_voice",
+    "subtitle": "",
+    "startNodeId": "attic",
+    "stateVariables": [],
+    "voices": [],
+    "nodes": [
+      {
+        "id": "attic",
+        "title": "attic",
+        "voiceId": null,
+        "text": "This is attic.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {"id": "climb-down", "text": "climb down", "targetId": null, "mutations": [], "signals": []},
+          {
+            "id": "rummage",
+            "text": "rummage",
+            "targetId": "attic",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "rummage-check",
+              "name": "rummage",
+              "passive": true,
+              "voiceId": null,
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": [{"id": "dust-s", "name": "dust", "fields": []}]}
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "are asked for and answered like any other",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "rummage-check", "name": "rummage", "passive": true, "voice": null, "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "rummage-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "attic",
+            "asks": null,
+            "available": ["climb-down"],
+            "locked": ["rummage"],
+            "emits": [{"name": "dust", "payload": {}}],
+            "results": {"rummage-check": false}
+          }
+        },
+        {"do": "choose", "option": "rummage", "expect": {"refused": "unavailable"}}
+      ]
+    }
+  ]
+}

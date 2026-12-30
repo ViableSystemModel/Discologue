@@ -60,7 +60,7 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
         let views = [
             "conversation_passages",
             "conversation_passage_options",
-            "conversation_skill_checks",
+            "conversation_checks",
             "conversation_voices",
             "conversation_state_variables",
         ];
@@ -85,9 +85,9 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
         options.entry(option.passage_id).or_default().push(option);
     }
     // By the Passage, and by the Response Option when it isn't the Passage's own.
-    let mut checks: HashMap<(u64, Option<u64>), SkillCheck> = connection
+    let mut checks: HashMap<(u64, Option<u64>), Check> = connection
         .db()
-        .conversation_skill_checks()
+        .conversation_checks()
         .iter()
         .filter(|check| check.deleted.is_none())
         .map(|check| ((check.passage_id, check.passage_option_id), check))
@@ -132,6 +132,8 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
             let check = checks.remove(&(passage.passage_id, None));
             Ok(convert::passage(passage, text, own, check))
         });
+        let passages = passages.collect::<Result<_, String>>();
+        let passages = passages.map_err(|error| format!("Can't read the Conversation \"{}\". {error}", conversation.name))?;
         let own_variables = variables.values().filter(|each| each.belongs_to == StateVariableOwner::Conversation(id));
         pulled.push(Conversation {
             id: id.to_string(),
@@ -140,14 +142,15 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
             start_node_id: conversation.entry_point.to_string(),
             state_variables: own_variables.cloned().map(convert::variable).collect(),
             voices: vec![],
-            passages: passages.collect::<Result<_, String>>()?,
+            passages,
         });
     }
     pulled.sort_by_key(|conversation| conversation.identifier.to_lowercase());
 
-    // Deleted Voices only while a Passage still has one, as the player sees it.
+    // Deleted Voices only while a Passage or a Check still has one, as the player sees it.
+    let passages = pulled.iter().flat_map(|each| &each.passages).map(|passage| &passage.voice_id);
     let used: HashSet<&str> =
-        pulled.iter().flat_map(|each| &each.passages).filter_map(|passage| passage.voice_id.as_deref()).collect();
+        passages.chain(pulled.iter().flat_map(Conversation::checks).map(|check| &check.voice_id)).flatten().map(String::as_str).collect();
     let voices = voices.into_values().filter(|voice| !voice.deleted || used.contains(voice.voice_id.to_string().as_str()));
     let (voices, portraits) = with_portraits(server, voices.collect(), cancelled)?;
     let shared = variables.into_values().map(convert::variable).filter(|variable| variable.scope != Scope::Conversation);

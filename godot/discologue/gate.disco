@@ -266,7 +266,7 @@
           "check": {
             "id": "30",
             "name": "force_door",
-            "skillId": "2",
+            "voiceId": "2",
             "difficulty": 12,
             "success": {
               "mutations": [
@@ -311,10 +311,16 @@
           "targetId": "door",
           "mutations": [],
           "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "20",
+            "op": "lt",
+            "value": 0
+          },
           "check": {
             "id": "31",
             "name": "listen",
-            "skillId": null,
+            "voiceId": null,
             "difficulty": 6,
             "success": {
               "mutations": [],

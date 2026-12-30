@@ -41,6 +41,6 @@ function uploadSourceMaps(env: ReturnType<typeof readBuildEnv>): Plugin | undefi
       sourcemaps: { failOnError: false, releaseMode: "symbol-set" },
     }),
     // Only what's sent to browsers.
-    applyToEnvironment: ({ name }) => name === "client",
+    applyToEnvironment: ({ name }: { name: string }) => name === "client",
   } as unknown as Plugin; // It's typed for Rollup, whose plugins Vite takes too.
 }

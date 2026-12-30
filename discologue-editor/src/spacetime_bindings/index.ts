@@ -61,11 +61,11 @@ import UpdateVoiceReducer from "./update_voice_reducer";
 // Import all procedure arg schemas
 
 // Import all table schema definitions
+import ConversationChecksRow from "./conversation_checks_table";
 import ConversationEditorsRow from "./conversation_editors_table";
 import ConversationPassageOptionsRow from "./conversation_passage_options_table";
 import ConversationPassagesRow from "./conversation_passages_table";
 import ConversationPresenceRow from "./conversation_presence_table";
-import ConversationSkillChecksRow from "./conversation_skill_checks_table";
 import ConversationStateVariablesRow from "./conversation_state_variables_table";
 import ConversationVoicesRow from "./conversation_voices_table";
 import ListMyConversationsRow from "./list_my_conversations_table";
@@ -80,6 +80,13 @@ import PassageTextRow from "./passage_text_table";
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
+  conversationChecks: __table({
+    name: 'conversation_checks',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ConversationChecksRow),
   conversationEditors: __table({
     name: 'conversation_editors',
     indexes: [
@@ -108,13 +115,6 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ConversationPresenceRow),
-  conversationSkillChecks: __table({
-    name: 'conversation_skill_checks',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, ConversationSkillChecksRow),
   conversationStateVariables: __table({
     name: 'conversation_state_variables',
     indexes: [
@@ -213,6 +213,8 @@ const proceduresSchema = __procedures(
 
 type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
   tables: typeof tablesSchema.schemaType.tables & {
+    /** @deprecated Use `conversationChecks` instead. This alias will be removed in the next major version. */
+    readonly "conversation_checks": Omit<typeof tablesSchema.schemaType.tables["conversationChecks"], "accessorName"> & { readonly accessorName: "conversation_checks" };
     /** @deprecated Use `conversationEditors` instead. This alias will be removed in the next major version. */
     readonly "conversation_editors": Omit<typeof tablesSchema.schemaType.tables["conversationEditors"], "accessorName"> & { readonly accessorName: "conversation_editors" };
     /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
@@ -221,8 +223,6 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "conversation_passages": Omit<typeof tablesSchema.schemaType.tables["conversationPassages"], "accessorName"> & { readonly accessorName: "conversation_passages" };
     /** @deprecated Use `conversationPresence` instead. This alias will be removed in the next major version. */
     readonly "conversation_presence": Omit<typeof tablesSchema.schemaType.tables["conversationPresence"], "accessorName"> & { readonly accessorName: "conversation_presence" };
-    /** @deprecated Use `conversationSkillChecks` instead. This alias will be removed in the next major version. */
-    readonly "conversation_skill_checks": Omit<typeof tablesSchema.schemaType.tables["conversationSkillChecks"], "accessorName"> & { readonly accessorName: "conversation_skill_checks" };
     /** @deprecated Use `conversationStateVariables` instead. This alias will be removed in the next major version. */
     readonly "conversation_state_variables": Omit<typeof tablesSchema.schemaType.tables["conversationStateVariables"], "accessorName"> & { readonly accessorName: "conversation_state_variables" };
     /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */
@@ -250,7 +250,7 @@ const REMOTE_MODULE = {
     cliVersion: "2.19.0" as const,
   },
   tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
-  viewsWithArgs: ["conversation_editors", "conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_skill_checks", "conversation_state_variables", "conversation_voices", "open_conversation", "passage_text"],
+  viewsWithArgs: ["conversation_checks", "conversation_editors", "conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_state_variables", "conversation_voices", "open_conversation", "passage_text"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
@@ -260,11 +260,11 @@ const REMOTE_MODULE = {
 >;
 
 const tableAccessorAliases = {
+  "conversation_checks": "conversationChecks",
   "conversation_editors": "conversationEditors",
   "conversation_passage_options": "conversationPassageOptions",
   "conversation_passages": "conversationPassages",
   "conversation_presence": "conversationPresence",
-  "conversation_skill_checks": "conversationSkillChecks",
   "conversation_state_variables": "conversationStateVariables",
   "conversation_voices": "conversationVoices",
   "list_my_conversations": "listMyConversations",
@@ -296,6 +296,8 @@ export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
 
 type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
+  /** @deprecated Use `conversationChecks` instead. This alias will be removed in the next major version. */
+  readonly "conversation_checks": __TablesBase["conversationChecks"];
   /** @deprecated Use `conversationEditors` instead. This alias will be removed in the next major version. */
   readonly "conversation_editors": __TablesBase["conversationEditors"];
   /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
@@ -304,8 +306,6 @@ export type Tables = __TablesBase & {
   readonly "conversation_passages": __TablesBase["conversationPassages"];
   /** @deprecated Use `conversationPresence` instead. This alias will be removed in the next major version. */
   readonly "conversation_presence": __TablesBase["conversationPresence"];
-  /** @deprecated Use `conversationSkillChecks` instead. This alias will be removed in the next major version. */
-  readonly "conversation_skill_checks": __TablesBase["conversationSkillChecks"];
   /** @deprecated Use `conversationStateVariables` instead. This alias will be removed in the next major version. */
   readonly "conversation_state_variables": __TablesBase["conversationStateVariables"];
   /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */

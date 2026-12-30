@@ -8,7 +8,6 @@ import {
   effectsOf,
   getAllowedMutationOps,
   isValueValid,
-  skillOf,
   targetsOf,
   validateCondition,
 } from "./schema";
@@ -66,8 +65,8 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       severity: "warning",
       nodeId: first.id,
       message: loop.length === 1
-        ? `Failing the Skill Check "${first.check!.name}" leads back to ${titles[0]}, which ends the Conversation.`
-        : `Failing the Skill Checks of ${titles.slice(0, -1).join(", ")} and ${titles.at(-1)} leads round in a loop. When all of them fail, the Conversation ends.`,
+        ? `Failing the Check "${first.check!.name}" leads back to ${titles[0]}, which ends the Conversation.`
+        : `Failing the Checks of ${titles.slice(0, -1).join(", ")} and ${titles.at(-1)} leads round in a loop. When all of them fail, the Conversation ends.`,
     });
   }
 
@@ -102,11 +101,11 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       const at = { nodeId: node.id, optionId: opt.id };
       /** What the ids of its problems begin with. */
       const key = opt.id ?? node.id;
-      const what = isOwn ? "Skill Check" : "Option";
+      const what = isOwn ? "Check" : "Option";
       const leadsOnFailure = check && (isOwn || !check.passive);
       const links = [
-        { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Skill Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
-        ...(leadsOnFailure ? [{ targetId: check.failureTargetId, from: `Failing the Skill Check "${check.name}"`, which: "-failure" }] : []),
+        { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
+        ...(leadsOnFailure ? [{ targetId: check.failureTargetId, from: `Failing the Check "${check.name}"`, which: "-failure" }] : []),
       ];
       for (const { targetId, from, which } of links) {
         if (targetId == null || nodeIds.has(targetId)) continue;
@@ -127,23 +126,17 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
           ...at,
           id: `failure-${node.id}`,
           severity: "warning",
-          message: `Nobody has chosen where failing the Skill Check "${check.name}" of "${node.title}" leads. Until then, it ends the Conversation.`,
+          message: `Nobody has chosen where failing the Check "${check.name}" of "${node.title}" leads. Until then, it ends the Conversation.`,
         });
       }
 
-      if (check && !skillOf(check, graph.voices)) {
-        const skill = check.skillId === null ? undefined : voices.get(check.skillId);
+      const checkVoice = check?.voiceId ? voices.get(check.voiceId) : undefined;
+      if (check?.voiceId && (!checkVoice || checkVoice.deleted)) {
         diagnostics.push({
           ...at,
-          id: `skill-${key}`,
-          severity: "error",
-          message: `Skill Check "${check.name}" in "${node.title}" ${
-            skill
-              ? `uses the deleted Voice "${skill.name}"`
-              : check.skillId === null
-                ? "has no skill yet"
-                : "uses a Voice that doesn't exist"
-          }, so ${isOwn ? "that Passage never appears" : "its option is unavailable"}.`,
+          id: `check-voice-${key}`,
+          severity: "warning",
+          message: `Check "${check.name}" in "${node.title}" uses ${checkVoice ? `the deleted Voice "${checkVoice.name}"` : "a Voice that doesn't exist"}.`,
         });
       }
 
@@ -152,7 +145,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
           ...at,
           id: `once-${key}`,
           severity: "warning",
-          message: `Skill Check "${check.name}" in "${node.title}" is Passive and Once Only, so players may use up its only attempt without knowing. After that, ${
+          message: `Check "${check.name}" in "${node.title}" is Passive and Once Only, so players may use up its only attempt without knowing. After that, ${
             isOwn ? "they never see that Passage again" : "its option is unavailable from the next visit on"
           }, even if it succeeded.`,
         });
@@ -179,8 +172,8 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
             id: `undef-check-${key}-${mutation.id}`,
             severity: "error",
             message: target
-              ? `State Mutation in "${node.title}" uses the deleted Skill Check "${target.name}".`
-              : `State Mutation in "${node.title}" uses a Skill Check that doesn't exist.`,
+              ? `State Mutation in "${node.title}" uses the deleted Check "${target.name}".`
+              : `State Mutation in "${node.title}" uses a Check that doesn't exist.`,
           });
           continue;
         }
@@ -248,7 +241,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
 }
 
 /**
- * Those in which each Passage has a Skill Check of its own, and failure leads from one to the next
+ * Those in which each Passage has a Check of its own, and failure leads from one to the next
  * until it's back at the first.
  */
 function failureLoops(nodes: ReadonlyMap<string, PassageNode>): PassageNode[][] {

@@ -21,10 +21,10 @@ export type Step =
   | { do: "start" };
 
 /** What's in the way of a Response Option. */
-export type Obstacle = "condition" | "unfinished" | "failed" | "locked";
+export type Obstacle = "condition" | "failed" | "locked";
 
 export type Seen = {
-  /** Where that leads: until a Skill Check needs a result, or the Passage arrives. */
+  /** Where that leads: until a Check needs a result, or the Passage arrives. */
   at: Place;
   standing: Standing;
   passageId: string | null;

@@ -211,7 +211,7 @@ export function VoiceForm(props: VoiceFormProps) {
             <button
               type="button"
               class="mr-auto inline-flex items-center gap-1 rounded-[2px] px-1.5 py-1 font-mono text-sm text-bone-300 hover:text-vermilion-400 disabled:opacity-40"
-              title="Passages using it keep it, marked as deleted. Players can’t choose an option whose Skill Check has it as the skill, and never get to a Passage whose Skill Check does. You can restore it."
+              title="Passages and Checks using it keep it, marked as deleted. You can restore it."
               disabled={task.busy()}
               onClick={() => void run(() => props.onDelete(voice().id))}
             >

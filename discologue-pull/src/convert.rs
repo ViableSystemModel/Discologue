@@ -2,8 +2,8 @@
 //! `discologue-editor/src/backend/dialogue.ts`.
 
 use discologue_rules::{
-    CompareOp, Condition, Deleted, Kind, LatestResult, Logic, Mutation, Outcome, Passage, ResponseOption, Scope, Signal, SignalField,
-    SkillCheck, StateVariable, Value, Voice,
+    Check, CompareOp, Condition, Deleted, Kind, LatestResult, Logic, Mutation, Outcome, Passage, ResponseOption, Scope, Signal, SignalField,
+    StateVariable, Value, Voice,
 };
 
 use crate::spacetime_bindings as stored;
@@ -49,7 +49,7 @@ pub fn passage(
     row: stored::Passage,
     text: String,
     options: Vec<ResponseOption>,
-    check: Option<stored::SkillCheck>,
+    check: Option<stored::Check>,
 ) -> Passage {
     Passage {
         id: row.passage_id.to_string(),
@@ -57,11 +57,11 @@ pub fn passage(
         voice_id: row.voice_id.map(|id| id.to_string()),
         text,
         options,
-        check: check.map(skill_check),
+        check: check.map(self::check),
     }
 }
 
-pub fn option(row: stored::PassageOption, text: String, check: Option<stored::SkillCheck>) -> ResponseOption {
+pub fn option(row: stored::PassageOption, text: String, check: Option<stored::Check>) -> ResponseOption {
     ResponseOption {
         id: row.passage_option_id.to_string(),
         text,
@@ -71,19 +71,19 @@ pub fn option(row: stored::PassageOption, text: String, check: Option<stored::Sk
         mutations: row.mutations.into_iter().map(mutation).collect(),
         signals: row.signals.into_iter().map(signal).collect(),
         tone_tag: row.tone_tag.unwrap_or_default(),
-        check: check.map(skill_check),
+        check: check.map(self::check),
     }
 }
 
-fn skill_check(row: stored::SkillCheck) -> SkillCheck {
+fn check(row: stored::Check) -> Check {
     let outcome = |mutations: Vec<stored::StateMutation>, signals: Vec<stored::Signal>| Outcome {
         mutations: mutations.into_iter().map(mutation).collect(),
         signals: signals.into_iter().map(signal).collect(),
     };
-    SkillCheck {
-        id: row.skill_check_id.to_string(),
+    Check {
+        id: row.check_id.to_string(),
         name: row.name,
-        skill_id: row.skill.map(|id| id.to_string()),
+        voice_id: row.voice_id.map(|id| id.to_string()),
         difficulty: row.difficulty,
         passive: row.passive,
         once_only: row.once_only,
@@ -144,12 +144,12 @@ fn condition(stored: stored::Condition) -> Condition {
                 op: compare_op(comparison.operator),
                 value: value(comparison.value),
             },
-            stored::ConditionRule::SkillCheck(rule) => Condition::Check {
-                check_id: rule.skill_check_id.to_string(),
+            stored::ConditionRule::Check(rule) => Condition::Check {
+                check_id: rule.check_id.to_string(),
                 result: match rule.result {
-                    stored::SkillCheckResult::NotAttempted => LatestResult::NotAttempted,
-                    stored::SkillCheckResult::Succeeded => LatestResult::Succeeded,
-                    stored::SkillCheckResult::Failed => LatestResult::Failed,
+                    stored::CheckResult::NotAttempted => LatestResult::NotAttempted,
+                    stored::CheckResult::Succeeded => LatestResult::Succeeded,
+                    stored::CheckResult::Failed => LatestResult::Failed,
                 },
             },
             stored::ConditionRule::Group(group) => {

@@ -35,7 +35,7 @@ _Avoid_: slug, key, code name
 A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**, and a Passage without any ends it too. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
 
 **Condition**:
-A rule evaluated against **State Variables**, and the latest results of **Skill Checks** in the same **Conversation**, to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable or Skill Check was deleted, leaves the Response Option **Unavailable**, even when negated. Text is compared without regard to upper and lower case.
+A rule evaluated against **State Variables**, and the latest results of **Checks** in the same **Conversation**, to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable or Check was deleted, leaves the Response Option **Unavailable**, even when negated. Text is compared without regard to upper and lower case.
 
 **State Variable**:
 A named value that **Conditions** check and **State Mutations** change. **Developers** define State Variables in Discologue; the running game holds their current values. A State Variable is global (belonging to the **Game**), character-scoped (belonging to one **Voice**), or conversation-scoped (belonging to one **Conversation**). Its name is unique only within what it belongs to, so two Voices may each have a "trust". Renaming one doesn't affect the Conditions and State Mutations that use it. Values last for the whole playthrough, except that a conversation-scoped State Variable may be set to **Auto-reset**.
@@ -44,7 +44,7 @@ A named value that **Conditions** check and **State Mutations** change. **Develo
 Said of a conversation-scoped **State Variable** that returns to its default each time its **Conversation** starts. Off unless chosen.
 
 **State Mutation**:
-A change to a **State Variable**, or to the **Check Lock** of a **Skill Check** in the same **Conversation**, caused by selecting a **Response Option** or by the result of a Skill Check. One that can't be applied, because what it changes was deleted or can no longer have the value, changes nothing and is flagged for attention. The others still apply.
+A change to a **State Variable**, or to the **Check Lock** of a **Check** in the same **Conversation**, caused by selecting a **Response Option** or by the result of a Check. One that can't be applied, because what it changes was deleted or can no longer have the value, changes nothing and is flagged for attention. The others still apply.
 
 **Conversation Pause**:
 The wait after the game engine receives a **Passage** and before it resumes the **Conversation** by selecting a **Response Option** or ending the Conversation. Every received Passage pauses; pacing and continuation behavior belong to the game. When a Passage has Response Options but none is available, the Conversation stays paused until the game changes that or ends it.
@@ -54,23 +54,23 @@ A possible continuation from a **Passage**, represented in the graph with a targ
 _Avoid_: Player Choice
 
 **Unavailable**:
-Said of a **Response Option** whose **Condition** isn't met, whose **Passive** **Skill Check** failed, or whose Skill Check can't be attempted because of a **Check Lock**. Nobody can select it, not even the game. The writer decides what the player sees: **Locked**, which shows it as something that can't be chosen, or **Hidden**, which doesn't show it at all. It is Locked unless the writer chooses Hidden. One with neither a Condition nor a Skill Check is always available.
+Said of a **Response Option** whose **Condition** isn't met, whose **Passive** **Check** failed, or whose Check can't be attempted because of a **Check Lock**. Nobody can select it, not even the game. The writer decides what the player sees: **Locked**, which shows it as something that can't be chosen, or **Hidden**, which doesn't show it at all. It is Locked unless the writer chooses Hidden. One with neither a Condition nor a Check is always available.
 
-**Skill Check**:
-A test of a skill that succeeds or fails, on a **Response Option** or a **Passage**, each of which has at most one. It names a skill, which is a **Voice**, and a difficulty, a number whose meaning each game decides. The **Conversation** waits while the game decides the result. Success and failure may each have their own **State Mutations** and **Signals**. It is either **Active** or **Passive**, and has a name, unique within its Conversation.
-_Avoid_: roll
+**Check**:
+A test that succeeds or fails, on a **Response Option** or a **Passage**, each of which has at most one. It has a difficulty, a number whose meaning each game decides, and may have a **Voice**, such as the skill it takes. The **Conversation** waits while the game decides the result. Success and failure may each have their own **State Mutations** and **Signals**. It is either **Active** or **Passive**, and has a name, unique within its Conversation.
+_Avoid_: Skill Check, roll
 
 **Active**:
-Said of a **Skill Check** that is attempted by selecting its **Response Option**. Success and failure each lead to a **Passage** or end the **Conversation**.
+Said of a **Check** that is attempted by selecting its **Response Option**. Success and failure each lead to a **Passage** or end the **Conversation**.
 
 **Passive**:
-Said of a **Skill Check** that is attempted without anyone choosing it. On a **Passage**, it is attempted when the **Conversation** gets there: success shows the Passage, and failure goes elsewhere without showing it. On a **Response Option**, it is attempted when its Passage is reached, and failure leaves the Response Option **Unavailable**.
+Said of a **Check** that is attempted without anyone choosing it. On a **Passage**, it is attempted when the **Conversation** gets there: success shows the Passage, and failure goes elsewhere without showing it. On a **Response Option**, it is attempted when its Passage is reached, and failure leaves the Response Option **Unavailable**.
 
 **Check Lock**:
-What keeps a **Skill Check** from being attempted until it is unlocked. An **Active** one's **Response Option** is **Unavailable** meanwhile, and a **Passive** one goes the way of failure. The game can lock and unlock a single Skill Check, or all of those in the **Game**, in a **Conversation**, or of one skill; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.
+What keeps a **Check** from being attempted until it is unlocked. An **Active** one's **Response Option** is **Unavailable** meanwhile, and a **Passive** one goes the way of failure. The game can lock and unlock a single Check, or all of those in the **Game**, in a **Conversation**, or of one **Voice**; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.
 
 **Once Only**:
-Said of a **Skill Check** that gets a **Check Lock** as soon as it has been attempted, whether it succeeded or failed. Off unless chosen.
+Said of a **Check** that gets a **Check Lock** as soon as it has been attempted, whether it succeeded or failed. Off unless chosen.
 
 **Tone Tag**:
 A short label on a **Response Option** hinting at its skill or tone. It is only shown, and has no effect on whether the Response Option is available.

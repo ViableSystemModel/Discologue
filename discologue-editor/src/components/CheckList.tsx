@@ -1,6 +1,6 @@
 import { For, Show } from "solid-js";
 import { Lock, LockOpen } from "@lucide/solid";
-import { type ConversationGraph, CHECK_OUTCOME_LABELS, checksOf, outcomeOf, skillOf } from "~/domain/schema";
+import { type ConversationGraph, CHECK_OUTCOME_LABELS, checksOf, outcomeOf, voiceOf } from "~/domain/schema";
 import type { State } from "~/playtest/rules";
 
 interface CheckListProps {
@@ -10,7 +10,7 @@ interface CheckListProps {
   onSetLocked: (checkId: string, locked: boolean) => void;
 }
 
-/** The Skill Checks of a Conversation, how they went in the playtest, and their Check Locks. */
+/** The Checks of a Conversation, how they went in the playtest, and their Check Locks. */
 export function CheckList(props: CheckListProps) {
   return (
     <ul class="divide-y divide-bone-300/12">
@@ -22,7 +22,7 @@ export function CheckList(props: CheckListProps) {
               <div class="min-w-0 flex-1">
                 <p class="truncate font-mono text-sm text-bone-100" title={check().name}>{check().name}</p>
                 <p class="truncate text-sm text-bone-400">
-                  {skillOf(check(), props.graph.voices)?.name ?? "No skill"} · {CHECK_OUTCOME_LABELS[outcomeOf(props.state.results[check().id])]}
+                  {[voiceOf(check(), props.graph.voices)?.name, CHECK_OUTCOME_LABELS[outcomeOf(props.state.results[check().id])]].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <button

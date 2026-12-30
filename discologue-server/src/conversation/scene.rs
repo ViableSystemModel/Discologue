@@ -6,7 +6,7 @@ use super::access::{NO_ACCESS, Reading, Writing, access_to, game_of, may_share, 
 use super::passage::{Passage, conversation_passages, passage};
 use super::passage_option::conversation_passage_options;
 use super::sharing::{SharedTeam, conversation_share__view};
-use super::skill_check::conversation_skill_checks;
+use super::check::conversation_checks;
 use crate::access::Access;
 use crate::helpers::required_name;
 use crate::identifier::{checked_identifier, identifier_from};
@@ -131,7 +131,7 @@ pub struct ConversationEditor {
 pub fn conversation_editors(ctx: &ViewContext, conversation_id: u64) -> Vec<ConversationEditor> {
     let passages = conversation_passages(ctx, conversation_id);
     let options = conversation_passage_options(ctx, conversation_id);
-    let checks = conversation_skill_checks(ctx, conversation_id);
+    let checks = conversation_checks(ctx, conversation_id);
     let of_passages = passages.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
     let of_options = options.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
     let of_checks = checks.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);

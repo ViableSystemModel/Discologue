@@ -1,7 +1,7 @@
 import { readableAccent } from "~/lib/theme";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { AlertTriangle, Check, Database, Dices, Eye, EyeOff, Filter, Lock, LockOpen, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
-import { type ConversationGraph, buildReferences, checksOf, formatCondition, formatMutationSummary, skillOf } from "~/domain/schema";
+import { Check as CheckMark, Database, Dices, Eye, EyeOff, Filter, Lock, LockOpen, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
+import { type ConversationGraph, buildReferences, checksOf, formatCondition, formatMutationSummary, checkHeading } from "~/domain/schema";
 import type { Action } from "~/input/actions";
 import { type Bindings, isMac, titled } from "~/input/bindings";
 import type { Beat, Look } from "~/playtest/rules";
@@ -14,9 +14,9 @@ interface PlaytestPanelProps {
   path: ReadonlyArray<Beat>;
   now: Look;
   onChoose: (optionId: string) => void;
-  /** Decides how the Skill Check went that the Conversation waits for. */
+  /** Decides how the Check went that the Conversation waits for. */
   onAnswer: (checkId: string, succeeded: boolean) => void;
-  /** Gives a Skill Check a Check Lock, or takes it away. */
+  /** Gives a Check a Check Lock, or takes it away. */
   onSetLocked: (checkId: string, locked: boolean) => void;
   /** Takes back the choice or result at this place in the path, and those after it. */
   onGoBackTo: (index: number) => void;
@@ -32,6 +32,8 @@ const asCheck = (beat: Beat) => (beat.kind === "check" ? beat : undefined);
 
 /** What a Response Option without text looks like. */
 const NO_TEXT = "Continue…";
+
+const nameColor = (voiceColor: string | undefined) => (voiceColor ? readableAccent(voiceColor) : "var(--color-bone-200)");
 
 export function PlaytestPanel(props: PlaytestPanelProps) {
   const [showHidden, setShowHidden] = createSignal(false);
@@ -77,7 +79,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
   const backButton = () => (
     <Show when={props.path.length > 0}>
-      <button type="button" class={SMALL_BUTTON} title={withHint("Take back the last choice or Skill Check result, with everything it changed", "undoChoice")} onClick={() => props.onAction("undoChoice")}>
+      <button type="button" class={SMALL_BUTTON} title={withHint("Take back the last choice or Check result, with everything it changed", "undoChoice")} onClick={() => props.onAction("undoChoice")}>
         <Undo2 class="h-3.5 w-3.5" />
         Back
       </button>
@@ -106,9 +108,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   };
 
   /** What happened without anyone being asked. */
-  const skipped = createMemo(() => (["unfinished", "locked"] as const)
-    .map((why) => ({ why, names: [...new Set(props.now.skipped?.filter((each) => each.why === why).map(({ name }) => name))] }))
-    .filter(({ names }) => names.length > 0));
+  const skipped = createMemo(() => [...new Set(props.now.skipped)]);
 
   const notice = () => (
     <Show when={outcome()}>
@@ -168,7 +168,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   ? "border-psyche-400/50 bg-psyche-400/15 text-psyche-400"
                   : "border-bone-300/20 bg-ink-850 text-bone-300 hover:text-bone-100"
               }`}
-              title="Show the Skill Checks, and lock or unlock them"
+              title="Show the Checks, and lock or unlock them"
               onClick={() => setShowChecks((shown) => !shown)}
             >
               <Lock class="h-3 w-3" />
@@ -198,7 +198,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
       </div>
 
       <Show when={showChecks() && checks().length > 0}>
-        <section aria-label="Skill Checks" class="max-h-[45%] shrink-0 overflow-y-auto border-b border-bone-300/14 bg-ink-950/60">
+        <section aria-label="Checks" class="max-h-[45%] shrink-0 overflow-y-auto border-b border-bone-300/14 bg-ink-950/60">
           <CheckList graph={props.graph} state={props.now} onSetLocked={props.onSetLocked} />
         </section>
       </Show>
@@ -220,8 +220,8 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                     <Show when={asCheck(beat())}>
                       {(check) => (
                         <span class="flex flex-wrap items-center gap-x-1.5 pl-3 font-mono text-sm text-bone-200">
-                          <Show when={check().succeeded} fallback={<X class="h-3.5 w-3.5" />}><Check class="h-3.5 w-3.5" /></Show>
-                          <span class="font-semibold uppercase" style={{ color: readableAccent(check().skillColor) }}>{check().skillName}</span>
+                          <Show when={check().succeeded} fallback={<X class="h-3.5 w-3.5" />}><CheckMark class="h-3.5 w-3.5" /></Show>
+                          <span class="font-semibold wrap-anywhere uppercase" style={{ color: nameColor(check().voiceColor) }}>{check().voiceName ?? check().name}</span>
                           <span>{check().difficulty}: {check().succeeded ? "Success" : "Failure"}</span>
                           <Show when={check().passive}>
                             <span class="min-w-0 truncate text-bone-400">{check().optionId === undefined ? "before" : "for"} “{check().from || NO_TEXT}”</span>
@@ -232,7 +232,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   }>
                     {(choice) => (
                       <>
-                        <span class="block font-serif text-[19px] leading-[1.55] text-bone-200">
+                        <span class="block font-serif text-[19px] leading-[1.55] wrap-anywhere text-bone-200">
                           <span
                             class="mr-1.5 font-sans text-sm font-semibold tracking-[0.08em] uppercase"
                             style={{ color: readableAccent(choice().voiceColor ?? "#d4b054") }}
@@ -242,7 +242,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                           <span class="text-bone-400">—</span>{" "}
                           <span class="whitespace-pre-wrap">{choice().text}</span>
                         </span>
-                        <span class="block pl-3 font-sans text-[19px] text-vermilion-400 italic">
+                        <span class="block pl-3 font-sans text-[19px] wrap-anywhere text-vermilion-400 italic">
                           ▸ {choice().chosenText || NO_TEXT}
                         </span>
                       </>
@@ -256,35 +256,33 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
         {/* Where the conversation is now */}
         <div ref={current} tabindex={-1} class="space-y-4 outline-none" data-testid="playtest-now">
-          <For each={skipped()} keyed={({ why }) => why}>
-            {(passed) => (
-              <p class={`flex items-start gap-1.5 text-sm ${passed().why === "locked" ? "text-psyche-400" : "text-vermilion-400"}`}>
-                <Show when={passed().why === "locked"} fallback={<AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />}>
-                  <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                </Show>
-                <span>Went where failure leads without asking, as {passed().names.length === 1 ? "this Skill Check is" : "these Skill Checks are"} {passed().why}: {passed().names.join(", ")}</span>
-              </p>
-            )}
-          </For>
+          <Show when={skipped().length > 0}>
+            <p class="flex items-start gap-1.5 text-sm text-psyche-400">
+              <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>Went where failure leads without asking, as {skipped().length === 1 ? "this Check is" : "these Checks are"} locked: {skipped().join(", ")}</span>
+            </p>
+          </Show>
           {/* What was said before it is in the transcript already */}
           <Show when={props.now.asked}>
             {(asked) => (
-              <div class="space-y-4 rounded-[2px] border border-bone-300/25 bg-ink-950/65 p-4" role="group" aria-label="Skill Check">
+              <div class="space-y-4 rounded-[2px] border border-bone-300/25 bg-ink-950/65 p-4" role="group" aria-label="Check">
                 <div class="flex items-start gap-3.5">
-                  <Portrait voice={asked().skill} size="xl" />
+                  <Show when={asked().voice}>{(voice) => <Portrait voice={voice()} size="xl" />}</Show>
                   <div class="min-w-0 flex-1 space-y-1">
                     <div class="inline-flex items-center gap-1.5 font-mono text-sm text-bone-300 uppercase">
                       <Dices class="h-3.5 w-3.5" />
-                      {asked().check.passive ? "Passive " : ""}Skill Check
+                      {asked().check.passive ? "Passive " : ""}Check
                     </div>
-                    <div class="font-sans text-lg font-semibold" style={{ color: readableAccent(asked().skill.color) }}>
-                      {asked().skill.name} · {asked().check.difficulty}
+                    <div class="font-sans text-lg font-semibold wrap-anywhere" style={{ color: nameColor(asked().voice?.color) }}>
+                      {asked().voice?.name ?? asked().check.name} · {asked().check.difficulty}
                     </div>
-                    <div class="truncate font-mono text-sm text-bone-400" title="What game code calls it">{asked().check.name}</div>
+                    <Show when={asked().voice}>
+                      <div class="truncate font-mono text-sm text-bone-400" title="What game code calls it">{asked().check.name}</div>
+                    </Show>
                   </div>
                 </div>
                 <Show when={asked().check.passive}>
-                  <p class="text-sm leading-relaxed text-bone-100">
+                  <p class="text-sm leading-relaxed wrap-anywhere text-bone-100">
                     <Show when={asked().option} fallback={<>Decides whether “{asked().passage.title || "Untitled Passage"}” is shown.</>}>
                       {(option) => <>Decides whether “{option().text || NO_TEXT}” can be chosen{props.now.passage === asked().passage ? "" : ` in “${asked().passage.title || "Untitled Passage"}”`}.</>}
                     </Show>
@@ -299,7 +297,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                         class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border border-bone-300/25 bg-ink-850 px-3 font-medium text-bone-100 transition hover:border-vermilion-400/60 hover:bg-vermilion-500/12"
                         onClick={() => props.onAnswer(asked().check.id, succeeded)}
                       >
-                        {succeeded ? <Check class="h-4 w-4" /> : <X class="h-4 w-4" />}
+                        {succeeded ? <CheckMark class="h-4 w-4" /> : <X class="h-4 w-4" />}
                         {succeeded ? "Success" : "Failure"}
                       </button>
                     )}
@@ -328,7 +326,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                     </div>
                   </div>
 
-                  <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap text-bone-100">
+                  <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-bone-100">
                     {node().text || "(Empty passage)"}
                   </p>
 
@@ -370,7 +368,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                   </span>
                                   <div class="min-w-0 flex-1 space-y-1.5">
                                     <span
-                                      class={`block text-base leading-[1.45] font-medium ${
+                                      class={`block text-base leading-[1.45] font-medium wrap-anywhere ${
                                         unlocked()
                                           ? "text-bone-100 group-hover:text-vermilion-400"
                                           : "text-bone-300 line-through decoration-bone-400/70"
@@ -394,7 +392,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                         !opt().targetId
                                       }
                                     >
-                                      <div class="flex flex-wrap gap-1.5">
+                                      <div class="flex flex-wrap gap-1.5 wrap-anywhere">
                                         <Show when={opt().condition && unlocked()}>
                                           <span
                                             class="inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm"
@@ -423,9 +421,9 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                         </For>
                                         <Show when={opt().check}>
                                           {(check) => (
-                                            <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Skill Check: ${check().name}`}>
-                                              <Dices class="h-3.5 w-3.5" />
-                                              {skillOf(check(), props.graph.voices)?.name ?? "No skill"} · {check().difficulty}{check().onceOnly ? " · Once Only" : ""}{check().passive ? " · Passive" : ""}
+                                            <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Check: ${check().name}`}>
+                                              <Dices class="h-3.5 w-3.5 shrink-0" />
+                                              <span>{checkHeading(check(), props.graph.voices)} · {check().difficulty}{check().onceOnly ? " · Once Only" : ""}{check().passive ? " · Passive" : ""}</span>
                                             </span>
                                           )}
                                         </Show>
@@ -444,7 +442,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                   <button
                                     type="button"
                                     class={SMALL_BUTTON}
-                                    aria-label={`Unlock the Skill Check ${check().name}`}
+                                    aria-label={`Unlock the Check ${check().name}`}
                                     onClick={() => props.onSetLocked(check().id, false)}
                                   >
                                     <LockOpen class="h-3.5 w-3.5" />
