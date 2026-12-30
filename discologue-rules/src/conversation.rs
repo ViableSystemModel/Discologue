@@ -113,7 +113,10 @@ impl Conversation {
 
     /// Those of every Passage.
     pub fn skill_checks(&self) -> impl Iterator<Item = &SkillCheck> {
-        self.passages.iter().flat_map(|passage| &passage.options).filter_map(|option| option.check.as_ref())
+        self.passages.iter().flat_map(|passage| {
+            let of_options = passage.options.iter().filter_map(|option| option.check.as_ref());
+            passage.check.iter().chain(of_options)
+        })
     }
 }
 
@@ -194,6 +197,9 @@ pub struct Passage {
     /// None until a writer picks a Voice.
     pub voice_id: Option<String>,
     pub text: String,
+    /// A Passive one, attempted before the Passage arrives. Success shows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<SkillCheck>,
     pub options: Vec<ResponseOption>,
 }
 
@@ -203,8 +209,8 @@ pub struct ResponseOption {
     pub id: String,
     /// Empty for one that only continues.
     pub text: String,
-    /// Where it leads, or where success leads when it has a Skill Check. None when that ends the
-    /// Conversation.
+    /// Where it leads, or where success leads when it has an Active Skill Check. None when that ends
+    /// the Conversation.
     pub target_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<Condition>,
@@ -215,7 +221,7 @@ pub struct ResponseOption {
     pub signals: Vec<Signal>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tone_tag: String,
-    /// Attempted by selecting it.
+    /// An Active one is attempted by selecting it, and a Passive one before its Passage arrives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<SkillCheck>,
 }
@@ -226,13 +232,17 @@ pub struct SkillCheck {
     pub id: String,
     /// Unique within the Conversation.
     pub name: String,
+    /// Attempted without anyone choosing it. A Passage's own always is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub passive: bool,
     /// The Voice that is the skill. None while unfinished.
     pub skill_id: Option<String>,
     /// What it means is up to the game.
     pub difficulty: f64,
     pub success: Outcome,
     pub failure: Outcome,
-    /// None when failure ends the Conversation.
+    /// None when failure ends the Conversation, also because nobody has chosen yet. Means nothing for a
+    /// Passive one on a Response Option.
     pub failure_target_id: Option<String>,
 }
 

@@ -1,7 +1,7 @@
 import { Result } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEditorRuntime } from "../domain/runtime";
-import type { PassageNode, ResponseOption, StateVariable } from "../domain/schema";
+import type { PassageNode, ResponseOption, SkillCheck, StateVariable } from "../domain/schema";
 import { type Script, look } from "./rules";
 
 const option = (id: string, targetId: string | null, change: Partial<ResponseOption> = {}): ResponseOption =>
@@ -34,7 +34,7 @@ describe("the playtest", () => {
   it("keeps what was said, and what each choice emitted", () => {
     const { path, signals } = choose("to-b", "to-a");
     expect(path.map((beat) => beat.kind === "choice" && [beat.voiceName, beat.text, beat.chosenText])).toEqual([["Mara", "a?", "to-b"], ["Mara", "b?", "to-a"]]);
-    expect(path[1].emitted).toMatchObject([{ name: "trusted", optionText: "to-a" }]);
+    expect(path[1].emitted).toMatchObject([{ name: "trusted", from: "to-a" }]);
     expect(signals.map(({ id }) => id)).toEqual([2, 1]);
     expect(Math.abs(Date.now() - signals[0].time)).toBeLessThan(5000);
   });
@@ -72,7 +72,7 @@ describe("the playtest", () => {
 
   it("puts values back without going anywhere", () => {
     choose("to-b");
-    const reset = runtime.play((playtest) => playtest.resetValues);
+    const reset = runtime.play((playtest) => playtest.resetValues(script));
     expect(look(reset, script)).toMatchObject({ passageId: "b", values: { 1: 1, 2: "calm" } });
     expect(reset.path).toHaveLength(1);
     expect(reset.signals).toHaveLength(1);
@@ -80,7 +80,7 @@ describe("the playtest", () => {
 
   it("clears the transcript when it goes elsewhere", () => {
     choose("to-b");
-    expect(runtime.play((playtest) => playtest.startAt("b")).path).toEqual([]);
+    expect(runtime.play((playtest) => playtest.startAt(script, "b")).path).toEqual([]);
     choose("to-a");
     const again = runtime.play((playtest) => playtest.startAgain(script));
     expect(again).toMatchObject({ path: [], values: { 1: 3 } });
@@ -138,6 +138,121 @@ describe("the playtest", () => {
       });
       expect(Result.isFailure(answer(true, "c", unskilled))).toBe(true);
       expect(look(waiting, script)).toMatchObject({ standing: "open", passageId: "a" });
+    });
+  });
+
+  describe("with Passive Skill Checks", () => {
+    const outcome = (name: string) => ({ mutations: [], signals: [{ id: name, name, fields: [] }] });
+    const passive = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
+      ({ id, name: id, passive: true, skillId: "7", difficulty: 3, success: outcome("won"), failure: outcome("lost"), failureTargetId: "c", ...change });
+    const guarded: Script = {
+      ...script,
+      nodes: [
+        passage("a", [option("on", "b"), option("seen", null, { check: passive("see") })]),
+        { ...passage("b", [option("end", null)]), check: passive("enter") },
+        passage("c"),
+      ],
+    };
+    const change = (id: string, to: Partial<PassageNode>) => ({ ...guarded, nodes: guarded.nodes.map((node) => (node.id === id ? { ...node, ...to } : node)) });
+    const answer = (checkId: string, succeeded: boolean, on = guarded) =>
+      Result.getOrThrow(runtime.tryPlay((playtest) => playtest.answer(on, checkId, succeeded)));
+
+    it("keeps each result in the transcript, and says which Passage or Response Option it's for", () => {
+      const start = runtime.play((playtest) => playtest.restart);
+      expect(look(start, guarded)).toMatchObject({ standing: "waiting", passageId: null, asked: { passage: { id: "a" }, option: { id: "seen" } } });
+      const open = answer("see", false);
+      expect(open.path).toMatchObject([{ kind: "check", passive: true, passageId: "a", optionId: "seen", emitted: [{ name: "lost", from: "seen" }] }]);
+      expect(look(open, guarded).choices.map(({ availability }) => availability))
+        .toMatchObject([{ passed: true }, { passed: false, reason: "its Skill Check failed" }]);
+
+      const { asked, passageId } = look(Result.getOrThrow(attempt("on", guarded)), guarded);
+      expect(passageId).toBe("a");
+      expect(asked).toMatchObject({ passage: { id: "b" }, option: undefined });
+      const arrived = answer("enter", true);
+      expect(look(arrived, guarded).passageId).toBe("b");
+      expect(arrived.path.at(-1)).toMatchObject({ passageId: "b", optionId: undefined, succeeded: true, emitted: [{ name: "won", from: "b" }] });
+      // One at a time.
+      expect(look(back(), guarded).asked?.check.id).toBe("enter");
+      expect(look(back(), guarded)).toMatchObject({ standing: "open", passageId: "a" });
+      expect(back()).toEqual(start);
+    });
+
+    it("follows the Entry Point until something is asked or changes", () => {
+      const elsewhere = { ...guarded, startNodeId: "c" };
+      expect(look(runtime.play((playtest) => playtest.restart), elsewhere).passageId).toBe("c");
+      runtime.play((playtest) => playtest.restart);
+      const play = Result.getOrThrow(runtime.tryPlay((playtest) => playtest.setValue(elsewhere, "1", 4)));
+      expect(look(play, { ...elsewhere, startNodeId: "nowhere" }).standing).toBe("missing");
+    });
+
+    it("goes on when someone removes, finishes or changes a Skill Check meanwhile", () => {
+      const start = runtime.play((playtest) => playtest.restart);
+      const seen = guarded.nodes[0].options[1];
+      const [on] = guarded.nodes[0].options;
+      expect(look(start, change("a", { options: [on, { ...seen, check: undefined }] }))).toMatchObject({ standing: "open", passageId: "a" });
+      expect(look(start, change("a", { options: [on, { ...seen, check: passive("see", { passive: undefined }) }] }))).toMatchObject({ standing: "open", passageId: "a" });
+
+      answer("see", true);
+      const waiting = Result.getOrThrow(attempt("on", guarded));
+      expect(look(waiting, change("b", { check: undefined }))).toMatchObject({ standing: "open", passageId: "b" });
+      const unfinished = change("b", { check: passive("enter", { skillId: null }) });
+      expect(look(waiting, unfinished)).toMatchObject({ standing: "ended", passageId: "c", skipped: ["enter"] });
+    });
+
+    it("only waits for one that was chosen while it's Active, and for others while they're Passive", () => {
+      const unmet = { condition: { kind: "compare" as const, variableId: "1", op: "gt" as const, value: 4 } };
+      const [on, seen] = guarded.nodes[0].options;
+      const asPassive = change("a", { options: [on, { ...seen, ...unmet }] });
+      const asActive = change("a", { options: [on, { ...seen, ...unmet, check: passive("see", { passive: undefined }) }] });
+      const set = (value: number, script: Script) => Result.getOrThrow(runtime.tryPlay((playtest) => playtest.setValue(script, "1", value)));
+      const waiting = set(5, asPassive);
+      expect(look(waiting, asPassive).standing).toBe("waiting");
+      expect(look(waiting, asActive)).toMatchObject({ standing: "open", choices: [{}, { availability: { passed: true } }] });
+
+      runtime.play((playtest) => playtest.restart);
+      set(5, asActive);
+      Result.getOrThrow(attempt("seen", asActive));
+      const chosen = set(0, asActive);
+      expect(look(chosen, asActive).standing).toBe("waiting");
+      expect(look(chosen, asPassive)).toMatchObject({ standing: "open", choices: [{}, { availability: { passed: false } }] });
+    });
+
+    it("forgets results with the values, but not what it waits for", () => {
+      const trusting = (op: "gt" | "lt") => ({ condition: { kind: "compare" as const, variableId: "1", op, value: 4 } });
+      const seen = (op: "gt" | "lt") => change("a", { options: [option("seen", null, { ...trusting(op), check: passive("see") }), option("end", null)] });
+      const reset = (on: Script) => runtime.play((playtest) => playtest.resetValues(on));
+
+      // Asked because of a value that it puts back.
+      const above = seen("gt");
+      set("1", 5);
+      runtime.play((playtest) => playtest.startAgain(above));
+      expect(look(reset(above), above)).toMatchObject({ standing: "waiting", asked: { check: { id: "see" } }, values: { 1: 1 } });
+      const failed = answer("see", false, above);
+      expect(failed.results).toEqual({ see: false });
+      expect(reset(above).results).toEqual({});
+
+      // Asked because of the default, after which it no longer follows the Entry Point.
+      runtime.play((playtest) => playtest.restart);
+      set("1", 5);
+      const below = seen("lt");
+      runtime.play((playtest) => playtest.startAgain(below));
+      expect(look(reset(below), { ...below, startNodeId: "c" })).toMatchObject({ standing: "waiting", asked: { check: { id: "see" } } });
+    });
+
+    it("still says what it passed over after another one fails", () => {
+      const unfinished = passive("blank", { skillId: null, failureTargetId: "b" });
+      const passing = { ...guarded, nodes: [{ ...passage("d"), check: unfinished }, ...guarded.nodes] };
+      runtime.play((playtest) => playtest.startAt(passing, "d"));
+      expect(look(answer("enter", false, passing), passing)).toMatchObject({ passageId: "c", skipped: ["blank"] });
+      const ending = { ...passing, nodes: passing.nodes.map((node) => (node.id === "b" ? { ...node, check: passive("enter", { failureTargetId: null }) } : node)) };
+      runtime.play((playtest) => playtest.startAt(ending, "d"));
+      expect(look(answer("enter", false, ending), ending)).toMatchObject({ standing: "ended", skipped: ["blank"] });
+    });
+
+    it("says why it ended when failure leads round", () => {
+      const round = change("b", { check: passive("enter", { failureTargetId: "b" }) });
+      runtime.play((playtest) => playtest.startAt(round, "b"));
+      expect(look(answer("enter", false, round), round)).toMatchObject({ standing: "ended", passageId: null, wentRound: true });
     });
   });
 

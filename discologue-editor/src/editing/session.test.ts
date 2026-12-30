@@ -29,6 +29,8 @@ function createServer() {
     sent: 0,
     /** Set to keep every save waiting until this is done. */
     hold: undefined as Promise<void> | undefined,
+    /** Set to let saves happen, but have everyone hear of them only when this is done. */
+    news: undefined as Promise<void> | undefined,
     content: () => content,
     /** Set to make every save fail. `after` is when it did arrive, but nobody heard. */
     failure: undefined as { with: Error; after?: boolean } | undefined,
@@ -59,6 +61,7 @@ function createServer() {
             records.set(edit.id, { ...records.get(edit.id), changedBy: userId });
           }
           texts.push(...updates);
+          if (server.news) yield* Effect.promise(async () => server.news);
           for (const { session } of everyone) {
             session.receive(content);
             for (const { of, id, update } of updates) session.receiveText(of, id, update);
@@ -685,6 +688,7 @@ describe("Skill Checks", () => {
       () => setCheck(ola, { difficulty: 14 }),
       () => setCheck(ola, { name: "sway" }),
       () => setCheck(ola, { failureTargetId: "2" }),
+      () => setCheck(ola, { passive: true }),
       () => setCheck(ola, { success: { mutations, signals: [] } }),
       () => setCheck(ola, { failure: { mutations: [], signals: [{ id: "s", name: "laugh", fields: [] }] } }),
       () => ola.setOption("11", { check: undefined }),
@@ -696,6 +700,8 @@ describe("Skill Checks", () => {
       expect(checkOf(ana)).not.toEqual(seen.at(-1));
       seen.push(checkOf(ana));
     }
+    // Making it Passive keeps the rest for when it's Active again.
+    expect(seen[6]).toEqual({ ...seen[5], passive: true });
     for (const before of seen.slice(0, -1).toReversed()) {
       ola.undo();
       await pause();
@@ -759,6 +765,61 @@ describe("Skill Checks", () => {
     await pause();
     expect(ola.notes).toEqual(["Nothing was undone. There's another Skill Check now."]);
     expect(checkOf(ana)?.id).toBe("93");
+  });
+
+  it("can be on a Passage itself, beside those of its Response Options", async () => {
+    const own = (who: typeof ola, id = "1") => who.passage(id)?.check;
+    // Nobody has chosen yet where failure leads.
+    const unchosen = check("91", { passive: true, failureTargetId: undefined });
+    const steps = [
+      () => ola.setPassage("1", { check: unchosen }),
+      () => ola.setPassage("1", { check: { ...own(ola)!, failureTargetId: "2" } }),
+      () => ola.setPassage("1", { check: { ...own(ola)!, failureTargetId: null } }),
+      () => ola.setPassage("1", { check: { ...own(ola)!, failureTargetId: undefined } }),
+      () => ola.setPassage("1", { check: undefined }),
+    ];
+    ola.setOption("11", { check: check("90") });
+    await pause();
+    const seen = [own(ana)];
+    for (const step of steps) {
+      step();
+      await pause();
+      seen.push(own(ana));
+    }
+    expect(seen.map((each) => each && each.failureTargetId)).toEqual([undefined, undefined, "2", null, undefined, undefined]);
+    expect(seen[1]).toEqual(unchosen);
+    for (const before of seen.slice(0, -1).toReversed()) {
+      ola.undo();
+      await pause();
+      expect(own(ana)).toEqual(before);
+    }
+    expect(checkOf(ana)?.id).toBe("90");
+
+    ola.add({ id: "4", check: { ...unchosen, id: "92" } });
+    await pause();
+    for (const [step, isThere] of [["undo", false], ["redo", true]] as const) {
+      ola[step]();
+      await pause();
+      expect(own(ana, "4")?.id).toBe(isThere ? "92" : undefined);
+    }
+    expect(ola.notes).toEqual([]);
+  });
+
+  it("make way on a Passage too when two people add one at once", async () => {
+    ola.setPassage("1", { title: "Gate", check: check("91", { passive: true }) });
+    ana.setPassage("1", { check: check("92", { passive: true }) });
+    await pause();
+    expect(ola.passage("1").check?.id).toBe("92");
+    expect(ola.notes).toEqual(["Ana added a Skill Check to “Gate” at the same time, which replaced yours. It comes back if they undo that."]);
+    ana.undo();
+    await pause();
+    expect(ola.passage("1").check?.id).toBe("91");
+    ana.setPassage("1", { check: undefined });
+    await pause();
+    ana.setPassage("1", { check: check("93", { passive: true }) });
+    await pause();
+    ola.undo();
+    expect(ola.passage("1").check?.id).toBe("93");
   });
 
   it("that make way for another one come back, and nobody loses theirs without being told", async () => {
@@ -832,6 +893,24 @@ describe("Skill Checks", () => {
     expect([ola.notes, ana.notes]).toEqual([[], []]);
   });
 
+  it("can be undone when they were numbered and replaced before the person heard of either", async () => {
+    ola.setOption("12", { check: check("90", { name: "sway" }) });
+    await pause();
+    let tellEveryone = () => {};
+    server.news = new Promise((resolve) => { tellEveryone = resolve; });
+    ola.setOption("11", { check: check("91", { name: "sway" }) });
+    ana.setOption("11", { check: check("92", { name: "sway" }) });
+    await pause();
+    tellEveryone();
+    await pause();
+    ana.undo();
+    await pause();
+    expect(checkOf(ola)).toMatchObject({ id: "91", name: "sway2" });
+    ola.undo();
+    await pause();
+    expect(checkOf(ana)).toBeUndefined();
+  });
+
   it("keep a name that someone else gave them, also one with a number", async () => {
     ola.setOption("11", { check: check("91") });
     await pause();
@@ -842,6 +921,56 @@ describe("Skill Checks", () => {
     ola.undo();
     expect(checkOf(ola)?.name).toBe("door2");
     expect(ola.notes).toEqual(["Nothing was undone. Ana has changed this name since."]);
+  });
+
+  it("stay as they are when what they're on was deleted since", async () => {
+    ola.add({ id: "4", check: check("91"), options: [option("41", { check: check("92") })] });
+    ola.setOption("11", { check: check("93") });
+    await pause();
+    const change = (of: PassageNode) => ({
+      check: { ...of.check!, difficulty: 3 }, options: of.options.map((each) => ({ ...each, check: { ...each.check!, difficulty: 3 } })),
+    });
+    ola.setPassage("4", change(ola.passage("4")));
+    setCheck(ola, { difficulty: 3 });
+    await pause();
+    const { saves } = server;
+    const before = saves.length;
+    ana.remove("4");
+    ana.setPassage("1", { options: [] });
+    await pause();
+    ola.undo();
+    ola.undo();
+    await pause();
+    expect(ola.notes).toEqual([
+      "Nothing was undone. What had this difficulty was deleted.",
+      "2 things weren't undone, because they have changed since.",
+    ]);
+    expect(saves.slice(before).flatMap(({ edits }) => edits).filter((edit) => edit.of === "check" && edit.field === "difficulty")).toEqual([]);
+    ana.restorePassage("4");
+    await pause();
+    expect(ola.passage("4")).toMatchObject({ check: { difficulty: 3 }, options: [{ check: { difficulty: 3 } }] });
+  });
+
+  it("only go away with a new Passage, and come back with it when someone else restores that", async () => {
+    ola.add({ id: "4", check: check("91"), options: [option("41", { check: check("92") })] });
+    await pause();
+    ola.undo();
+    await pause();
+    expect(server.saves.at(-1)!.edits).toEqual([{ of: "passage", id: "4", field: "deleted", value: true }]);
+    ana.restorePassage("4");
+    await pause();
+    expect(ola.passage("4")).toMatchObject({ check: { id: "91" }, options: [{ check: { id: "92" } }] });
+  });
+
+  it("keep their new Passage from being taken away once someone else has worked on them", async () => {
+    ola.add({ id: "4", check: check("91") });
+    await pause();
+    ana.setPassage("4", { check: { ...ana.passage("4").check!, difficulty: 3 } });
+    await pause();
+    ola.undo();
+    await pause();
+    expect(ana.passage("4")?.check?.difficulty).toBe(3);
+    expect(ola.notes).toEqual(["Nothing was undone. Someone else has worked on that new Passage. You can still delete it."]);
   });
 
   it("aren't taken away again once someone else has worked on them", async () => {

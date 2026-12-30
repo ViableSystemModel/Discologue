@@ -4,7 +4,9 @@ import {
   ArrowDown,
   ArrowUp,
   Copy,
+  EyeOff,
   Flag,
+  Lock,
   Play,
   Plus,
   Trash2,
@@ -24,6 +26,7 @@ import {
 } from "~/domain/schema";
 import { type Bindings, isMac, waysTo } from "~/input/bindings";
 import { Portrait } from "./Portrait";
+import { ChoiceBar } from "./ChoiceBar";
 import { ConditionBuilder } from "./ConditionBuilder";
 import { MutationEditor } from "./MutationEditor";
 import { PassageSelect } from "./PassageSelect";
@@ -65,6 +68,18 @@ interface InspectorPanelProps {
   presence: ReadonlyArray<Presence>;
   onPlace: (place: Place | undefined) => void;
 }
+
+/** What players see of a Response Option while it's unavailable, by whether it's hidden. */
+const WHEN_UNAVAILABLE = [
+  { value: false, label: "Locked", icon: Lock, meaning: "Players see it, but can’t choose it." },
+  { value: true, label: "Hidden", icon: EyeOff, meaning: "Players don’t know it’s there." },
+];
+
+const canBeUnavailable = ({ condition, check }: ResponseOption) => condition !== undefined || check !== undefined;
+
+/** So that what makes it unavailable later doesn't start out hiding it. */
+const withoutUselessHiding = (option: ResponseOption): ResponseOption =>
+  canBeUnavailable(option) ? option : { ...option, hideWhenUnmet: undefined };
 
 type ProseDecoration =
   | { key: string; kind: "selection"; left: number; top: number; width: number; height: number; color: string }
@@ -511,6 +526,19 @@ export function InspectorPanel(props: InspectorPanelProps) {
             </div>
 
             <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
+            <div class="mt-4">
+              <SkillCheckEditor
+                graph={props.graph}
+                passage={nodeAccessor()}
+                variables={variables()}
+                onChange={(change) => props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, check: change(n.check) }))}
+                onSelectNode={props.onSelectNode}
+                placeOf={place}
+                presence={props.presence}
+                onPlace={props.onPlace}
+              />
+            </div>
+
             {/* Response Options (0 or more) */}
             <div class="mt-5 space-y-2.5 border-t border-bone-300/10 pt-3.5">
               <div class="flex items-center justify-between">
@@ -625,8 +653,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         </Textarea>
                         </PresenceField>
 
-                        {/* With a Skill Check, this is where success leads */}
-                        <Show when={!option().check}>
+                        {/* With an Active Skill Check, this is where success leads */}
+                        <Show when={!option().check || option().check!.passive}>
                           <PassageSelect
                             graph={props.graph}
                             from={nodeAccessor().id}
@@ -645,20 +673,24 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         <ConditionBuilder
                           condition={option().condition}
                           variables={variables()}
-                          onChange={(nextCondition) =>
-                            updateOption(option().id, (o) => ({
-                              ...o,
-                              condition: nextCondition,
-                              // So that a later Condition doesn't start out hiding it.
-                              hideWhenUnmet: nextCondition && o.hideWhenUnmet,
-                            }))
-                          }
-                          hides={option().hideWhenUnmet ?? false}
-                          onHidesChange={(hides) =>
-                            updateOption(option().id, (o) => ({ ...o, hideWhenUnmet: hides || undefined }))
-                          }
+                          onChange={(condition) => updateOption(option().id, (o) => withoutUselessHiding({ ...o, condition }))}
                         />
                         </PresenceField>
+
+                        {/* One choice for a Condition and a Skill Check */}
+                        <Show when={canBeUnavailable(option())}>
+                          <PresenceField place={place("hide", option().id)} presence={props.presence} onPlace={props.onPlace}>
+                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                              <span class="font-mono text-sm text-bone-400">While unavailable</span>
+                              <ChoiceBar
+                                label="While it’s unavailable"
+                                choices={WHEN_UNAVAILABLE}
+                                value={option().hideWhenUnmet ?? false}
+                                onChange={(hides) => updateOption(option().id, (o) => ({ ...o, hideWhenUnmet: hides || undefined }))}
+                              />
+                            </div>
+                          </PresenceField>
+                        </Show>
 
                         {/* Typed KV State Mutations */}
                         <PresenceField place={place("mutations", option().id)} presence={props.presence} onPlace={props.onPlace} class="space-y-1.5 border-t border-bone-300/10 pt-2">
@@ -685,7 +717,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
                           passage={nodeAccessor()}
                           option={option()}
                           variables={variables()}
-                          onChange={(change) => updateOption(option().id, change)}
+                          onChange={(change) => updateOption(option().id, (o) => withoutUselessHiding({ ...o, check: change(o.check) }))}
+                          onOptionChange={(change) => updateOption(option().id, (o) => ({ ...o, ...change }))}
                           onSelectNode={props.onSelectNode}
                           placeOf={(field) => place(field, option().id)}
                           presence={props.presence}

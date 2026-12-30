@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 5,
+  "id": "12",
+  "title": "Cave",
+  "identifier": "cave",
+  "subtitle": "",
+  "startNodeId": "mouth",
+  "stateVariables": [
+    {
+      "id": "40",
+      "name": "torch_lit",
+      "type": "boolean",
+      "scope": "conversation",
+      "defaultValue": false
+    },
+    {
+      "id": "41",
+      "name": "falls",
+      "type": "number",
+      "scope": "conversation",
+      "defaultValue": 0
+    }
+  ],
+  "voices": [
+    {
+      "id": "3",
+      "name": "Perception",
+      "identifier": "perception",
+      "title": "",
+      "color": "#c9a24b"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "mouth",
+      "title": "mouth",
+      "voiceId": null,
+      "text": "A cold draft.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "check": {
+        "id": "50",
+        "name": "feel_draft",
+        "passive": true,
+        "skillId": "3",
+        "difficulty": 8,
+        "success": {
+          "mutations": [],
+          "signals": []
+        },
+        "failure": {
+          "mutations": [],
+          "signals": []
+        },
+        "failureTargetId": "dark"
+      },
+      "options": [
+        {
+          "id": "follow",
+          "text": "Follow the water.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "check": {
+            "id": "51",
+            "name": "hear_water",
+            "passive": true,
+            "skillId": "3",
+            "difficulty": 8,
+            "success": {
+              "mutations": [],
+              "signals": []
+            },
+            "failure": {
+              "mutations": [],
+              "signals": []
+            },
+            "failureTargetId": null
+          }
+        },
+        {
+          "id": "read",
+          "text": "Read the wall.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "40",
+            "op": "eq",
+            "value": true
+          },
+          "hideWhenUnmet": true,
+          "check": {
+            "id": "52",
+            "name": "see_carvings",
+            "passive": true,
+            "skillId": "3",
+            "difficulty": 8,
+            "success": {
+              "mutations": [],
+              "signals": [
+                {
+                  "id": "s",
+                  "name": "carvings_seen",
+                  "fields": []
+                }
+              ]
+            },
+            "failure": {
+              "mutations": [],
+              "signals": []
+            },
+            "failureTargetId": null
+          }
+        },
+        {
+          "id": "enter",
+          "text": "Go in.",
+          "targetId": "ledge",
+          "mutations": [],
+          "signals": []
+        }
+      ]
+    },
+    {
+      "id": "dark",
+      "title": "dark",
+      "voiceId": null,
+      "text": "Only dark.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": [
+        {
+          "id": "again",
+          "text": "Look again.",
+          "targetId": "mouth",
+          "mutations": [],
+          "signals": []
+        }
+      ]
+    },
+    {
+      "id": "ledge",
+      "title": "ledge",
+      "voiceId": null,
+      "text": "You cross.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "check": {
+        "id": "53",
+        "name": "keep_balance",
+        "passive": true,
+        "skillId": "3",
+        "difficulty": 8,
+        "success": {
+          "mutations": [],
+          "signals": []
+        },
+        "failure": {
+          "mutations": [
+            {
+              "id": "m",
+              "variableId": "41",
+              "op": "increment",
+              "value": 1
+            }
+          ],
+          "signals": [
+            {
+              "id": "s",
+              "name": "slipped",
+              "fields": []
+            }
+          ]
+        },
+        "failureTargetId": "pit"
+      },
+      "options": [
+        {
+          "id": "on",
+          "text": "",
+          "targetId": "last",
+          "mutations": [],
+          "signals": []
+        }
+      ]
+    },
+    {
+      "id": "pit",
+      "title": "pit",
+      "voiceId": null,
+      "text": "You hang on a root.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "check": {
+        "id": "54",
+        "name": "grab_root",
+        "passive": true,
+        "skillId": "3",
+        "difficulty": 8,
+        "success": {
+          "mutations": [],
+          "signals": []
+        },
+        "failure": {
+          "mutations": [],
+          "signals": []
+        },
+        "failureTargetId": "ledge"
+      },
+      "options": [
+        {
+          "id": "climb",
+          "text": "Climb.",
+          "targetId": "mouth",
+          "mutations": [],
+          "signals": []
+        }
+      ]
+    },
+    {
+      "id": "last",
+      "title": "last",
+      "voiceId": null,
+      "text": "Water.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": []
+    }
+  ]
+}

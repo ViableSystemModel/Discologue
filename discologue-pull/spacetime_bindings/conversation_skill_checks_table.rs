@@ -2,6 +2,7 @@
 // WILL NOT BE SAVED. MODIFY TABLES IN YOUR MODULE SOURCE CODE INSTEAD.
 
 #![allow(unused, clippy::all)]
+use super::failure_target_type::FailureTarget;
 use super::signal_type::Signal;
 use super::skill_check_type::SkillCheck;
 use super::state_mutation_type::StateMutation;

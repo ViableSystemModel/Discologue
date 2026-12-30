@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use discologue_rules::{Availability, CheckResult, Conversation, Game, Place, Refusal, Standing, Value, Values, answer, choose, look};
+use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, choose, look, settle};
 use serde::Deserialize;
 use serde::de::Deserializer;
 
@@ -46,6 +46,7 @@ enum Action {
     Set,
     Answer,
     Reload,
+    LoadOld,
 }
 
 #[derive(Default, Deserialize)]
@@ -54,8 +55,7 @@ struct Expected {
     standing: Option<String>,
     #[serde(default, deserialize_with = "mentioned")]
     passage: Option<Option<String>>,
-    #[serde(default, deserialize_with = "mentioned")]
-    reached_by: Option<Option<Reached>>,
+    reached_by: Option<Vec<Reached>>,
     #[serde(default, deserialize_with = "mentioned")]
     asks: Option<Option<Asks>>,
     available: Option<Vec<String>>,
@@ -81,6 +81,7 @@ struct Reached {
 struct Asks {
     check: String,
     name: String,
+    passive: bool,
     skill: String,
     difficulty: f64,
 }
@@ -114,13 +115,13 @@ fn plays_every_playthrough() {
             played += 1;
         }
     }
-    assert!(played >= 28, "found only {played}");
+    assert!(played >= 75, "found only {played}");
 }
 
 fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
     let mut game = Game::default();
     game.add(&conversation.voices, &conversation.state_variables);
-    let entry_point = Place::at(&conversation.start_node_id);
+    let entry_point = Place::toward(&conversation.start_node_id);
     let (mut values, mut place) = (Values::default(), entry_point.clone());
 
     for (index, step) in playthrough.steps.iter().enumerate() {
@@ -140,7 +141,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
                 values.start(conversation);
                 place = entry_point.clone();
             }
-            Action::StartAt => place = Place::at(step.passage.as_ref().unwrap()),
+            Action::StartAt => place = place.going_to(step.passage.as_ref().unwrap()),
             Action::Choose => {
                 take(choose(conversation, &place, step.option.as_ref().unwrap(), &game, &mut values), &mut place);
             }
@@ -153,6 +154,11 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
                 let results: Vec<_> = values.saved_results().map(|(id, succeeded)| (id.to_string(), succeeded)).collect();
                 values = Values::restore(set, results);
             }
+            Action::LoadOld => {
+                let set: Vec<_> = values.saved().map(|(id, value)| (id.to_string(), value.clone())).collect();
+                values = Values::restore(set, []);
+                place = Place::Passage(Visit { passage_id: step.passage.clone().unwrap(), arrived: true, ..Visit::default() });
+            }
             Action::Set => {
                 let variable = game.variable(step.variable.as_ref().unwrap());
                 if !variable.is_some_and(|variable| values.set(variable, step.value.clone().unwrap())) {
@@ -161,6 +167,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
             }
         }
 
+        place = settle(conversation, place, &game, &values);
         let now = look(conversation, &place, &game, &values);
         let options = |availability| -> Vec<String> {
             now.choices.iter().filter(|each| each.availability == availability).map(|each| each.option.id.clone()).collect()
@@ -181,18 +188,18 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
             assert_eq!(place.passage_id(), passage.as_deref(), "{label}");
         }
         if let Some(expected) = &expect.reached_by {
-            let actual = match &place {
-                Place::Passage { reached_by: Some(CheckResult { check_id, succeeded }), .. } => {
-                    Some(Reached { check: check_id.clone(), succeeded: *succeeded })
-                }
-                _ => None,
+            let results = match &place {
+                Place::Passage(visit) if visit.arrived => visit.led_here.as_slice(),
+                _ => &[],
             };
+            let actual: Vec<_> = results.iter().map(|each| Reached { check: each.check_id.clone(), succeeded: each.succeeded }).collect();
             assert_eq!(&actual, expected, "{label}");
         }
         if let Some(expected) = &expect.asks {
             let actual = now.asked.map(|asked| Asks {
                 check: asked.check.id.clone(),
                 name: asked.check.name.clone(),
+                passive: asked.check.passive,
                 skill: asked.skill.id.clone(),
                 difficulty: asked.check.difficulty,
             });

@@ -1,4 +1,5 @@
 import type { Position } from "../domain/schema";
+import type { LinkSource } from "../domain/skill-checks";
 import { NODE_WIDTH } from "../domain/layout";
 import type { Action } from "../input/actions";
 import type { Performed } from "../input/input";
@@ -9,8 +10,8 @@ import {
 /** A Passage on the canvas. The height is known once it has been drawn. */
 export type Card = { id: string; position: Position; height?: number };
 
-/** Where a link comes from: a Response Option, or failure of its Skill Check. */
-export type LinkEnd = { cardId: string; optionId: string; failure: boolean };
+/** Where a link comes from. */
+export type LinkEnd = LinkSource & { cardId: string };
 
 export type CanvasState = {
   view: View;
@@ -228,7 +229,7 @@ export function createCanvas(on: CanvasHandlers) {
       select(state.selection.length > 1 ? [...new Set([...state.selection, id])] : [id]);
     }),
     selectLine: withCard((cardId, { on: { optionId, failure = false } }) =>
-      open(cardId, optionId === undefined ? undefined : { cardId, optionId, failure })),
+      open(cardId, optionId === undefined && !failure ? undefined : { cardId, optionId, failure })),
     clearSelection: () => select([]),
     selectBox: dragging(dragBox(() => [])),
     addSelectBox: dragging(dragBox(() => state.selection)),
@@ -243,7 +244,7 @@ export function createCanvas(on: CanvasHandlers) {
     }),
     drawLink: dragging((moment) => {
       const { cardId, optionId, failure = false } = moment.on;
-      if (!mayEdit || cardId === undefined || optionId === undefined) return dragView(moment);
+      if (!mayEdit || cardId === undefined || (optionId === undefined && !failure)) return dragView(moment);
       return { kind: "link", at: moment.at, from: moment.from, end: { cardId, optionId, failure } };
     }),
     createHere: ({ at }) => {

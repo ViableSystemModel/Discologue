@@ -26,8 +26,8 @@ export type OptionFields = {
   readonly signals: ReadonlyArray<Signal>;
 };
 
-/** Success leads where the Response Option does. */
-export type CheckFields = Pick<SkillCheck, "name" | "skillId" | "difficulty" | "failureTargetId"> & {
+/** Success leads where the Response Option does, or shows the Passage. */
+export type CheckFields = Pick<SkillCheck, "name" | "passive" | "skillId" | "difficulty" | "failureTargetId"> & {
   readonly successMutations: ReadonlyArray<StateMutation>;
   readonly successSignals: ReadonlyArray<Signal>;
   readonly failureMutations: ReadonlyArray<StateMutation>;
@@ -47,9 +47,11 @@ export type PassageRecord = PassageFields & Kept & {
 
 export type OptionRecord = OptionFields & Kept & { readonly passageId: string };
 
-/** A Response Option has one that isn't deleted at most. */
+/** What a Skill Check is on. It has one that isn't deleted at most. */
+export type CheckOwner = { readonly of: "passage" | "option"; readonly id: string };
+
 export type CheckRecord = CheckFields & Kept & {
-  readonly optionId: string;
+  readonly owner: CheckOwner;
   /** The one that took its place, when that's why it's deleted. */
   readonly replacedBy?: string;
 };
@@ -63,10 +65,10 @@ export type Edit =
   | { of: "conversation"; field: "name" | "entryPoint"; value: string }
   | { of: "passage"; id: string; field: "created"; value: true }
   | { of: "option"; id: string; field: "created"; value: string }
-  | { of: "check"; id: string; field: "created"; value: string }
+  | { of: "check"; id: string; field: "created"; value: CheckOwner }
   | { of: "passage"; id: string; field: "deleted"; value: boolean }
   | { of: "option"; id: string; field: "deleted"; value: boolean }
-  /** Creating or restoring one deletes any other of the same Response Option. */
+  /** Creating or restoring one deletes any other on the same thing. */
   | { of: "check"; id: string; field: "deleted"; value: boolean }
   | Setting<"passage", PassageFields>
   | Setting<"option", OptionFields>
@@ -81,7 +83,8 @@ export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
 const PASSAGE_FIELDS = ["title", "voiceId", "position"] as const;
 const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "hideWhenUnmet", "mutations", "signals"] as const;
 const CHECK_FIELDS = [
-  "name", "skillId", "difficulty", "failureTargetId", "successMutations", "successSignals", "failureMutations", "failureSignals",
+  "name", "passive", "skillId", "difficulty", "failureTargetId",
+  "successMutations", "successSignals", "failureMutations", "failureSignals",
 ] as const;
 
 export const EMPTY_PASSAGE: PassageFields = {
@@ -91,10 +94,12 @@ export const EMPTY_OPTION: OptionFields = {
   place: 0, targetId: null, toneTag: undefined, condition: undefined, hideWhenUnmet: undefined,
   mutations: [], signals: [],
 };
-const EMPTY_CHECK: CheckFields = {
-  name: "", skillId: null, difficulty: 0, failureTargetId: null,
+/** Where failure leads is still to be chosen on a Passage. */
+const emptyCheck = (on: CheckOwner["of"]): CheckFields => ({
+  name: "", skillId: null, difficulty: 0,
+  ...(on === "passage" ? { passive: true } : { failureTargetId: null }),
   successMutations: [], successSignals: [], failureMutations: [], failureSignals: [],
-};
+});
 
 /** Whether two values say the same. Something undefined is the same as something missing. */
 export function same(a: unknown, b: unknown): boolean {
@@ -111,10 +116,10 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
   const passages = new Map(content.passages);
   const options = new Map(content.options);
   const checks = new Map(content.checks);
-  /** One Skill Check at most stays on a Response Option, as on the server. */
-  const makeWay = (id: string, optionId: string) => {
+  /** One Skill Check at most stays on a Passage or Response Option, as on the server. */
+  const makeWay = (id: string, owner: CheckOwner) => {
     for (const [other, check] of checks) {
-      if (other !== id && check.optionId === optionId && !check.deleted) checks.set(other, { ...check, deleted: true, replacedBy: id });
+      if (other !== id && same(check.owner, owner) && !check.deleted) checks.set(other, { ...check, deleted: true, replacedBy: id });
     }
   };
   for (const edit of edits) {
@@ -130,13 +135,13 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
         if (!options.has(edit.id)) options.set(edit.id, { ...EMPTY_OPTION, deleted: false, passageId: edit.value });
       } else if (!checks.has(edit.id)) {
         makeWay(edit.id, edit.value);
-        checks.set(edit.id, { ...EMPTY_CHECK, deleted: false, optionId: edit.value });
+        checks.set(edit.id, { ...emptyCheck(edit.value.of), deleted: false, owner: edit.value });
       }
     } else {
       if (edit.of === "check" && edit.field === "deleted" && !edit.value) {
         const check = checks.get(edit.id);
         if (!check) continue;
-        makeWay(edit.id, check.optionId);
+        makeWay(edit.id, check.owner);
         checks.set(edit.id, { ...check, deleted: false, replacedBy: undefined });
         continue;
       }
@@ -169,12 +174,17 @@ export function optionsOf(content: Content, passageId: string): (OptionRecord & 
     .sort((a, b) => a.place - b.place || compareIds(a.id, b.id));
 }
 
-/** The Skill Check of each Response Option that has one. */
-export const checksByOption = (content: Content): Map<string, CheckRecord & { id: string }> =>
-  new Map([...content.checks].filter(([, check]) => !check.deleted).map(([id, check]) => [check.optionId, { id, ...check }]));
+const ownerKey = ({ of, id }: CheckOwner) => `${of} ${id}`;
+
+/** Gives the Skill Check of a Passage or Response Option, if it has one that isn't deleted. */
+export function findChecks(content: Content): (of: CheckOwner["of"], id: string) => [id: string, check: CheckRecord] | undefined {
+  const checks = new Map([...content.checks].filter(([, check]) => !check.deleted).map((entry) => [ownerKey(entry[1].owner), entry]));
+  return (of, id) => checks.get(ownerKey({ of, id }));
+}
 
 const fieldsOf = ({ success, failure, ...check }: SkillCheck): CheckFields => ({
   name: check.name,
+  passive: check.passive || undefined,
   skillId: check.skillId,
   difficulty: check.difficulty,
   failureTargetId: check.failureTargetId,
@@ -187,6 +197,7 @@ const fieldsOf = ({ success, failure, ...check }: SkillCheck): CheckFields => ({
 const readCheck = (id: string, check: CheckRecord): SkillCheck => ({
   id,
   name: check.name,
+  passive: check.passive,
   skillId: check.skillId,
   difficulty: check.difficulty,
   success: { mutations: check.successMutations, signals: check.successSignals },
@@ -212,14 +223,15 @@ export function createSceneReader() {
       if (siblings) siblings.push(entry);
       else options.set(option.passageId, [entry]);
     }
-    const checks = new Map([...content.checks].filter(([, check]) => !check.deleted).map((entry) => [entry[1].optionId, entry]));
+    const checkOn = findChecks(content);
     const next: typeof last = new Map();
     const byAge = [...content.passages].sort(([a, one], [b, other]) => one.createdAt - other.createdAt || compareIds(a, b));
     const nodes = byAge.filter(([, passage]) => !passage.deleted).map(([id, passage]) => {
       const own = (options.get(id) ?? []).sort(([a, one], [b, other]) => one.place - other.place || compareIds(a, b));
       const text = textOf("passage", id);
-      const from: unknown[] = [passage, text];
-      for (const [optionId, option] of own) from.push(option, textOf("option", optionId), checks.get(optionId)?.[1]);
+      const ownCheck = checkOn("passage", id);
+      const from: unknown[] = [passage, text, ownCheck?.[1]];
+      for (const [optionId, option] of own) from.push(option, textOf("option", optionId), checkOn("option", optionId)?.[1]);
       const known = last.get(id);
       const unchanged = known?.from.length === from.length && known.from.every((each, i) => each === from[i]);
       const node: PassageNode = unchanged ? known.node : {
@@ -228,8 +240,9 @@ export function createSceneReader() {
         voiceId: passage.voiceId,
         text,
         position: passage.position,
+        check: ownCheck && readCheck(...ownCheck),
         options: own.map(([optionId, option]): ResponseOption => {
-          const check = checks.get(optionId);
+          const check = checkOn("option", optionId);
           return {
             id: optionId,
             text: textOf("option", optionId),
@@ -268,6 +281,18 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
   const texts: TextEdit[] = [];
   const known = new Map(before.nodes.map((node) => [node.id, node]));
   const kept = new Set(after.nodes.map((node) => node.id));
+  const compareChecks = (owner: CheckOwner, old: SkillCheck | undefined, check: SkillCheck | undefined) => {
+    if (old && check?.id !== old.id) edits.push({ of: "check", id: old.id, field: "deleted", value: true });
+    if (!check || check === old) return;
+    const isNew = check.id !== old?.id;
+    if (isNew) edits.push({ of: "check", id: check.id, field: "created", value: owner });
+    const [next, previous] = [fieldsOf(check), isNew ? emptyCheck(owner.of) : fieldsOf(old!)];
+    for (const field of CHECK_FIELDS) {
+      if (same(next[field], previous[field])) continue;
+      // Once every Passage they could lead to exists.
+      (field === "failureTargetId" ? links : edits).push({ of: "check", id: check.id, field, value: next[field] } as Edit);
+    }
+  };
 
   for (const node of after.nodes) {
     const was = known.get(node.id);
@@ -280,6 +305,7 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
       }
     }
     if (node.text !== (was?.text ?? "")) texts.push({ of: "passage", id: node.id, passageId: node.id, text: node.text });
+    compareChecks({ of: "passage", id: node.id }, was?.check, node.check);
 
     const oldOptions = new Map(was?.options.map((option) => [option.id, option]));
     const places = placesFor(
@@ -297,21 +323,9 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
       const previous = oldOption ?? EMPTY_OPTION;
       for (const field of OPTION_FIELDS) {
         if (field === "place" || same(next[field], previous[field])) continue;
-        // Once every Passage they could lead to exists.
         (field === "targetId" ? links : edits).push({ of: "option", id: option.id, field, value: next[field] } as Edit);
       }
-      const { check } = option;
-      const oldCheck = oldOption?.check;
-      if (oldCheck && check?.id !== oldCheck.id) edits.push({ of: "check", id: oldCheck.id, field: "deleted", value: true });
-      if (check && check !== oldCheck) {
-        const isNew = check.id !== oldCheck?.id;
-        if (isNew) edits.push({ of: "check", id: check.id, field: "created", value: option.id });
-        const [nextFields, oldFields] = [fieldsOf(check), isNew ? EMPTY_CHECK : fieldsOf(oldCheck!)];
-        for (const field of CHECK_FIELDS) {
-          if (same(nextFields[field], oldFields[field])) continue;
-          (field === "failureTargetId" ? links : edits).push({ of: "check", id: check.id, field, value: nextFields[field] } as Edit);
-        }
-      }
+      compareChecks({ of: "option", id: option.id }, oldOption?.check, option.check);
       if (option.text !== (oldOption?.text ?? "")) {
         texts.push({ of: "option", id: option.id, passageId: node.id, text: option.text });
       }

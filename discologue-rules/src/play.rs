@@ -113,39 +113,128 @@ impl Values {
 /// Where a Conversation is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
-    Passage {
-        id: String,
-        /// The Skill Check that led there, if one did.
-        reached_by: Option<CheckResult>,
-    },
-    /// It waits for the game to answer a Skill Check, which was chosen at this Passage.
-    Check { passage_id: String, check_id: String },
+    Passage(Visit),
     End,
 }
 
-impl Place {
-    /// Without anything having led there.
-    pub fn at(passage_id: &str) -> Self {
-        Place::Passage { id: passage_id.to_string(), reached_by: None }
-    }
-
-    fn from(target_id: Option<&str>, reached_by: Option<CheckResult>) -> Self {
-        target_id.map_or(Place::End, |id| Place::Passage { id: id.to_string(), reached_by })
-    }
-
-    /// While it waits, that's still the one where the Skill Check was chosen.
-    pub fn passage_id(&self) -> Option<&str> {
-        match self {
-            Place::Passage { id, .. } | Place::Check { passage_id: id, .. } => Some(id),
-            Place::End => None,
-        }
-    }
+/// Being at a Passage, or on the way to it. What a choice or an answer leads to has to be settled
+/// before it's looked at.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Visit {
+    pub passage_id: String,
+    /// Nothing is left to attempt before the game gets it.
+    pub arrived: bool,
+    /// Until it has: the Passage that arrived before it, if one did.
+    pub before: Option<String>,
+    /// The Skill Checks that led from there to here, in order. That can be an Active one, and then the
+    /// own ones of Passages, of which all but the last failed.
+    pub led_here: Vec<CheckResult>,
+    /// The Passive ones of its Response Options that were attempted in this visit.
+    pub tried: Vec<CheckResult>,
+    /// It waits for the game to answer this one.
+    pub asks: Option<Attempt>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CheckResult {
     pub check_id: String,
     pub succeeded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Attempt {
+    pub check_id: String,
+    /// By selecting its Response Option, as opposed to a Passive one.
+    pub chosen: bool,
+}
+
+impl Place {
+    /// On the way to a Passage, without anything having led there.
+    pub fn toward(passage_id: &str) -> Self {
+        Place::Passage(Visit { passage_id: passage_id.to_string(), ..Visit::default() })
+    }
+
+    /// Leaves for another Passage, whatever was going on.
+    pub fn going_to(&self, passage_id: &str) -> Self {
+        match self {
+            Place::Passage(visit) => visit.leading_to(Some(passage_id), vec![]),
+            Place::End => Place::toward(passage_id),
+        }
+    }
+
+    /// The current one, which is the last that arrived while a Skill Check comes before the next.
+    pub fn passage_id(&self) -> Option<&str> {
+        match self {
+            Place::Passage(visit) if visit.asks.is_some() && !visit.arrived => visit.before.as_deref(),
+            Place::Passage(visit) => Some(&visit.passage_id),
+            Place::End => None,
+        }
+    }
+}
+
+impl Visit {
+    fn leading_to(&self, target_id: Option<&str>, led_here: Vec<CheckResult>) -> Place {
+        let before = if self.arrived { Some(self.passage_id.clone()) } else { self.before.clone() };
+        target_id.map_or(Place::End, |id| {
+            Place::Passage(Visit { passage_id: id.to_string(), before, led_here, ..Visit::default() })
+        })
+    }
+}
+
+/// How one of these Skill Checks went, if it's among them.
+fn result_in(results: &[CheckResult], check: &SkillCheck) -> Option<bool> {
+    results.iter().find(|result| result.check_id == check.id).map(|result| result.succeeded)
+}
+
+/// Goes on for as long as that doesn't take the game: until it has to answer a Skill Check, or the
+/// Passage arrives. To be done whenever the place or a value changes, as Conditions decide whether a
+/// Passive Skill Check is attempted. What was asked already stays asked.
+///
+/// On the way from one Passage to the next, each one's own Skill Check fails at most once. Coming back
+/// to it ends the Conversation, as it would otherwise go round and round.
+pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &Values) -> Place {
+    let Place::Passage(mut visit) = place else { return Place::End };
+    let mut skipped: Vec<String> = vec![];
+    loop {
+        let Some(passage) = conversation.passage(&visit.passage_id) else {
+            return Place::Passage(Visit { asks: None, ..visit });
+        };
+        if asked(passage, &visit, game).is_some() {
+            return Place::Passage(visit);
+        }
+        visit.asks = None;
+
+        let own = passage.check.as_ref().filter(|_| !visit.arrived);
+        if let Some(check) = own {
+            match result_in(&visit.led_here, check) {
+                Some(true) => {}
+                Some(false) => return Place::End,
+                None if game.skill(check).is_some() => {
+                    visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false });
+                    return Place::Passage(visit);
+                }
+                // Unfinished, which goes the way of failure.
+                None => {
+                    skipped.push(passage.id.clone());
+                    match &check.failure_target_id {
+                        Some(target) if !skipped.contains(target) => visit.passage_id = target.clone(),
+                        _ => return Place::End,
+                    }
+                    continue;
+                }
+            }
+        }
+
+        let due = passage.options.iter().find_map(|option| {
+            let check = option.check.as_ref().filter(|check| check.passive && game.skill(check).is_some())?;
+            (is_met(option, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
+        });
+        match due {
+            Some(check) => visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false }),
+            None => (visit.arrived, visit.before) = (true, None),
+        }
+        return Place::Passage(visit);
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -157,7 +246,7 @@ pub enum Standing {
     /// Every Response Option is unavailable. The Conversation is still paused, and what happens next
     /// is up to the game.
     Stuck,
-    /// The last Response Option ended it, or the Passage has none.
+    /// What was chosen or how a Skill Check went ended it, or the Passage has no Response Options.
     Ended,
     /// The Passage was deleted, or never existed.
     Missing,
@@ -176,6 +265,8 @@ pub enum Availability {
 pub struct Choice<'a> {
     pub option: &'a ResponseOption,
     pub availability: Availability,
+    /// How its Passive Skill Check went. None when it has none that was attempted in this visit.
+    pub tried: Option<bool>,
 }
 
 /// A Skill Check that the game has to answer.
@@ -183,13 +274,14 @@ pub struct Choice<'a> {
 pub struct Asked<'a> {
     pub check: &'a SkillCheck,
     pub skill: &'a Voice,
-    /// What was chosen.
-    pub option: &'a ResponseOption,
+    /// The Response Option that it belongs to. None when it's the Passage's own.
+    pub option: Option<&'a ResponseOption>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Look<'a> {
     pub standing: Standing,
+    /// None when it doesn't exist, and while a Skill Check comes before the first one.
     pub passage: Option<&'a Passage>,
     /// None while it waits.
     pub choices: Vec<Choice<'a>>,
@@ -197,19 +289,17 @@ pub struct Look<'a> {
     pub asked: Option<Asked<'a>>,
 }
 
-/// How a Conversation stands. It may have changed since it got to this place, as in a saved game.
+/// How a Conversation stands. It may have changed since it got to this place, as in a saved game, so
+/// that has to be settled first.
 pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, values: &Values) -> Look<'a> {
     let nowhere = |standing| Look { standing, passage: None, choices: vec![], asked: None };
-    let Some(at) = place.passage_id() else { return nowhere(Standing::Ended) };
-    let Some(passage) = conversation.passage(at) else { return nowhere(Standing::Missing) };
-    if let Some(asked) = asked(passage, place, game) {
-        return Look { standing: Standing::Waiting, passage: Some(passage), choices: vec![], asked: Some(asked) };
+    let Place::Passage(visit) = place else { return nowhere(Standing::Ended) };
+    let Some(passage) = conversation.passage(&visit.passage_id) else { return nowhere(Standing::Missing) };
+    if let Some(asked) = asked(passage, visit, game) {
+        let shown = place.passage_id().and_then(|id| conversation.passage(id));
+        return Look { standing: Standing::Waiting, passage: shown, choices: vec![], asked: Some(asked) };
     }
-    let choices: Vec<Choice> = passage
-        .options
-        .iter()
-        .map(|option| Choice { option, availability: availability(option, game, values) })
-        .collect();
+    let choices: Vec<Choice> = passage.options.iter().map(|option| choice(option, visit, game, values)).collect();
     let standing = if choices.is_empty() {
         Standing::Ended
     } else if choices.iter().any(|choice| choice.availability == Availability::Available) {
@@ -221,23 +311,30 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
 }
 
 /// None when it doesn't wait, and when the game can't be asked anymore because a writer deleted the
-/// Skill Check or its skill. The player then gets to choose again.
-fn asked<'a>(passage: &'a Passage, place: &Place, game: &'a Game) -> Option<Asked<'a>> {
-    let Place::Check { check_id, .. } = place else { return None };
-    passage.options.iter().find_map(|option| {
-        let check = option.check.as_ref().filter(|check| check.id == *check_id)?;
-        Some(Asked { check, skill: game.skill(check)?, option })
-    })
+/// Skill Check or its skill, or made it Active or Passive. It then goes on without it, and what was
+/// chosen can be chosen again.
+fn asked<'a>(passage: &'a Passage, visit: &Visit, game: &'a Game) -> Option<Asked<'a>> {
+    let Attempt { check_id, chosen } = visit.asks.as_ref()?;
+    let own = passage.check.iter().filter(|_| !visit.arrived).map(|check| (check, None));
+    let of_options = passage.options.iter().filter_map(|option| Some((option.check.as_ref()?, Some(option))));
+    let (check, option) = own.chain(of_options.filter(|(check, _)| check.passive != *chosen)).find(|(check, _)| check.id == *check_id)?;
+    Some(Asked { check, skill: game.skill(check)?, option })
 }
 
-fn availability(option: &ResponseOption, game: &Game, values: &Values) -> Availability {
-    let met = option.condition.as_ref().is_none_or(|condition| condition.is_met(game, values));
+fn is_met(option: &ResponseOption, game: &Game, values: &Values) -> bool {
+    option.condition.as_ref().is_none_or(|condition| condition.is_met(game, values))
+}
+
+fn choice<'a>(option: &'a ResponseOption, visit: &Visit, game: &Game, values: &Values) -> Choice<'a> {
+    let passive = option.check.as_ref().filter(|check| check.passive);
+    let tried = passive.and_then(|check| result_in(&visit.tried, check));
     let finished = option.check.as_ref().is_none_or(|check| game.skill(check).is_some());
-    match met && finished {
+    let availability = match is_met(option, game, values) && finished && (passive.is_none() || tried == Some(true)) {
         true => Availability::Available,
         false if option.hide_when_unmet => Availability::Hidden,
         false => Availability::Locked,
-    }
+    };
+    Choice { option, availability, tried }
 }
 
 /// Why something isn't possible.
@@ -257,7 +354,7 @@ pub enum Refusal {
 pub struct Step {
     /// To send to the game, in order.
     pub emitted: Vec<Emitted>,
-    /// Where to go once the game has had the Signals.
+    /// Where to go once the game has had the Signals. To be settled then, as it may have changed values.
     pub to: Place,
 }
 
@@ -267,8 +364,8 @@ pub struct Emitted {
     pub fields: Vec<(String, Value)>,
 }
 
-/// Selects a Response Option of the current Passage, which applies its State Mutations. With a Skill
-/// Check, the Conversation then waits.
+/// Selects a Response Option of the current Passage, which applies its State Mutations. With an Active
+/// Skill Check, the Conversation then waits.
 pub fn choose(
     conversation: &Conversation,
     place: &Place,
@@ -276,19 +373,19 @@ pub fn choose(
     game: &Game,
     values: &mut Values,
 ) -> Result<Step, Refusal> {
-    let Look { standing, passage, choices, .. } = look(conversation, place, game, values);
+    let Look { standing, choices, .. } = look(conversation, place, game, values);
     if standing == Standing::Waiting {
         return Err(Refusal::Waiting);
     }
-    let passage = passage.ok_or(Refusal::Absent)?;
+    let Place::Passage(visit) = place else { return Err(Refusal::Absent) };
     let choice = choices.iter().find(|choice| choice.option.id == option_id).ok_or(Refusal::Absent)?;
     if choice.availability != Availability::Available {
         return Err(Refusal::Unavailable);
     }
     let ResponseOption { mutations, signals, check, target_id, .. } = choice.option;
-    let to = match check {
-        Some(check) => Place::Check { passage_id: passage.id.clone(), check_id: check.id.clone() },
-        None => Place::from(target_id.as_deref(), None),
+    let to = match check.as_ref().filter(|check| !check.passive) {
+        Some(check) => Place::Passage(Visit { asks: Some(Attempt { check_id: check.id.clone(), chosen: true }), ..visit.clone() }),
+        None => visit.leading_to(target_id.as_deref(), vec![]),
     };
     Ok(take(mutations, signals, to, game, values))
 }
@@ -303,11 +400,19 @@ pub fn answer(
     values: &mut Values,
 ) -> Result<Step, Refusal> {
     let asked = look(conversation, place, game, values).asked.filter(|asked| asked.check.id == check_id);
-    let Asked { check, option, .. } = asked.ok_or(Refusal::Unasked)?;
+    let (Some(Asked { check, option, .. }), Place::Passage(visit)) = (asked, place) else { return Err(Refusal::Unasked) };
     values.results.insert(check.id.clone(), succeeded);
-    let (outcome, target_id) =
-        if succeeded { (&check.success, &option.target_id) } else { (&check.failure, &check.failure_target_id) };
-    let to = Place::from(target_id.as_deref(), Some(CheckResult { check_id: check.id.clone(), succeeded }));
+    let outcome = if succeeded { &check.success } else { &check.failure };
+    let with = |results: &[CheckResult]| [results, &[CheckResult { check_id: check.id.clone(), succeeded }]].concat();
+    let to = match option {
+        Some(_) if check.passive => Place::Passage(Visit { tried: with(&visit.tried), asks: None, ..visit.clone() }),
+        Some(option) => {
+            let target_id = if succeeded { &option.target_id } else { &check.failure_target_id };
+            visit.leading_to(target_id.as_deref(), with(&[]))
+        }
+        None if succeeded => Place::Passage(Visit { led_here: with(&visit.led_here), asks: None, ..visit.clone() }),
+        None => visit.leading_to(check.failure_target_id.as_deref(), with(&visit.led_here)),
+    };
     Ok(take(&outcome.mutations, &outcome.signals, to, game, values))
 }
 

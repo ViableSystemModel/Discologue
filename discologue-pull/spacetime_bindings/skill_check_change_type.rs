@@ -4,13 +4,15 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::failure_target_type::FailureTarget;
 use super::signal_type::Signal;
+use super::skill_check_owner_type::SkillCheckOwner;
 use super::state_mutation_type::StateMutation;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
 pub enum SkillCheckChange {
-    Create(u64),
+    Create(SkillCheckOwner),
 
     Delete,
 
@@ -30,7 +32,9 @@ pub enum SkillCheckChange {
 
     FailureSignals(Vec<Signal>),
 
-    FailureTarget(Option<u64>),
+    FailureTarget(FailureTarget),
+
+    Passive(bool),
 }
 
 impl __sdk::InModule for SkillCheckChange {

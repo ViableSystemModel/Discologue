@@ -4,6 +4,7 @@ use godot::prelude::*;
 
 use crate::check::DiscoCheck;
 use crate::conversation::FOLDER;
+use crate::run::DiscoRun;
 
 /// What the game shows while a Conversation is paused. It doesn't change: when its Response Options
 /// do, the game gets another one.
@@ -20,10 +21,11 @@ pub struct DiscoPassage {
     voice: Option<Gd<DiscoVoice>>,
     #[var(no_set)]
     text: GString,
-    /// The Skill Check that led here, with how it went. Null when none did, and while the
-    /// Conversation waits for another one.
+    /// The Skill Checks that led here from the Passage before, in order, with how they went. Those are
+    /// the one that the player chose, those of Passages that never arrived because they failed, and
+    /// this Passage's own. Often empty.
     #[var(no_set)]
-    check: Option<Gd<DiscoCheck>>,
+    checks: Array<Gd<DiscoCheck>>,
     /// What the player sees, including those that are locked. Empty while the Conversation waits for
     /// a Skill Check.
     #[var(no_set)]
@@ -44,12 +46,12 @@ pub struct DiscoPassage {
 }
 
 impl DiscoPassage {
-    pub fn new(passage: &Passage, look: &Look, check: Option<Gd<DiscoCheck>>, game: &Game) -> Gd<Self> {
+    pub fn new(passage: &Passage, look: &Look, checks: Array<Gd<DiscoCheck>>, game: &Game, run: &Gd<DiscoRun>) -> Gd<Self> {
         let options = |hidden: bool| {
             look.choices
                 .iter()
                 .filter(|choice| (choice.availability == Availability::Hidden) == hidden)
-                .map(DiscoOption::new)
+                .map(|choice| DiscoOption::new(choice, game, run))
                 .collect()
         };
         Gd::from_object(DiscoPassage {
@@ -57,7 +59,7 @@ impl DiscoPassage {
             title: passage.title.as_str().into(),
             voice: passage.voice_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
             text: passage.text.as_str().into(),
-            check,
+            checks,
             options: options(false),
             hidden_options: options(true),
             is_last: look.standing == Standing::Ended,
@@ -87,15 +89,21 @@ pub struct DiscoOption {
     /// Hints at its skill or tone. Often empty.
     #[var(no_set)]
     tone_tag: GString,
+    /// Its Passive Skill Check, with how it went. Null when it has none, and when that wasn't attempted
+    /// since the player got to this Passage. It's locked or hidden then, and also when it failed.
+    #[var(no_set)]
+    check: Option<Gd<DiscoCheck>>,
 }
 
 impl DiscoOption {
-    fn new(choice: &Choice) -> Gd<Self> {
+    fn new(choice: &Choice, game: &Game, run: &Gd<DiscoRun>) -> Gd<Self> {
+        let tried = choice.option.check.as_ref().filter(|_| choice.tried.is_some());
         Gd::from_object(DiscoOption {
             id: choice.option.id.as_str().into(),
             text: choice.option.text.as_str().into(),
             is_locked: choice.availability != Availability::Available,
             tone_tag: choice.option.tone_tag.as_str().into(),
+            check: tried.map(|check| DiscoCheck::new(check, choice.tried, run.clone(), game)),
         })
     }
 }

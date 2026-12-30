@@ -26,7 +26,7 @@ export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNode
     const node = nodeMap.get(currentId);
     if (!node) continue;
 
-    for (const targetId of node.options.flatMap(targetsOf)) {
+    for (const targetId of targetsOf(node)) {
       if (nodeMap.has(targetId) && !depths.has(targetId)) {
         depths.set(targetId, currentDepth + 1);
         queue.push(targetId);

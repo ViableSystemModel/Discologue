@@ -3,7 +3,7 @@ import { createRouter } from "@solidjs/router";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ConversationGraph, PassageNode, ResponseOption } from "~/domain/schema";
+import type { ConversationGraph, PassageNode, ResponseOption, SkillCheck } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import Editor from "./index";
 
@@ -144,4 +144,97 @@ it("links the outcome whose dot was pulled", async () => {
   expect(leads()).toEqual(["c", "b"]);
   pull("[data-dot][data-failure]", 56 + 0.56 * 100);
   expect(leads()).toEqual(["c", "a"]);
+});
+
+const skill = { id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" };
+const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
+  ({ id, name: id, passive: true, skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null, ...change });
+
+it("asks once whether an unavailable Response Option is hidden, and forgets it with the last reason", async () => {
+  graph = {
+    ...graph, startNodeId: "a", nodes: [passage("a", 0, [{ id: "o", text: "Go", targetId: null, ...nothing }])],
+    stateVariables: [{ id: "1", name: "trust", type: "number", scope: "global", defaultValue: 0 }],
+  };
+  await load();
+  const option = () => graph.nodes[0].options[0];
+  const asked = () => document.querySelectorAll("[aria-label='While it’s unavailable']").length;
+  /** The first is for the Passage's own. */
+  const addCheck = () => { [...document.querySelectorAll("button")].filter((each) => each.textContent?.trim() === "+ skill check").at(-1)!.click(); flush(); };
+  expect(asked()).toBe(0);
+
+  // Active or Passive, it's the same choice.
+  addCheck();
+  expect(asked()).toBe(1);
+  press("Passive");
+  press("Hidden");
+  press("Active");
+  expect(asked()).toBe(1);
+  press("+ if");
+  expect(asked()).toBe(1);
+  press("Remove Skill Check");
+  expect(option()).toMatchObject({ hideWhenUnmet: true, check: undefined });
+  addCheck();
+  press("clear");
+  expect(option()).toMatchObject({ hideWhenUnmet: true, condition: undefined });
+
+  press("Remove Skill Check");
+  expect(asked()).toBe(0);
+  press("+ if");
+  expect(option().hideWhenUnmet).toBeUndefined();
+  press("Hidden");
+  press("Locked");
+  expect(option().hideWhenUnmet).toBeUndefined();
+  press("Hidden");
+  press("clear");
+  addCheck();
+  expect(option().hideWhenUnmet).toBeUndefined();
+});
+
+it("duplicates a Passage with a Skill Check of its own", async () => {
+  graph = {
+    ...graph, startNodeId: "a", voices: [skill],
+    nodes: [{ ...passage("a", 0, [{ id: "o", text: "Go", targetId: "a", ...nothing, check: check("ask") }]), check: check("notice", { failureTargetId: "a" }) }],
+  };
+  await load();
+  press("Duplicate passage");
+  const [original, copy] = graph.nodes;
+  expect(copy).toMatchObject({ title: "a (copy)", check: { name: "notice2", failureTargetId: copy.id }, options: [{ targetId: copy.id, check: { name: "ask2" } }] });
+  expect(copy.check!.id).not.toBe(original.check!.id);
+  expect(original.check).toEqual(check("notice", { failureTargetId: "a" }));
+});
+
+it("shows on the canvas where the playtest is, and what led there", async () => {
+  // Each click is long after the one before.
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+  graph = {
+    ...graph, startNodeId: "a", voices: [skill],
+    nodes: [
+      passage("a", 0, [{ id: "go", text: "Go", targetId: "b", ...nothing }, { id: "see", text: "See", targetId: null, ...nothing, check: check("see") }]),
+      { ...passage("b", 600), check: check("enter", { failureTargetId: "c" }) },
+      { ...passage("c", 1200), check: check("fall") },
+    ],
+  };
+  await load();
+  const at = () => [...document.querySelectorAll(".node-playtest-active")].map((each) => each.getAttribute("data-node-id"));
+  /** Of a Response Option, or a Passage's own Skill Check. */
+  const isLit = (nodeId: string, optionId = "") => {
+    const row = find(`[data-node-id=${nodeId}] [data-option="${optionId}"]`);
+    return (optionId ? row : row.parentElement!).classList.contains("bg-brass-500/14");
+  };
+  const lit = () => [["a", "go"], ["a", "see"], ["b"], ["c"]].filter(([node, option]) => isLit(node, option)).map((each) => each.join());
+
+  press("Playtest");
+  // It comes before the Passage.
+  expect([at(), lit()]).toEqual([["a"], []]);
+  press("Success");
+  expect([at(), lit()]).toEqual([["a"], []]);
+  [...document.querySelectorAll<HTMLElement>("[data-testid=playtest-now] button")].find((each) => each.textContent!.includes("Go"))!.click();
+  flush();
+  expect([at(), lit()]).toEqual([["b"], ["a,go"]]);
+  press("Failure");
+  expect([at(), lit()]).toEqual([["c"], ["b"]]);
+  // It only shows the Passage that failure led to already.
+  press("Success");
+  expect([at(), lit()]).toEqual([["c"], ["b"]]);
 });

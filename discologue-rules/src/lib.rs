@@ -13,6 +13,7 @@ pub use conversation::{
     SkillCheck, StateVariable, Voice, read_unchanging,
 };
 pub use play::{
-    Asked, Availability, CheckResult, Choice, Emitted, Game, Look, Place, Refusal, Standing, Step, Values, answer, choose, look,
+    Asked, Attempt, Availability, CheckResult, Choice, Emitted, Game, Look, Place, Refusal, Standing, Step, Values, Visit, answer,
+    choose, look, settle,
 };
 pub use value::{Kind, Value};

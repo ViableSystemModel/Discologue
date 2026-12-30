@@ -8,7 +8,7 @@ const WORDS = 4;
 
 /** The names of a Conversation's Skill Checks, which no other in it can have. */
 export const checkNames = (nodes: ReadonlyArray<PassageNode>, exceptId?: string): string[] =>
-  nodes.flatMap((node) => node.options).flatMap(({ check }) => (check && check.id !== exceptId ? [check.name] : []));
+  nodes.flatMap((node) => [node, ...node.options]).flatMap(({ check }) => (check && check.id !== exceptId ? [check.name] : []));
 
 /** This one, or with a number after it when it's taken. The server does the same when two people are at it. */
 export function freeName(name: string, taken: ReadonlyArray<string>): string {
@@ -35,11 +35,14 @@ export function nameInCode(typed: string): string {
   return (/^\d/.test(name) ? `_${name}` : name).slice(0, MAX_CHECK_NAME_LENGTH);
 }
 
-/** An unfinished one, named after what the player says to attempt it. */
-export function newCheck(option: ResponseOption, passage: PassageNode, taken: ReadonlyArray<string>): SkillCheck {
+/**
+ * An unfinished one, named after what the player says to attempt it. Without a Response Option, it's
+ * the Passage's own.
+ */
+export function newCheck(passage: PassageNode, option: ResponseOption | undefined, taken: ReadonlyArray<string>): SkillCheck {
   const nameFrom = (text: string) =>
     nameInCode(text.toLowerCase()).split("_").filter(Boolean).slice(0, WORDS).join("_").slice(0, MAX_BASE_LENGTH);
-  const [name] = [option.text, passage.title].map(nameFrom).filter(Boolean);
+  const [name] = [option?.text ?? "", passage.title].map(nameFrom).filter(Boolean);
   return {
     id: newStoredId(),
     name: freeName(nameInCode(name ?? "check"), taken),
@@ -47,28 +50,43 @@ export function newCheck(option: ResponseOption, passage: PassageNode, taken: Re
     difficulty: 10,
     success: { mutations: [], signals: [] },
     failure: { mutations: [], signals: [] },
-    failureTargetId: null,
+    ...(option ? { failureTargetId: null } : { passive: true }),
   };
 }
 
 /**
- * Copies for a copy of their Passage, with ids of their own, and names too. What led back to the
- * Passage leads back to the copy.
+ * The Skill Check and the Response Options for a copy of their Passage, with ids of their own, and
+ * names too. What led back to the Passage leads back to the copy.
  */
-export function copyOptions(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): ResponseOption[] {
+export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Pick<PassageNode, "check" | "options"> {
   const names = [...taken];
-  const copied = (targetId: string | null) => (targetId === passage.id ? copyId : targetId);
-  return structuredClone(passage.options).map((option) => {
-    const copy = { ...option, id: newStoredId(), targetId: copied(option.targetId) };
-    if (!option.check) return copy;
-    const name = freeName(option.check.name, names);
+  const copied = <Id extends string | null | undefined>(targetId: Id) => (targetId === passage.id ? copyId : targetId);
+  const copyCheck = (check: SkillCheck | undefined): SkillCheck | undefined => {
+    if (!check) return undefined;
+    const name = freeName(check.name, names);
     names.push(name);
-    return { ...copy, check: { ...option.check, id: newStoredId(), name, failureTargetId: copied(option.check.failureTargetId) } };
-  });
+    return { ...check, id: newStoredId(), name, failureTargetId: copied(check.failureTargetId) };
+  };
+  const { check, options } = structuredClone({ check: passage.check, options: passage.options });
+  return {
+    check: copyCheck(check),
+    options: options.map((option) => ({ ...option, id: newStoredId(), targetId: copied(option.targetId), check: copyCheck(option.check) })),
+  };
 }
 
-/** Makes a Response Option, or failure of its Skill Check, lead somewhere else. */
-export function relink(option: ResponseOption, failure: boolean, targetId: string | null): ResponseOption {
-  if (!failure) return { ...option, targetId };
-  return option.check ? { ...option, check: { ...option.check, failureTargetId: targetId } } : option;
+/** What someone can lead to another Passage on the canvas. Without a Response Option, it's the Passage's own Skill Check. */
+export type LinkSource = { optionId?: string; failure: boolean };
+
+/** Makes a Response Option, or failure of a Skill Check, lead somewhere else, or nowhere. */
+export function relink(passage: PassageNode, { optionId, failure }: LinkSource, targetId: string | null): PassageNode {
+  const failing = (check: SkillCheck | undefined, target: string | undefined | null) => check && { ...check, failureTargetId: target };
+  // Without a Passage to go to, the writer still has to choose.
+  if (optionId === undefined) return { ...passage, check: failing(passage.check, targetId ?? undefined) };
+  return {
+    ...passage,
+    options: passage.options.map((option) =>
+      option.id !== optionId ? option
+      : failure ? { ...option, check: failing(option.check, targetId) }
+      : { ...option, targetId }),
+  };
 }

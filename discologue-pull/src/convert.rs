@@ -45,13 +45,19 @@ pub fn voice(row: stored::ConversationVoice, portrait: Option<String>) -> Voice 
     }
 }
 
-pub fn passage(row: stored::Passage, text: String, options: Vec<ResponseOption>) -> Passage {
+pub fn passage(
+    row: stored::Passage,
+    text: String,
+    options: Vec<ResponseOption>,
+    check: Option<stored::SkillCheck>,
+) -> Passage {
     Passage {
         id: row.passage_id.to_string(),
         title: row.title,
         voice_id: row.voice_id.map(|id| id.to_string()),
         text,
         options,
+        check: check.map(skill_check),
     }
 }
 
@@ -79,9 +85,13 @@ fn skill_check(row: stored::SkillCheck) -> SkillCheck {
         name: row.name,
         skill_id: row.skill.map(|id| id.to_string()),
         difficulty: row.difficulty,
+        passive: row.passive,
         success: outcome(row.success_mutations, row.success_signals),
         failure: outcome(row.failure_mutations, row.failure_signals),
-        failure_target_id: row.failure_target.map(|id| id.to_string()),
+        failure_target_id: match row.failure_target {
+            stored::FailureTarget::Passage(id) => Some(id.to_string()),
+            stored::FailureTarget::End | stored::FailureTarget::Unchosen => None,
+        },
     }
 }
 

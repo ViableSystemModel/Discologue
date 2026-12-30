@@ -37,6 +37,12 @@ it("tells the dots and lines of a Skill Check's outcomes apart", () => {
   expect(at("lost")).toEqual({ on: "dot", cardId: "a", optionId: "o", failure: true });
   expect(at("won-line")).toEqual({ on: "line", cardId: "a", optionId: "o", failure: false });
   expect(at("lost-line")).toEqual({ on: "line", cardId: "a", optionId: "o", failure: true });
+
+  // A Passage's own Skill Check has no Response Option.
+  document.body.innerHTML = `
+    <div data-node-id="a"><button id="lost" data-dot="" data-failure=""></button></div><svg><path id="lost-line" data-line="a" data-failure="" /></svg>`;
+  expect(at("lost")).toEqual({ on: "dot", cardId: "a", optionId: undefined, failure: true });
+  expect(at("lost-line")).toEqual({ on: "line", cardId: "a", optionId: undefined, failure: true });
 });
 
 it("finds the closest dot to a finger, unless another Passage is under it", () => {

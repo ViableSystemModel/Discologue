@@ -20,9 +20,9 @@ func test_playthroughs() -> void:
 		FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(content.scene, "", true, true))
 		var conversation: DiscoConversation = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 		for playthrough in content.playthroughs:
-			_play(conversation, playthrough.steps, "%s, %s" % [name, playthrough.name])
+			await _play(conversation, content.scene.id, playthrough.steps, "%s, %s" % [name, playthrough.name])
 			played += 1
-	expect(played >= 36, true, "found the files")
+	expect(played >= 75, true, "found the files")
 	Discologue.signal_emitted.disconnect(_on_signal)
 	Discologue.check_attempted.disconnect(_on_check)
 
@@ -35,10 +35,10 @@ func _on_check(check: DiscoCheck) -> void:
 	attempts[check.id] = check
 
 
-func _play(conversation: DiscoConversation, steps: Array, about: String) -> void:
+func _play(conversation: DiscoConversation, content_id: String, steps: Array, about: String) -> void:
 	Discologue.reset()
 	attempts.clear()
-	var run := Discologue.start(conversation)
+	var run := await _start(conversation)
 	for index in steps.size():
 		var step: Dictionary = steps[index]
 		var expected: Dictionary = step.get("expect", {})
@@ -47,19 +47,25 @@ func _play(conversation: DiscoConversation, steps: Array, about: String) -> void
 		match step.do:
 			"start":
 				Discologue.reset()
-				run = Discologue.start(conversation)
+				run = await _start(conversation)
 			"startAgain":
 				run.end()
-				run = Discologue.start(conversation)
+				run = await _start(conversation)
 			"startAt":
-				var waited := run.check != null
-				worked = run.go_to(step.passage) or waited
-				if waited:
-					expect(run.passage.id == step.passage, false, "%s: going elsewhere while it waits" % about)
+				# A game can't do that once it was asked for a Skill Check, or after the end. But it can load.
+				var can_load := run.check != null or run.has_ended()
+				worked = run.go_to(step.passage)
+				if can_load and not worked:
+					worked = true
+					var place := {"passage": step.passage, "on_the_way": true}
+					if run.passage:
+						place.before = run.passage.id
 					var saved := Discologue.save_data()
-					saved.conversations = {saved.conversations.keys()[0]: {"passage": step.passage}}
-					Discologue.load_data(saved)
-					run = Discologue.get_run(conversation)
+					saved.conversations = {content_id: place}
+					run = await _load(saved, conversation)
+			"loadOld":
+				var saved := Discologue.save_data()
+				run = await _load({"version": 1, "values": saved.values, "conversations": {content_id: step.passage}}, conversation)
 			"choose":
 				worked = run.choose(step.option)
 			"set":
@@ -67,13 +73,24 @@ func _play(conversation: DiscoConversation, steps: Array, about: String) -> void
 			"answer":
 				worked = attempts.has(step.check) and attempts[step.check].answer(step.succeeded)
 			"reload":
-				Discologue.load_data(JSON.parse_string(JSON.stringify(Discologue.save_data())))
-				run = Discologue.get_run(conversation)
-				if run.check:
-					attempts[run.check.id] = run.check
+				run = await _load(JSON.parse_string(JSON.stringify(Discologue.save_data())), conversation)
 		var label := "%s, step %d (%s)" % [about, index + 1, step.do]
 		expect(worked, not expected.has("refused"), label)
 		_check(run, expected, label)
+
+
+## Until the game has had the first Passage or Skill Check.
+func _start(conversation: DiscoConversation) -> DiscoRun:
+	var run := Discologue.start(conversation)
+	await get_tree().process_frame
+	return run
+
+
+func _load(saved: Dictionary, conversation: DiscoConversation) -> DiscoRun:
+	Discologue.load_data(saved)
+	var run := Discologue.get_run(conversation)
+	await get_tree().process_frame
+	return run
 
 
 func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
@@ -92,11 +109,17 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 	if expected.has("passage") and standing != "missing":
 		expect(passage.id if passage else null, expected.passage, label + " passage")
 	if expected.has("reachedBy"):
-		var by := passage.check if passage else null
-		expect({"check": by.id, "succeeded": by.succeeded} if by else null, expected.reachedBy, label + " reached by")
+		var by := Array(passage.checks).map(func(check): return {"check": check.id, "succeeded": check.succeeded}) if passage else []
+		expect(by, expected.reachedBy, label + " reached by")
 	if expected.has("asks"):
 		var check := run.check
-		var asked = {"check": check.id, "name": check.name, "skill": check.skill.id, "difficulty": check.difficulty} if check else null
+		var asked = {
+			"check": check.id,
+			"name": check.name,
+			"skill": check.skill.id,
+			"difficulty": check.difficulty,
+			"passive": check.is_passive,
+		} if check else null
 		expect(asked, expected.asks, label + " asks")
 	var shown: Array = passage.options if passage else []
 	if expected.has("available"):

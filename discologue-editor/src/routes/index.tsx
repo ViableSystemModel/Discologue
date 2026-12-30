@@ -41,7 +41,7 @@ import { computeAutoLayout } from "~/domain/layout";
 import { createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard } from "~/errors/errors";
 import { type EmittedSignal, type Playthrough, BEGINNING, look } from "~/playtest/rules";
-import { checkNames, copyOptions, relink } from "~/domain/skill-checks";
+import { checkNames, copyContents, relink } from "~/domain/skill-checks";
 import { GraphCanvas } from "~/components/GraphCanvas";
 import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
@@ -114,7 +114,11 @@ export default function Home() {
   const [playthrough, setPlaythrough] = createSignal<Playthrough>(BEGINNING);
   /** Follows changes to the Conversation, also by others. */
   const playing = createMemo(() => look(playthrough(), graph()));
-  const lastStep = createMemo(() => playthrough().path.at(-1));
+  /** The last that led somewhere. */
+  const lastStep = createMemo(() => playthrough().path.findLast((beat) =>
+    beat.kind === "choice" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
+  /** The one that the playtest is at, or that a Skill Check comes before. */
+  const playedPassage = () => playing().asked?.passage ?? playing().passage;
   /** The ones to show for a moment. */
   const [emitted, setEmitted] = createSignal<ReadonlyArray<EmittedSignal>>([]);
 
@@ -367,7 +371,7 @@ export default function Home() {
       id,
       title: `${original.title} (copy)`,
       position: { x: original.position.x + 48, y: original.position.y + 48 },
-      options: copyOptions(original, id, checkNames(graph().nodes)),
+      ...copyContents(original, id, checkNames(graph().nodes)),
     };
     changeNodes((nodes) => [...nodes, copy]);
     select(copy.id);
@@ -387,11 +391,8 @@ export default function Home() {
     if (selection().some((id) => doomed.has(id))) select(startNodeId);
   };
 
-  const handleLink = ({ cardId, optionId, failure }: LinkEnd, targetId: string | null) =>
-    handleUpdateNode(cardId, (node) => ({
-      ...node,
-      options: node.options.map((option) => (option.id === optionId ? relink(option, failure, targetId) : option)),
-    }));
+  const handleLink = (end: LinkEnd, targetId: string | null) =>
+    handleUpdateNode(end.cardId, (node) => relink(node, end, targetId));
 
   const handleSetStartNode = (nodeId: string) => session?.change((scene) => ({ ...scene, startNodeId: nodeId }));
 
@@ -429,10 +430,11 @@ export default function Home() {
 
   // ---- Playtest ----
 
-  /** Shows the Passage that a step in the playtest led to. */
+  /** Shows the Passage that a step in the playtest led to, or that a Skill Check comes before. */
   const arriveAt = (next: Playthrough) => {
     setPlaythrough(next);
-    const { passage } = look(next, graph());
+    const { asked, passage: current } = look(next, graph());
+    const passage = asked?.passage ?? current;
     if (!passage) return;
     select(passage.id);
     canvas.reveal(passage.id);
@@ -444,7 +446,7 @@ export default function Home() {
   };
 
   const handleTestFrom = (passageId: string) => {
-    arriveAt(runtime.play((playtest) => playtest.startAt(passageId)));
+    arriveAt(runtime.play((playtest) => playtest.startAt(graph(), passageId)));
     openPlaytest();
   };
 
@@ -689,7 +691,7 @@ export default function Home() {
             graph={graph()}
             presence={presenceByPassage()}
             playtestActive={activeTab() === "playtest"}
-            playtestNodeId={playing().passageId}
+            playtestNodeId={playedPassage()?.id ?? null}
             lastStep={lastStep()}
             diagnosticNodeIds={diagnosticNodeIds()}
             canvas={canvas}
@@ -845,7 +847,7 @@ export default function Home() {
                   const result = runtime.tryPlay((playtest) => playtest.setValue(graph(), id, value));
                   if (Result.isSuccess(result)) setPlaythrough(result.success);
                 }}
-                onResetValues={() => setPlaythrough(runtime.play((playtest) => playtest.resetValues))}
+                onResetValues={() => setPlaythrough(runtime.play((playtest) => playtest.resetValues(graph())))}
                 onClearSignals={() => setPlaythrough(runtime.play((playtest) => playtest.clearSignals))}
                 onSelectNode={(id) => {
                   select(id);

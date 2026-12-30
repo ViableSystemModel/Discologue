@@ -169,6 +169,8 @@ describe("selecting", () => {
     expect(canvas.state()).toMatchObject({ selection: ["a"], line: { cardId: "a", optionId: "o", failure: false } });
     act("selectLine", { on: { on: "line", cardId: "a", optionId: "o", failure: true } });
     expect(canvas.state().line).toEqual({ cardId: "a", optionId: "o", failure: true });
+    act("selectLine", { on: { on: "line", cardId: "a", failure: true } });
+    expect(canvas.state().line).toEqual({ cardId: "a", optionId: undefined, failure: true });
     act("selectCard", { on: onCard("a") });
     expect(canvas.state().line).toBeUndefined();
   });
@@ -237,13 +239,15 @@ it("links to the Passage under the pointer, also to the one it's on, but not to 
     // Barely pulled, the pointer is still on the Passage that the dot sticks out of.
     [screen(NODE_WIDTH - 15, 100), undefined],
   ] as const;
-  for (const failure of [false, true]) for (const [point, target] of cases) {
-    const dot: Target = { on: "dot", cardId: "a", optionId: "o", failure };
+  // The last is a Passage's own Skill Check.
+  const ends = [{ optionId: "o", failure: false }, { optionId: "o", failure: true }, { optionId: undefined, failure: true }];
+  for (const end of ends) for (const [point, target] of cases) {
+    const dot: Target = { on: "dot", cardId: "a", ...end };
     heard = [];
     begin("drawLink", dot, screen(NODE_WIDTH, 100), point);
     expect(drag()).toMatchObject({ kind: "link", target });
     finish("drawLink", point);
-    expect(heard).toEqual(target ? [["linked", { cardId: "a", optionId: "o", failure }, target]] : []);
+    expect(heard).toEqual(target ? [["linked", { cardId: "a", ...end }, target]] : []);
   }
 });
 

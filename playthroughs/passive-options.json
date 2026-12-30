@@ -1,0 +1,862 @@
+{
+  "scene": {
+    "schemaVersion": 5,
+    "id": "passive-options",
+    "title": "Passive Skill Checks of Response Options",
+    "identifier": "passive_options",
+    "subtitle": "",
+    "startNodeId": "room",
+    "stateVariables": [
+      {"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1},
+      {"id": "quiet", "name": "quiet", "type": "boolean", "scope": "global", "defaultValue": false}
+    ],
+    "voices": [
+      {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
+      {"id": "perception", "name": "Perception", "identifier": "perception", "color": "#e6bb62"},
+      {"id": "forgotten", "name": "Forgotten", "identifier": "forgotten", "color": "#aabbcc", "deleted": true}
+    ],
+    "nodes": [
+      {
+        "id": "room",
+        "title": "room",
+        "voiceId": "narrator",
+        "text": "This is room.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {"id": "look", "text": "look", "targetId": "room", "mutations": [], "signals": []},
+          {
+            "id": "clue",
+            "text": "clue",
+            "targetId": "found",
+            "mutations": [{"id": "clue-m2", "variableId": "trust", "op": "increment", "value": 10}],
+            "signals": [],
+            "check": {
+              "id": "clue-check",
+              "name": "clue",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {
+                "mutations": [{"id": "clue-m", "variableId": "trust", "op": "increment", "value": 1}],
+                "signals": [{"id": "spotted-s", "name": "spotted", "fields": []}]
+              },
+              "failure": {"mutations": [], "signals": [{"id": "blind-s", "name": "blind", "fields": []}]},
+              "failureTargetId": "elsewhere"
+            }
+          },
+          {
+            "id": "smell",
+            "text": "smell",
+            "targetId": "found",
+            "condition": {"kind": "compare", "variableId": "trust", "op": "gt", "value": 1},
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "smell-check",
+              "name": "smell",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 6,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {
+            "id": "hear",
+            "text": "hear",
+            "targetId": "found",
+            "condition": {"kind": "compare", "variableId": "quiet", "op": "eq", "value": true},
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "hear-check",
+              "name": "hear",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 8,
+              "success": {"mutations": [{"id": "hear-m", "variableId": "quiet", "op": "set", "value": false}], "signals": []},
+              "failure": {"mutations": [], "signals": [{"id": "deaf-s", "name": "deaf", "fields": []}]}
+            }
+          },
+          {
+            "id": "blank",
+            "text": "blank",
+            "targetId": "found",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "blank-check",
+              "name": "blank",
+              "passive": true,
+              "skillId": null,
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {
+            "id": "blank-hidden",
+            "text": "blank-hidden",
+            "targetId": "found",
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "blank-hidden-check",
+              "name": "blank_hidden",
+              "passive": true,
+              "skillId": "forgotten",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {"id": "leave", "text": "leave", "targetId": null, "mutations": [], "signals": []}
+        ]
+      },
+      {
+        "id": "found",
+        "title": "found",
+        "voiceId": "narrator",
+        "text": "This is found.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {"id": "back", "text": "back", "targetId": "room", "mutations": [], "signals": []},
+          {"id": "study", "text": "study", "targetId": "desk", "mutations": [], "signals": []}
+        ]
+      },
+      {
+        "id": "elsewhere",
+        "title": "elsewhere",
+        "voiceId": "narrator",
+        "text": "This is elsewhere.",
+        "position": {"x": 0, "y": 0},
+        "options": []
+      },
+      {
+        "id": "desk",
+        "title": "desk",
+        "voiceId": "narrator",
+        "text": "This is desk.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "desk-check",
+          "name": "desk",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [{"id": "desk-m", "variableId": "quiet", "op": "set", "value": true}], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": "found"
+        },
+        "options": [
+          {
+            "id": "read",
+            "text": "read",
+            "targetId": "found",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "read-check",
+              "name": "read",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {
+            "id": "decode",
+            "text": "decode",
+            "targetId": "found",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "decode-check",
+              "name": "decode",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 9,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {
+            "id": "force",
+            "text": "force",
+            "targetId": "found",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "force-check",
+              "name": "force",
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "desk"
+            }
+          }
+        ]
+      },
+      {
+        "id": "trap",
+        "title": "trap",
+        "voiceId": "narrator",
+        "text": "This is trap.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "slip",
+            "text": "slip",
+            "targetId": "found",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "slip-check",
+              "name": "slip",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          }
+        ]
+      },
+      {
+        "id": "pair",
+        "title": "pair",
+        "voiceId": "narrator",
+        "text": "This is pair.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "first",
+            "text": "first",
+            "targetId": "found",
+            "condition": {"kind": "compare", "variableId": "quiet", "op": "eq", "value": true},
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "first-check",
+              "name": "first",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {
+            "id": "second",
+            "text": "second",
+            "targetId": "found",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "second-check",
+              "name": "second",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [{"id": "second-m", "variableId": "quiet", "op": "set", "value": true}], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {"id": "away", "text": "away", "targetId": null, "mutations": [], "signals": []}
+        ]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "tries each before the Passage arrives, in order",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "skill": "perception", "difficulty": 5},
+            "available": [],
+            "locked": [],
+            "hidden": [],
+            "results": {"clue-check": null}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "clue-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "skill": "perception", "difficulty": 6},
+            "values": {"trust": 2},
+            "emits": [{"name": "spotted", "payload": {}}]
+          }
+        },
+        {
+          "do": "answer",
+          "check": "smell-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "passage": "room",
+            "reachedBy": [],
+            "asks": null,
+            "available": ["look", "clue", "smell", "leave"],
+            "locked": ["hear", "blank"],
+            "hidden": ["blank-hidden"],
+            "values": {"trust": 2},
+            "results": {"clue-check": true, "smell-check": true, "hear-check": null, "blank-check": null}
+          }
+        }
+      ]
+    },
+    {
+      "name": "only tries those whose Condition is met",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "answer",
+          "check": "clue-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "room",
+            "asks": null,
+            "available": ["look", "leave"],
+            "locked": ["clue", "hear", "blank"],
+            "hidden": ["smell", "blank-hidden"],
+            "results": {"clue-check": false, "smell-check": null},
+            "emits": [{"name": "blind", "payload": {}}]
+          }
+        },
+        {"do": "choose", "option": "clue", "expect": {"refused": "unavailable", "standing": "open", "asks": null}},
+        {"do": "choose", "option": "smell", "expect": {"refused": "unavailable"}},
+        {"do": "choose", "option": "blank", "expect": {"refused": "unavailable"}}
+      ]
+    },
+    {
+      "name": "hides one that failed if the writer wants that",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": true},
+        {
+          "do": "answer",
+          "check": "smell-check",
+          "succeeded": false,
+          "expect": {"standing": "open", "available": ["look", "clue", "leave"], "locked": ["hear", "blank"], "hidden": ["smell", "blank-hidden"]}
+        }
+      ]
+    },
+    {
+      "name": "leads where the Response Option leads, whatever the way of failure is",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": true},
+        {"do": "answer", "check": "smell-check", "succeeded": true},
+        {
+          "do": "choose",
+          "option": "clue",
+          "expect": {"standing": "open", "passage": "found", "reachedBy": [], "asks": null, "values": {"trust": 12}, "emits": []}
+        }
+      ]
+    },
+    {
+      "name": "tries one later in the visit when its Condition is met then",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": false},
+        {
+          "do": "set",
+          "variable": "quiet",
+          "value": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "skill": "perception", "difficulty": 8},
+            "available": [],
+            "locked": [],
+            "hidden": [],
+            "emits": []
+          }
+        },
+        {"do": "choose", "option": "look", "expect": {"refused": "waiting", "standing": "waiting"}},
+        {
+          "do": "answer",
+          "check": "hear-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "room",
+            "reachedBy": [],
+            "available": ["look", "leave"],
+            "locked": ["clue", "hear", "blank"],
+            "results": {"hear-check": false},
+            "emits": [{"name": "deaf", "payload": {}}]
+          }
+        },
+        {"do": "set", "variable": "quiet", "value": false, "expect": {"standing": "open", "locked": ["clue", "hear", "blank"]}},
+        {"do": "set", "variable": "quiet", "value": true, "expect": {"standing": "open", "asks": null, "locked": ["clue", "hear", "blank"]}}
+      ]
+    },
+    {
+      "name": "doesn't try again when the Condition is met a second time",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": false},
+        {"do": "set", "variable": "quiet", "value": true},
+        {
+          "do": "answer",
+          "check": "hear-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "asks": null,
+            "available": ["look", "leave"],
+            "locked": ["clue", "hear", "blank"],
+            "values": {"quiet": false}
+          }
+        },
+        {
+          "do": "set",
+          "variable": "quiet",
+          "value": true,
+          "expect": {"standing": "open", "asks": null, "available": ["look", "hear", "leave"], "locked": ["clue", "blank"]}
+        },
+        {"do": "choose", "option": "hear", "expect": {"passage": "found"}}
+      ]
+    },
+    {
+      "name": "still asks when the Condition is no longer met",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": false},
+        {"do": "set", "variable": "quiet", "value": true},
+        {
+          "do": "set",
+          "variable": "quiet",
+          "value": false,
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "skill": "perception", "difficulty": 8}
+          }
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "skill": "perception", "difficulty": 8},
+            "values": {"quiet": false}
+          }
+        },
+        {"do": "answer", "check": "hear-check", "succeeded": false, "expect": {"standing": "open", "results": {"hear-check": false}}}
+      ]
+    },
+    {
+      "name": "takes a value into account that changed while another was asked",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "set",
+          "variable": "trust",
+          "value": 5,
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "clue-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "skill": "perception", "difficulty": 6}
+          }
+        },
+        {
+          "do": "set",
+          "variable": "trust",
+          "value": 0,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "skill": "perception", "difficulty": 6}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "smell-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "passage": "room", "hidden": ["smell", "blank-hidden"]}
+        },
+        {"do": "set", "variable": "trust", "value": 5, "expect": {"standing": "open", "available": ["look", "smell", "leave"]}}
+      ]
+    },
+    {
+      "name": "goes back to an earlier one whose Condition a later one meets",
+      "steps": [
+        {
+          "do": "startAt",
+          "passage": "pair",
+          "expect": {"asks": {"check": "second-check", "name": "second", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "answer",
+          "check": "second-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "first-check", "name": "first", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "first-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "passage": "pair", "available": ["first", "second", "away"]}
+        }
+      ]
+    },
+    {
+      "name": "tries again in the next visit",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": false},
+        {
+          "do": "choose",
+          "option": "look",
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "skill": "perception", "difficulty": 5},
+            "results": {"clue-check": false}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "clue-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "skill": "perception", "difficulty": 6},
+            "results": {"clue-check": true}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "smell-check",
+          "succeeded": false,
+          "expect": {"standing": "open", "passage": "room", "available": ["look", "clue", "leave"]}
+        }
+      ]
+    },
+    {
+      "name": "asks again in a saved game, but not for what was answered in that visit",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": true},
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "skill": "perception", "difficulty": 6},
+            "values": {"trust": 2},
+            "results": {"clue-check": true},
+            "emits": []
+          }
+        },
+        {"do": "answer", "check": "clue-check", "succeeded": false, "expect": {"refused": "unasked", "results": {"clue-check": true}}},
+        {
+          "do": "answer",
+          "check": "smell-check",
+          "succeeded": false,
+          "expect": {"standing": "open", "passage": "room", "available": ["look", "clue", "leave"]}
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "open",
+            "passage": "room",
+            "asks": null,
+            "available": ["look", "clue", "leave"],
+            "locked": ["hear", "blank"],
+            "hidden": ["smell", "blank-hidden"]
+          }
+        },
+        {
+          "do": "set",
+          "variable": "quiet",
+          "value": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "skill": "perception", "difficulty": 8}
+          }
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "skill": "perception", "difficulty": 8}
+          }
+        },
+        {"do": "answer", "check": "hear-check", "succeeded": true, "expect": {"standing": "open", "available": ["look", "clue", "leave"]}}
+      ]
+    },
+    {
+      "name": "tries the Passage's own first",
+      "steps": [
+        {
+          "do": "startAt",
+          "passage": "desk",
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "desk-check", "name": "desk", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "desk-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "reachedBy": [],
+            "asks": {"check": "read-check", "name": "read", "passive": true, "skill": "perception", "difficulty": 5},
+            "values": {"quiet": true}
+          }
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "read-check", "name": "read", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "read-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "decode-check", "name": "decode", "passive": true, "skill": "perception", "difficulty": 9}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "decode-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "passage": "desk",
+            "reachedBy": [{"check": "desk-check", "succeeded": true}],
+            "available": ["decode", "force"],
+            "locked": ["read"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "doesn't try any when the Passage's own fails",
+      "steps": [
+        {"do": "startAt", "passage": "desk"},
+        {
+          "do": "answer",
+          "check": "desk-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "found",
+            "reachedBy": [{"check": "desk-check", "succeeded": false}],
+            "asks": null,
+            "results": {"read-check": null, "decode-check": null}
+          }
+        }
+      ]
+    },
+    {
+      "name": "tries everything again when an Active one leads back",
+      "steps": [
+        {"do": "startAt", "passage": "desk"},
+        {"do": "answer", "check": "desk-check", "succeeded": true},
+        {"do": "answer", "check": "read-check", "succeeded": false},
+        {"do": "answer", "check": "decode-check", "succeeded": true},
+        {
+          "do": "choose",
+          "option": "force",
+          "expect": {
+            "standing": "waiting",
+            "passage": "desk",
+            "asks": {"check": "force-check", "name": "force", "passive": false, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "waiting",
+            "passage": "desk",
+            "asks": {"check": "force-check", "name": "force", "passive": false, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "force-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "waiting",
+            "passage": "desk",
+            "asks": {"check": "desk-check", "name": "desk", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "desk-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": "desk",
+            "asks": {"check": "read-check", "name": "read", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "read-check",
+          "succeeded": true,
+          "expect": {"asks": {"check": "decode-check", "name": "decode", "passive": true, "skill": "perception", "difficulty": 9}}
+        },
+        {
+          "do": "answer",
+          "check": "decode-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "desk",
+            "reachedBy": [{"check": "force-check", "succeeded": false}, {"check": "desk-check", "succeeded": true}],
+            "available": ["read", "force"],
+            "locked": ["decode"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "can leave nothing available",
+      "steps": [
+        {"do": "startAt", "passage": "trap", "expect": {"standing": "waiting"}},
+        {
+          "do": "answer",
+          "check": "slip-check",
+          "succeeded": false,
+          "expect": {"standing": "stuck", "passage": "trap", "available": [], "locked": ["slip"]}
+        }
+      ]
+    },
+    {
+      "name": "asks when a saved game was already at the Passage before its Response Options had any",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "loadOld",
+          "passage": "room",
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "clue-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "skill": "perception", "difficulty": 6}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "smell-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "passage": "room", "reachedBy": [], "asks": null}
+        }
+      ]
+    },
+    {
+      "name": "asks for those of the Response Options when a saved game was already at a Passage that has its own since",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "loadOld",
+          "passage": "desk",
+          "expect": {
+            "standing": "waiting",
+            "passage": "desk",
+            "asks": {"check": "read-check", "name": "read", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "read-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "decode-check", "name": "decode", "passive": true, "skill": "perception", "difficulty": 9},
+            "results": {"desk-check": null}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "decode-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "passage": "desk", "reachedBy": [], "asks": null}
+        }
+      ]
+    },
+    {
+      "name": "forgets what it asked for when it starts again or goes straight to a Passage",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "clue-check", "succeeded": true},
+        {
+          "do": "startAgain",
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "skill": "perception", "difficulty": 5},
+            "values": {"trust": 2}
+          }
+        },
+        {"do": "answer", "check": "smell-check", "succeeded": true, "expect": {"refused": "unasked", "results": {"smell-check": null}}},
+        {
+          "do": "startAt",
+          "passage": "found",
+          "expect": {"standing": "open", "passage": "found", "asks": null, "available": ["back", "study"]}
+        },
+        {
+          "do": "choose",
+          "option": "study",
+          "expect": {
+            "standing": "waiting",
+            "passage": "found",
+            "asks": {"check": "desk-check", "name": "desk", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        }
+      ]
+    }
+  ]
+}

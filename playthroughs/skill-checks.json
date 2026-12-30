@@ -235,7 +235,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "persuade-check", "name": "persuade", "skill": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "skill": "rhetoric", "difficulty": 8},
             "values": {"trust": 10},
             "results": {"persuade-check": null},
             "emits": [{"name": "spoke", "payload": {}}]
@@ -248,7 +248,7 @@
           "expect": {
             "standing": "open",
             "passage": "inside",
-            "reachedBy": {"check": "persuade-check", "succeeded": true},
+            "reachedBy": [{"check": "persuade-check", "succeeded": true}],
             "asks": null,
             "available": ["back"],
             "values": {"trust": 15},
@@ -270,7 +270,7 @@
           "expect": {
             "standing": "open",
             "passage": "outside",
-            "reachedBy": {"check": "persuade-check", "succeeded": false},
+            "reachedBy": [{"check": "persuade-check", "succeeded": false}],
             "values": {"trust": 7},
             "results": {"persuade-check": false},
             "emits": [{"name": "lost", "payload": {}}]
@@ -282,7 +282,7 @@
       "name": "can end the Conversation by succeeding",
       "steps": [
         {"do": "start"},
-        {"do": "choose", "option": "force", "expect": {"asks": {"check": "force-check", "name": "force", "skill": "rhetoric", "difficulty": -1.5}}},
+        {"do": "choose", "option": "force", "expect": {"asks": {"check": "force-check", "name": "force", "passive": false, "skill": "rhetoric", "difficulty": -1.5}}},
         {
           "do": "answer",
           "check": "force-check",
@@ -290,7 +290,7 @@
           "expect": {
             "standing": "ended",
             "passage": null,
-            "reachedBy": null,
+            "reachedBy": [],
             "asks": null,
             "values": {"trust": 0},
             "results": {"force-check": true},
@@ -352,7 +352,7 @@
             "refused": "unasked",
             "standing": "open",
             "passage": "outside",
-            "reachedBy": {"check": "persuade-check", "succeeded": false},
+            "reachedBy": [{"check": "persuade-check", "succeeded": false}],
             "values": {"trust": 7},
             "results": {"persuade-check": false},
             "emits": []
@@ -381,7 +381,7 @@
           "value": 100,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "persuade-check", "name": "persuade", "skill": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "skill": "rhetoric", "difficulty": 8},
             "values": {"trust": 100}
           }
         },
@@ -421,10 +421,10 @@
         {"do": "start"},
         {"do": "choose", "option": "persuade"},
         {"do": "answer", "check": "persuade-check", "succeeded": false},
-        {"do": "choose", "option": "again", "expect": {"passage": "gate", "reachedBy": null, "results": {"persuade-check": false}}},
+        {"do": "choose", "option": "again", "expect": {"passage": "gate", "reachedBy": [], "results": {"persuade-check": false}}},
         {"do": "choose", "option": "persuade", "expect": {"standing": "waiting", "results": {"persuade-check": false}}},
         {"do": "answer", "check": "persuade-check", "succeeded": true, "expect": {"results": {"persuade-check": true}}},
-        {"do": "startAgain", "expect": {"passage": "gate", "reachedBy": null, "results": {"persuade-check": true}}},
+        {"do": "startAgain", "expect": {"passage": "gate", "reachedBy": [], "results": {"persuade-check": true}}},
         {"do": "start", "expect": {"results": {"persuade-check": null}}}
       ]
     },
@@ -452,7 +452,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "persuade-check", "name": "persuade", "skill": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "skill": "rhetoric", "difficulty": 8},
             "values": {"trust": 10},
             "emits": []
           }
@@ -469,7 +469,7 @@
           "expect": {
             "standing": "open",
             "passage": "inside",
-            "reachedBy": {"check": "persuade-check", "succeeded": true},
+            "reachedBy": [{"check": "persuade-check", "succeeded": true}],
             "asks": null,
             "values": {"trust": 15},
             "results": {"persuade-check": true}
@@ -497,7 +497,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "ledge",
-            "asks": {"check": "jump-check", "name": "jump", "skill": "rhetoric", "difficulty": 5}
+            "asks": {"check": "jump-check", "name": "jump", "passive": false, "skill": "rhetoric", "difficulty": 5}
           }
         },
         {"do": "answer", "check": "jump-check", "succeeded": true, "expect": {"passage": "inside", "results": {"jump-check": true}}}
@@ -528,7 +528,7 @@
           "expect": {
             "standing": "stuck",
             "passage": "unfinished",
-            "reachedBy": {"check": "climb-check", "succeeded": false},
+            "reachedBy": [{"check": "climb-check", "succeeded": false}],
             "available": []
           }
         }
@@ -553,7 +553,7 @@
           "expect": {
             "standing": "open",
             "passage": "outside",
-            "reachedBy": null,
+            "reachedBy": [],
             "asks": null,
             "values": {"trust": 10},
             "results": {"persuade-check": null},

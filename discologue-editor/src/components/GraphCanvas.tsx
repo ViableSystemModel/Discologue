@@ -16,6 +16,7 @@ import {
   Filter,
   Flag,
   LayoutGrid,
+  Lock,
   Maximize2,
   Minus,
   Plus,
@@ -28,6 +29,8 @@ import {
   type Outcome,
   type PassageNode,
   type Position,
+  type ResponseOption,
+  type SkillCheck,
   type Voice,
   buildVariableMap,
   formatCondition,
@@ -55,8 +58,8 @@ interface GraphCanvasProps {
   presence: Record<string, Presence[]>;
   playtestActive: boolean;
   playtestNodeId: string | null;
-  /** The last choice in the playtest, or how its Skill Check went. */
-  lastStep?: { passageId: string; optionId: string; succeeded?: boolean };
+  /** The last choice in the playtest, or how a Skill Check went. Without a Response Option, that's the Passage's own. */
+  lastStep?: { passageId: string; optionId?: string; succeeded?: boolean };
   diagnosticNodeIds: Set<string>;
   /** Told what's drawn and how large it is. */
   canvas: Canvas;
@@ -78,7 +81,7 @@ interface Drawn {
   outY: Record<string, number>;
 }
 
-const dotKey = (optionId: string, failure: boolean) => (failure ? `${optionId}/failure` : optionId);
+const dotKey = (optionId = "", failure: boolean) => (failure ? `${optionId}/failure` : optionId);
 
 export function GraphCanvas(props: GraphCanvasProps) {
   let containerRef: HTMLDivElement | undefined;
@@ -212,7 +215,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       const baseColor = voice?.color ?? "#cfc5b0";
       let loops = 0;
 
-      const addEdge = (optionId: string, idx: number, targetId: string | null, outcome?: "success" | "failure") => {
+      const addEdge = (optionId: string | undefined, idx: number, targetId: string | null, outcome?: "success" | "failure") => {
         const target = targetId === null ? undefined : nodes.get(targetId);
         if (!target) return;
 
@@ -238,9 +241,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
         });
       };
 
+      if (node.check) addEdge(undefined, -1, node.check.failureTargetId ?? null, "failure");
       node.options.forEach(({ id, targetId, check }, idx) => {
-        addEdge(id, idx, targetId, check && "success");
-        if (check) addEdge(id, idx, check.failureTargetId, "failure");
+        if (!check || check.passive) return addEdge(id, idx, targetId);
+        addEdge(id, idx, targetId, "success");
+        addEdge(id, idx, check.failureTargetId ?? null, "failure");
       });
     }
 
@@ -262,8 +267,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
   /** So that people notice when they got hold of the other dot. */
   const outcomeLinking = () => {
     const end = linking()?.end;
-    const option = end && nodeMap().get(end.cardId)?.options.find((each) => each.id === end.optionId);
-    return !option?.check ? "" : end!.failure ? "Failure: " : "Success: ";
+    if (end?.failure) return "Failure: ";
+    const check = end && nodeMap().get(end.cardId)?.options.find((each) => each.id === end.optionId)?.check;
+    return check && !check.passive ? "Success: " : "";
   };
 
   const mac = isMac();
@@ -465,6 +471,119 @@ export function GraphCanvas(props: GraphCanvasProps) {
               linking()?.target === node().id;
             const hasWarning = () => props.diagnosticNodeIds.has(node().id);
             const nodePresence = () => props.presence[node().id] ?? [];
+            const titleOf = (targetId: string) => titles().get(targetId) ?? "a missing Passage";
+            const isGone = (targetId: string | null | undefined) => typeof targetId === "string" && !nodeMap().has(targetId);
+
+            /** The dot to link from, and the button that takes the link away. Without a Response Option, it's for the Passage's own Skill Check. */
+            const linkControls = (optionId: string | undefined, name: () => string, failure: boolean, targetId: () => string | null | undefined) => (
+              <>
+                <button
+                  type="button"
+                  data-port="out"
+                  data-dot={optionId ?? ""}
+                  data-failure={failure ? "" : undefined}
+                  aria-label={
+                    targetId()
+                      ? `${name()} link handle, connected to ${titleOf(targetId()!)}`
+                      : `${name()} link handle, unconnected`
+                  }
+                  class={`absolute top-1/2 flex -translate-y-1/2 cursor-crosshair pointer-coarse:before:absolute pointer-coarse:before:-inset-3 pointer-coarse:before:content-[''] items-center justify-center border-2 transition-transform hover:scale-125 ${
+                    failure ? "-right-[7px] h-3.5 w-3.5 rotate-45 rounded-[1px] pointer-coarse:before:-rotate-45" : "-right-[8px] h-4 w-4 rounded-full"
+                  }`}
+                  style={{
+                    background: targetId() ? accent() : "var(--node-port-bg)",
+                    "border-color": accent(),
+                  }}
+                  title={
+                    targetId()
+                      ? `Linked to ${titleOf(targetId()!)} — relink: ${hint("drawLink")}`
+                      : `Link to another passage: ${hint("drawLink")}`
+                  }
+                />
+                <Show when={props.canWrite && targetId()}>
+                  <button
+                    type="button"
+                    aria-label={`Detach link: ${name()}`}
+                    class={`absolute top-1.5 right-2.5 hidden rounded-sm bg-ink-850 p-1 text-bone-300 hover:text-vermilion-400 group-hover:flex ${
+                      isSelected() ? "pointer-coarse:top-0.5 pointer-coarse:right-5 pointer-coarse:flex pointer-coarse:p-2.5" : ""
+                    }`}
+                    title="Detach spline"
+                    onClick={() => props.onDisconnect({ cardId: node().id, optionId, failure })}
+                  >
+                    <Unlink class="h-3 w-3" />
+                  </button>
+                </Show>
+              </>
+            );
+
+            const effectCounts = (effects: () => ReadonlyArray<Outcome>) => {
+              const count = (which: keyof Outcome) => effects().reduce((sum, outcome) => sum + outcome[which].length, 0);
+              return (
+                <>
+                  <Show when={count("mutations")}>
+                    {(total) => (
+                      <span class="inline-flex shrink-0 items-center gap-0.5 text-intellect-400" title="State Mutations">
+                        <Database class="h-3 w-3" />{total()}
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={count("signals")}>
+                    {(total) => (
+                      <span class="inline-flex shrink-0 items-center gap-0.5 text-brass-400" title="Signals">
+                        <Radio class="h-3 w-3" />{total()}
+                      </span>
+                    )}
+                  </Show>
+                </>
+              );
+            };
+
+            const outcomeRow = (optionId: string | undefined, owner: () => string, check: () => SkillCheck | undefined, failure: boolean, targetId: () => string | null | undefined) => {
+              const effects = () => (failure ? check()?.failure : check()?.success);
+              return (
+                <div data-outcome={failure ? "failure" : "success"} class="relative flex min-h-10 items-center gap-1.5 pr-14 pl-10 font-mono text-sm">
+                  <Show when={failure} fallback={<Check class="h-3.5 w-3.5 shrink-0 text-bone-100" />}>
+                    <X class="h-3.5 w-3.5 shrink-0 text-bone-100" />
+                  </Show>
+                  <span class="shrink-0 text-bone-200">{failure ? "Failure" : "Success"}</span>
+                  <span class={`min-w-0 truncate ${isGone(targetId()) || targetId() === undefined ? "text-vermilion-400" : "text-bone-400"}`}>
+                    {isGone(targetId())
+                      ? `→ deleted “${titleOf(targetId()!)}”`
+                      : targetId() ? `→ ${titleOf(targetId()!)}`
+                      : targetId() === undefined ? "→ choose a Passage" : "ends it here"}
+                  </span>
+                  {effectCounts(() => [effects()].flatMap((each) => each ?? []))}
+                  {linkControls(optionId, () => `${owner()} ${failure ? "failure" : "success"}`, failure, targetId)}
+                </div>
+              );
+            };
+
+            /** What it takes, and what becomes of an option that fails it. */
+            const checkChip = (check: () => SkillCheck, option?: () => ResponseOption) => {
+              const skill = () => skillOf(check(), props.graph.voices);
+              const hides = () => option?.().hideWhenUnmet;
+              const passive = () => (option && check().passive ? `, otherwise ${hides() ? "hidden" : "locked"}` : "");
+              return (
+                <span
+                  data-testid="check-chip"
+                  class={`inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm ${
+                    skill() ? "border-bone-200/45 bg-bone-100/[0.07] text-bone-100" : "border-vermilion-400/45 bg-vermilion-500/14 text-vermilion-400"
+                  }`}
+                  title={`${check().passive ? "Passive " : ""}Skill Check: ${check().name}${passive()}`}
+                >
+                  <Dices class="h-3.5 w-3.5 shrink-0" />
+                  <span class="truncate">{skill()?.name ?? "No skill"}</span>
+                  <span class="shrink-0">· {check().difficulty}</span>
+                  <Show when={check().passive}>
+                    <span class="shrink-0">· Passive</span>
+                    <Show when={option}>
+                      <Show when={hides()} fallback={<Lock class="h-3 w-3 shrink-0" />}><EyeOff class="h-3 w-3 shrink-0" /></Show>
+                      {effectCounts(() => [check().success, check().failure])}
+                    </Show>
+                  </Show>
+                </span>
+              );
+            };
 
             return (
               <div
@@ -551,6 +670,22 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   </div>
                 </div>
 
+                {/* Its own Skill Check, which comes before anyone sees the text */}
+                <Show when={node().check}>
+                  {(check) => (
+                    <div
+                      class={`border-t border-bone-300/12 ${
+                        props.lastStep?.passageId === node().id && props.lastStep.optionId === undefined ? "bg-brass-500/14" : "bg-ink-950/45"
+                      }`}
+                    >
+                      <div data-option="" class="group relative pt-2">
+                        <div class="flex px-4">{checkChip(check)}</div>
+                        {outcomeRow(undefined, () => "Skill Check", () => node().check, true, () => check().failureTargetId)}
+                      </div>
+                    </div>
+                  )}
+                </Show>
+
                 {/* Passage Body Preview */}
                 <div class="border-t border-bone-300/12 px-4 py-3">
                   <p class="line-clamp-3 font-serif text-base leading-[1.48] text-bone-200">
@@ -571,83 +706,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   >
                     <For each={node().options} keyed={(option) => option.id}>
                       {(option, idx) => {
-                        const titleOf = (targetId: string) => titles().get(targetId) ?? "a missing Passage";
-                        const isGone = (targetId: string | null) => targetId !== null && !nodeMap().has(targetId);
                         const isTraversed = () =>
                           props.lastStep?.passageId === node().id &&
                           props.lastStep?.optionId === option().id;
-                        const skill = () => option().check && skillOf(option().check!, props.graph.voices);
-
-                        /** The dot to link from, and the button that takes the link away. */
-                        const linkControls = (name: string, failure: boolean, targetId: () => string | null) => (
-                          <>
-                            <button
-                              type="button"
-                              data-port="out"
-                              data-dot={option().id}
-                              data-failure={failure ? "" : undefined}
-                              aria-label={
-                                targetId()
-                                  ? `Option ${idx() + 1} ${name}link handle, connected to ${titleOf(targetId()!)}`
-                                  : `Option ${idx() + 1} ${name}link handle, unconnected`
-                              }
-                              class={`absolute top-1/2 flex -translate-y-1/2 cursor-crosshair pointer-coarse:before:absolute pointer-coarse:before:-inset-3 pointer-coarse:before:content-[''] items-center justify-center border-2 transition-transform hover:scale-125 ${
-                                failure ? "-right-[7px] h-3.5 w-3.5 rotate-45 rounded-[1px] pointer-coarse:before:-rotate-45" : "-right-[8px] h-4 w-4 rounded-full"
-                              }`}
-                              style={{
-                                background: targetId() ? accent() : "var(--node-port-bg)",
-                                "border-color": accent(),
-                              }}
-                              title={
-                                targetId()
-                                  ? `Linked to ${titleOf(targetId()!)} — relink: ${hint("drawLink")}`
-                                  : `Link to another passage: ${hint("drawLink")}`
-                              }
-                            />
-                            <Show when={props.canWrite && targetId()}>
-                              <button
-                                type="button"
-                                aria-label={`Detach ${name}link from option ${idx() + 1}`}
-                                class={`absolute top-1.5 right-2.5 hidden rounded-sm bg-ink-850 p-1 text-bone-300 hover:text-vermilion-400 group-hover:flex ${
-                                  isSelected() ? "pointer-coarse:top-0.5 pointer-coarse:right-5 pointer-coarse:flex pointer-coarse:p-2.5" : ""
-                                }`}
-                                title="Detach spline"
-                                onClick={() => props.onDisconnect({ cardId: node().id, optionId: option().id, failure })}
-                              >
-                                <Unlink class="h-3 w-3" />
-                              </button>
-                            </Show>
-                          </>
-                        );
-
-                        const outcomeRow = (failure: boolean, targetId: () => string | null, effects: () => Outcome | undefined) => (
-                          <div data-outcome={failure ? "failure" : "success"} class="relative flex min-h-10 items-center gap-1.5 pr-14 pl-10 font-mono text-sm">
-                            <Show when={failure} fallback={<Check class="h-3.5 w-3.5 shrink-0 text-bone-100" />}>
-                              <X class="h-3.5 w-3.5 shrink-0 text-bone-100" />
-                            </Show>
-                            <span class="shrink-0 text-bone-200">{failure ? "Failure" : "Success"}</span>
-                            <span class={`min-w-0 truncate ${isGone(targetId()) ? "text-vermilion-400" : "text-bone-400"}`}>
-                              {isGone(targetId())
-                                ? `→ deleted “${titleOf(targetId()!)}”`
-                                : targetId() ? `→ ${titleOf(targetId()!)}` : "ends it here"}
-                            </span>
-                            <Show when={effects()?.mutations.length}>
-                              {(count) => (
-                                <span class="inline-flex shrink-0 items-center gap-0.5 text-intellect-400" title="State Mutations">
-                                  <Database class="h-3 w-3" />{count()}
-                                </span>
-                              )}
-                            </Show>
-                            <Show when={effects()?.signals.length}>
-                              {(count) => (
-                                <span class="inline-flex shrink-0 items-center gap-0.5 text-brass-400" title="Signals">
-                                  <Radio class="h-3 w-3" />{count()}
-                                </span>
-                              )}
-                            </Show>
-                            {linkControls(failure ? "failure " : "success ", failure, targetId)}
-                          </div>
-                        );
+                        const optionName = () => `Option ${idx() + 1}`;
+                        /** The Skill Check that decides where it leads. */
+                        const active = () => (option().check?.passive ? undefined : option().check);
 
                         return (
                           <div
@@ -670,7 +734,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                               {/* Compact effect chips: condition + State Mutations + Signal Hooks */}
                               <Show when={isGone(option().targetId) || option().condition || option().mutations.length > 0 || option().signals.length > 0 || option().toneTag || option().check}>
                                 <div class="mt-1.5 flex flex-wrap gap-1.5">
-                                  <Show when={isGone(option().targetId) && !option().check}>
+                                  <Show when={isGone(option().targetId) && !active()}>
                                     <span class="inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border border-vermilion-400/45 bg-vermilion-500/14 px-1.5 py-0.5 font-mono text-sm text-vermilion-400">
                                       <Unlink class="h-3 w-3 shrink-0" />
                                       <span class="truncate">leads to deleted “{titleOf(option().targetId!)}”</span>
@@ -718,30 +782,17 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                       +{option().signals.length - 1}
                                     </span>
                                   </Show>
-                                  <Show when={option().check}>
-                                    {(check) => (
-                                      <span
-                                        class={`inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm ${
-                                          skill() ? "border-bone-200/45 bg-bone-100/[0.07] text-bone-100" : "border-vermilion-400/45 bg-vermilion-500/14 text-vermilion-400"
-                                        }`}
-                                        title={`Skill Check: ${check().name}`}
-                                      >
-                                        <Dices class="h-3.5 w-3.5 shrink-0" />
-                                        <span class="truncate">{skill()?.name ?? "No skill"}</span>
-                                        <span class="shrink-0">· {check().difficulty}</span>
-                                      </span>
-                                    )}
-                                  </Show>
+                                  <Show when={option().check}>{(check) => checkChip(check, option)}</Show>
                                 </div>
                               </Show>
                             </div>
 
                             </div>
 
-                            <Show when={option().check} fallback={linkControls("", false, () => option().targetId)}>
+                            <Show when={active()} fallback={linkControls(option().id, optionName, false, () => option().targetId)}>
                               <div class="pb-1">
-                                {outcomeRow(false, () => option().targetId, () => option().check?.success)}
-                                {outcomeRow(true, () => option().check?.failureTargetId ?? null, () => option().check?.failure)}
+                                {outcomeRow(option().id, optionName, active, false, () => option().targetId)}
+                                {outcomeRow(option().id, optionName, active, true, () => active()?.failureTargetId ?? null)}
                               </div>
                             </Show>
                           </div>

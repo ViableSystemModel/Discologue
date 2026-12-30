@@ -10,14 +10,17 @@ interface PassageSelectProps {
   from: string;
   /** For screen readers. */
   label: string;
-  /** Null when it ends the Conversation. */
-  value: string | null;
+  /** Null when it ends the Conversation. Undefined when someone still has to choose. */
+  value: string | null | undefined;
   onChange: (targetId: string | null) => void;
   onSelectNode: (nodeId: string) => void;
   place: Place | undefined;
   presence: ReadonlyArray<Presence>;
   onPlace: (place: Place | undefined) => void;
 }
+
+/** Stands for ending the Conversation, as no Passage has this id. */
+const END = "end";
 
 /** Where a Response Option or an outcome of its Skill Check leads. */
 export function PassageSelect(props: PassageSelectProps) {
@@ -30,11 +33,16 @@ export function PassageSelect(props: PassageSelectProps) {
       <PresenceField place={props.place} presence={props.presence} onPlace={props.onPlace} class="min-w-0 flex-1">
         <select
           aria-label={props.label}
-          value={props.value ?? ""}
-          onChange={(e) => props.onChange(e.currentTarget.value || null)}
-          class="w-full rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
+          value={props.value === undefined ? "" : props.value ?? END}
+          onChange={(e) => props.onChange(e.currentTarget.value === END ? null : e.currentTarget.value)}
+          class={`w-full rounded-[2px] border bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70 ${
+            props.value === undefined ? "border-vermilion-400/60" : "border-bone-300/16"
+          }`}
         >
-          <option value="" selected={!props.value}>
+          <Show when={props.value === undefined}>
+            <option value="" selected disabled>— Choose where this leads —</option>
+          </Show>
+          <option value={END} selected={props.value === null}>
             — None (end conversation) —
           </option>
           <Show when={props.graph.deletedPassages.find((passage) => passage.id === props.value)}>
