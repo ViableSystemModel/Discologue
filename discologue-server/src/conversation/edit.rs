@@ -506,7 +506,7 @@ impl Editing<'_> {
     }
 
     fn add_text(&self, passage_id: u64, passage_option_id: Option<u64>, update: Vec<u8>) -> Result<(), String> {
-        // No Yjs update is empty, and the Conversation wouldn't open anymore. An editor from before Checks
+        // No Yjs update is empty, and this would damage the text. An editor from before Checks
         // that's still connected sends one when someone moves a Passage, as its changes are numbered otherwise.
         if update.is_empty() {
             return Err("That isn't a text.".to_string());

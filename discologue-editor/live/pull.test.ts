@@ -190,3 +190,34 @@ test("a Pull has everything that the editor shows", async () => {
   expect((await readdir(folder)).sort()).toEqual(["conversations", "game.json", "portraits"]);
   await expect(pull("nonsense")).rejects.toThrow("Can't connect to Discologue");
 }, 60_000);
+
+test("one damaged text doesn't keep anyone from the rest, and can be repaired", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "discologue-pull-"));
+  closers.push(() => void rm(folder, { recursive: true, force: true }));
+  const joy = await signIn("Joy");
+  const { conversationId } = await startGame(joy);
+  const { gameId } = joy.view.data.games[0];
+  const first = openEditor(joy, conversationId);
+  await waitFor(() => expect(first.passages()).toHaveLength(1));
+  const { id } = first.passages()[0];
+  first.setPassage(id, { title: "Pier", text: "Fog.", options: [{ id: newStoredId(), text: "Wait.", targetId: null, mutations: [], signals: [] }] });
+  await waitFor(() => expect(first.open().saving).toBe("saved"));
+
+  const damage = { tag: "Passage" as const, value: { passageId: BigInt(id), change: { tag: "Text" as const, value: new Uint8Array([9, 9, 9]) } } };
+  await joy.ask.editConversation({ conversationId, edits: [damage] });
+  const second = openEditor(joy, conversationId);
+  for (const editor of [first, second]) {
+    await waitFor(() => expect(editor.open().graph.damagedTexts).toEqual([{ of: "passage", id }]));
+    expect(editor.passages()[0]).toMatchObject({ text: "Fog.", options: [{ text: "Wait." }] });
+  }
+  await expect(pull(joy.token, String(gameId), folder)).rejects.toThrow("is damaged. Look it over and edit it in Discologue");
+
+  second.setText(id, "Fog rolls in.");
+  for (const editor of [first, second]) {
+    await waitFor(() => expect(editor.open().graph.damagedTexts).toEqual([]));
+    expect(editor.text()).toBe("Fog rolls in.");
+  }
+  await pull(joy.token, String(gameId), folder);
+  const pulled = JSON.parse(await readFile(join(folder, "conversations/dockside.disco"), "utf8"));
+  expect(pulled.nodes[0].text).toBe("Fog rolls in.");
+});

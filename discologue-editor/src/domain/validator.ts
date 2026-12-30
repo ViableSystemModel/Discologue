@@ -4,6 +4,7 @@ import {
   type GraphDiagnostic,
   type PassageNode,
   type ResponseOption,
+  DAMAGED_TEXT_HINT,
   buildReferences,
   effectsOf,
   getAllowedMutationOps,
@@ -102,6 +103,14 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       /** What the ids of its problems begin with. */
       const key = opt.id ?? node.id;
       const what = isOwn ? "Check" : "Option";
+      if (graph.damagedTexts.some(({ of, id }) => id === key && of === (isOwn ? "passage" : "option"))) {
+        diagnostics.push({
+          ...at,
+          id: `damaged-${key}`,
+          severity: "error",
+          message: `Part of the text of ${isOwn ? "" : "a Response Option in "}"${node.title}" ${DAMAGED_TEXT_HINT}`,
+        });
+      }
       const leadsOnFailure = check && (isOwn || !check.passive);
       const links = [
         { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
