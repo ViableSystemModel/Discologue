@@ -761,14 +761,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <div
           role="status"
           aria-live="polite"
-          class="pointer-events-none absolute top-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-sm border border-brass-400/55 bg-ink-900/95 px-3.5 py-2 font-mono text-sm text-brass-400 shadow-xl backdrop-blur"
+          class="pointer-events-none absolute top-4 left-1/2 z-30 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-2 rounded-sm border border-brass-400/55 bg-ink-900/95 px-3.5 py-2 font-mono text-sm text-brass-400 shadow-xl backdrop-blur"
         >
           <span>
             {outcomeLinking()}Drop onto any passage node to connect spline
           </span>
           <span class="text-bone-500">·</span>
           <span class="inline-flex items-center gap-1 text-bone-200">
-            <X class="h-3.5 w-3.5" /> release over nothing to cancel
+            <X class="h-3.5 w-3.5 shrink-0" /> release over nothing to cancel
           </span>
         </div>
       </Show>
