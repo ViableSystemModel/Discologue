@@ -27,7 +27,8 @@ pub enum FailureTarget {
 /// Passage before it arrives, which it then does if it succeeds, and that of a Response Option to see
 /// whether it's available.
 #[derive(Clone)]
-#[table(accessor = check)]
+// Stored with a `_`, as CHECK means something else in SQL.
+#[table(accessor = check, name = "check_")]
 pub struct Check {
     /// Made up at random by whoever creates it, like a Passage's. Saved games know it by this.
     #[primary_key]
