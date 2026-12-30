@@ -112,6 +112,7 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
           const deletedSkill = () => props.graph.voices.find((voice) => voice.deleted && voice.id === check().skillId);
           return (
             <div class="space-y-2.5">
+              <p class="text-sm text-bone-400">The State Mutations and Signals above happen before the check, whatever its result.</p>
               <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
                 <PresenceField place={props.placeOf("check/skill")} presence={props.presence} onPlace={props.onPlace}>
                   <label class={LABEL}>
