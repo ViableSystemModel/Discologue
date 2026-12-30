@@ -10,6 +10,8 @@ The plugin plays Conversations and keeps the values of State Variables. It has n
 
 This builds the plugin and copies it to `addons/discologue` in the project. For now that's only for the system it's built on.
 
+After an update, the plugin may say that a file is from an older version. Pull again, or export the Conversation again.
+
 ## Getting the Conversations
 
 The plugin adds a panel called Discologue to the Godot editor:
@@ -25,7 +27,7 @@ A Pull writes to the folder `discologue` in the project. Commit it with the rest
 | `game.json` | Which Game it is, its Voices, and the State Variables that Conversations share |
 | `conversations/<identifier>.disco` | A Conversation. You can move it to another folder inside `discologue`, and Pulls will find it there. |
 | `portraits/` | The portraits of Voices |
-| `disco_state.gd` | A constant for each State Variable. The plugin writes it again when the other files change. |
+| `disco_state.gd` | A constant for each State Variable and Skill Check. The plugin writes it again when the other files change. |
 
 A Pull gets the Conversations you have Access to. It leaves any other `.disco` files as they are and names them in the panel, because it can't tell a deleted Conversation from one you can't see. Delete the file yourself if you know it's gone.
 
@@ -52,7 +54,7 @@ func show_passage(passage: DiscoPassage) -> void:
 
 The first Passage arrives at the end of the frame, so there's time to connect. The Conversation then waits until the game calls one of these:
 
-- `run.choose(option.id)` selects a Response Option.
+- `run.choose(option.id)` selects a Response Option. If that has a Skill Check, [the game decides how it goes](#skill-checks).
 - `run.end()` ends it. A Passage with `is_last` has no Response Options, and the Conversation goes on until the game calls this.
 - `run.go_to(passage_id)` goes straight to a Passage.
 
@@ -76,13 +78,50 @@ Discologue.signal_emitted.connect(func(signal_name, fields, run): ...)
 
 Numbers are always floats. `set_value` returns false, and changes nothing, when the State Variable can't have the value.
 
-When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive. So a game can do a skill check when it gets a Signal, and set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`.
+When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Skill Check](#skill-checks) begin. So when it gets a Signal, a game can still set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`.
 
 A name that Godot doesn't allow gets a `_` at the end, such as `DiscoState.Voices.self_`.
 
+## Skill Checks
+
+A writer can give a Response Option a Skill Check: a skill, which is a Voice, a difficulty, and what follows success and failure. Whether the player succeeds is up to the game. It knows what the player is good at, what the difficulty means, and how to roll dice.
+
+```gdscript
+func _ready() -> void:
+	Discologue.check_attempted.connect(decide)
+
+func decide(check: DiscoCheck) -> void:
+	var total := randi_range(1, 6) + randi_range(1, 6) + skill_level(check.skill.identifier)
+	await show_dice(total, check.difficulty)
+	check.answer(total >= check.difficulty)
+```
+
+A game with Skill Checks has to connect to `check_attempted`. If nothing does, the plugin prints an error and the Conversation keeps waiting.
+
+When the player chooses the Response Option:
+
+1. Its own State Mutations apply, and its Signals reach the game.
+2. The game gets `check_attempted`. The Conversation waits until it calls `check.answer(true)` or `check.answer(false)`, right away or much later. Until then `run.check` is the Skill Check, `run.passage` is still the Passage where it was chosen, and nothing can be chosen.
+3. The State Mutations of that outcome apply, and its Signals reach the game.
+4. The next Passage arrives, or the Conversation ends. `passage.check` is the Skill Check that led there and `passage.check.succeeded` how it went, so an interface can show "Rhetoric: Success". It's null when none led there.
+
+Only the first answer to an attempt counts. `answer` returns false, and changes nothing, when the Conversation no longer waits for that attempt: it was answered already, the Conversation ended, or the player loaded a saved game while the dice were still rolling. While it waits, `run.end()` works, but `run.go_to()` doesn't.
+
+A Skill Check without a skill is unfinished. Its Response Option can't be chosen, and the editor points it out.
+
+The plugin remembers the latest result of each Skill Check:
+
+```gdscript
+Discologue.get_check_result(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # true, false, or null if never attempted
+```
+
+`check.id` is the same as that constant, so a game can treat a particular one differently. If a writer renames the Skill Check, the name of the constant changes too, but not the id, so saved games keep working.
+
 ## Saved games
 
-`Discologue.save_data()` gives a Dictionary with every value and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough. What was said so far isn't part of it: an interface that shows it has to save it.
+`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Skill Check, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough. What was said so far isn't part of it: an interface that shows it has to save it.
+
+A game can be saved while a Conversation waits for a Skill Check. After loading, it gets `check_attempted` for it again instead of a Passage, and `run.passage` is the one where it was chosen.
 
 ## Working on the plugin
 
