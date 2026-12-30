@@ -209,8 +209,8 @@ export function openConversation(
       passages: new Map(ready.map((row) => [String(row.passageId), readRow(row, readPassage)])),
       options: new Map([...connection.db.conversationPassageOptions.iter()]
         .map((row) => [String(row.passageOptionId), readRow(row, readOption)])),
-      checks: new Map([...connection.db.conversationSkillChecks.iter()]
-        .map((row) => [String(row.skillCheckId), readRow(row, readCheck)])),
+      checks: new Map([...connection.db.conversationChecks.iter()]
+        .map((row) => [String(row.checkId), readRow(row, readCheck)])),
     };
     if (editing) {
       editing.receive(content);
@@ -304,7 +304,7 @@ export function openConversation(
           `SELECT * FROM open_conversation(${conversationId})`,
           `SELECT * FROM conversation_passages(${conversationId})`,
           `SELECT * FROM conversation_passage_options(${conversationId})`,
-          `SELECT * FROM conversation_skill_checks(${conversationId})`,
+          `SELECT * FROM conversation_checks(${conversationId})`,
           `SELECT * FROM conversation_editors(${conversationId})`,
           `SELECT * FROM conversation_voices(${conversationId})`,
           `SELECT * FROM conversation_state_variables(${conversationId})`,
@@ -331,7 +331,7 @@ export function openConversation(
       conn.db.openConversation,
       conn.db.conversationPassages,
       conn.db.conversationPassageOptions,
-      conn.db.conversationSkillChecks,
+      conn.db.conversationChecks,
       conn.db.conversationEditors,
       conn.db.conversationVoices,
       conn.db.conversationStateVariables,

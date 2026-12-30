@@ -28,7 +28,7 @@ it("passes on what pointers do, also when the browser takes one over, until it's
   expect(heard).toHaveLength(6);
 });
 
-it("tells the dots and lines of a Skill Check's outcomes apart", () => {
+it("tells the dots and lines of a Check's outcomes apart", () => {
   document.body.innerHTML = `
     <div data-node-id="a"><button id="won" data-dot="o"></button><button id="lost" data-dot="o" data-failure=""></button></div>
     <svg><path id="won-line" data-line="a" data-option="o" /><path id="lost-line" data-line="a" data-option="o" data-failure="" /></svg>`;
@@ -38,7 +38,7 @@ it("tells the dots and lines of a Skill Check's outcomes apart", () => {
   expect(at("won-line")).toEqual({ on: "line", cardId: "a", optionId: "o", failure: false });
   expect(at("lost-line")).toEqual({ on: "line", cardId: "a", optionId: "o", failure: true });
 
-  // A Passage's own Skill Check has no Response Option.
+  // A Passage's own Check has no Response Option.
   document.body.innerHTML = `
     <div data-node-id="a"><button id="lost" data-dot="" data-failure=""></button></div><svg><path id="lost-line" data-line="a" data-failure="" /></svg>`;
   expect(at("lost")).toEqual({ on: "dot", cardId: "a", optionId: undefined, failure: true });

@@ -2,7 +2,7 @@
   "scene": {
     "schemaVersion": 5,
     "id": "passive-passages",
-    "title": "Passive Skill Checks of Passages",
+    "title": "Passive Checks of Passages",
     "identifier": "passive_passages",
     "subtitle": "",
     "startNodeId": "door",
@@ -23,7 +23,7 @@
           "id": "door-check",
           "name": "door",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 7,
           "success": {
             "mutations": [{"id": "door-m", "variableId": "trust", "op": "increment", "value": 2}],
@@ -62,7 +62,7 @@
             "check": {
               "id": "argue-check",
               "name": "argue",
-              "skillId": "perception",
+              "voiceId": "perception",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": [{"id": "shouted-s", "name": "shouted", "fields": []}]},
@@ -82,7 +82,7 @@
           "id": "stair-1-check",
           "name": "stair_1",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {
@@ -103,7 +103,7 @@
           "id": "stair-2-check",
           "name": "stair_2",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 6,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -121,7 +121,7 @@
           "id": "stair-3-check",
           "name": "stair_3",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": -2.5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -139,7 +139,7 @@
           "id": "echo-1-check",
           "name": "echo_1",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -157,7 +157,7 @@
           "id": "echo-2-check",
           "name": "echo_2",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": [{"id": "silence-s", "name": "silence", "fields": []}]},
@@ -178,7 +178,7 @@
           "id": "mirror-check",
           "name": "mirror",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -196,7 +196,7 @@
           "id": "cellar-check",
           "name": "cellar",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []}
@@ -213,7 +213,7 @@
           "id": "trapdoor-check",
           "name": "trapdoor",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -231,12 +231,12 @@
           "id": "blank-1-check",
           "name": "blank_1",
           "passive": true,
-          "skillId": null,
+          "voiceId": null,
           "difficulty": 5,
-          "success": {"mutations": [], "signals": [{"id": "never-s", "name": "never", "fields": []}]},
+          "success": {"mutations": [], "signals": [{"id": "blanked-s", "name": "blanked", "fields": []}]},
           "failure": {
             "mutations": [{"id": "blank-m", "variableId": "trust", "op": "increment", "value": 50}],
-            "signals": [{"id": "never-s", "name": "never", "fields": []}]
+            "signals": [{"id": "blanked-s", "name": "blanked", "fields": []}]
           },
           "failureTargetId": "blank-2"
         },
@@ -252,7 +252,7 @@
           "id": "blank-2-check",
           "name": "blank_2",
           "passive": true,
-          "skillId": "forgotten",
+          "voiceId": "forgotten",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -270,7 +270,7 @@
           "id": "blank-3-check",
           "name": "blank_3",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -288,7 +288,7 @@
           "id": "empty-1-check",
           "name": "empty_1",
           "passive": true,
-          "skillId": null,
+          "voiceId": null,
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -306,7 +306,7 @@
           "id": "empty-2-check",
           "name": "empty_2",
           "passive": true,
-          "skillId": "nowhere",
+          "voiceId": "nowhere",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -324,7 +324,7 @@
           "id": "empty-mirror-check",
           "name": "empty_mirror",
           "passive": true,
-          "skillId": null,
+          "voiceId": null,
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -342,7 +342,7 @@
           "id": "empty-end-check",
           "name": "empty_end",
           "passive": true,
-          "skillId": null,
+          "voiceId": null,
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -360,7 +360,7 @@
           "id": "empty-start-check",
           "name": "empty_start",
           "passive": true,
-          "skillId": null,
+          "voiceId": null,
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []}
@@ -377,7 +377,7 @@
           "id": "mixed-1-check",
           "name": "mixed_1",
           "passive": true,
-          "skillId": "perception",
+          "voiceId": "perception",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -395,7 +395,7 @@
           "id": "mixed-2-check",
           "name": "mixed_2",
           "passive": true,
-          "skillId": null,
+          "voiceId": null,
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -415,7 +415,7 @@
             "standing": "waiting",
             "passage": null,
             "reachedBy": [],
-            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7},
+            "asks": {"check": "door-check", "name": "door", "passive": true, "voice": "perception", "difficulty": 7},
             "available": [],
             "locked": [],
             "hidden": [],
@@ -494,7 +494,7 @@
             "standing": "waiting",
             "passage": "yard",
             "reachedBy": [],
-            "asks": {"check": "stair-1-check", "name": "stair_1", "passive": true, "skill": "perception", "difficulty": 5},
+            "asks": {"check": "stair-1-check", "name": "stair_1", "passive": true, "voice": "perception", "difficulty": 5},
             "available": [],
             "emits": []
           }
@@ -507,7 +507,7 @@
             "standing": "waiting",
             "passage": "yard",
             "reachedBy": [],
-            "asks": {"check": "stair-2-check", "name": "stair_2", "passive": true, "skill": "perception", "difficulty": 6},
+            "asks": {"check": "stair-2-check", "name": "stair_2", "passive": true, "voice": "perception", "difficulty": 6},
             "available": [],
             "values": {"trust": 1},
             "results": {"stair-1-check": false},
@@ -527,7 +527,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "stair-3-check", "name": "stair_3", "passive": true, "skill": "perception", "difficulty": -2.5},
+            "asks": {"check": "stair-3-check", "name": "stair_3", "passive": true, "voice": "perception", "difficulty": -2.5},
             "emits": []
           }
         },
@@ -586,7 +586,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7},
+            "asks": {"check": "door-check", "name": "door", "passive": true, "voice": "perception", "difficulty": 7},
             "results": {"door-check": false}
           }
         },
@@ -602,7 +602,7 @@
           "option": "knock",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7},
+            "asks": {"check": "door-check", "name": "door", "passive": true, "voice": "perception", "difficulty": 7},
             "results": {"door-check": true}
           }
         }
@@ -616,7 +616,7 @@
         {
           "do": "choose",
           "option": "call",
-          "expect": {"asks": {"check": "echo-1-check", "name": "echo_1", "passive": true, "skill": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "echo-1-check", "name": "echo_1", "passive": true, "voice": "perception", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -624,7 +624,7 @@
           "succeeded": false,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "skill": "perception", "difficulty": 5}
+            "asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "voice": "perception", "difficulty": 5}
           }
         },
         {
@@ -666,7 +666,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "echo-2",
-            "asks": {"check": "echo-1-check", "name": "echo_1", "passive": true, "skill": "perception", "difficulty": 5}
+            "asks": {"check": "echo-1-check", "name": "echo_1", "passive": true, "voice": "perception", "difficulty": 5}
           }
         },
         {
@@ -676,7 +676,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "echo-2",
-            "asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "skill": "perception", "difficulty": 5}
+            "asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "voice": "perception", "difficulty": 5}
           }
         },
         {"do": "answer", "check": "echo-2-check", "succeeded": false, "expect": {"standing": "ended", "passage": null}}
@@ -690,7 +690,7 @@
         {
           "do": "choose",
           "option": "stare",
-          "expect": {"asks": {"check": "mirror-check", "name": "mirror", "passive": true, "skill": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "mirror-check", "name": "mirror", "passive": true, "voice": "perception", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -708,7 +708,7 @@
           "passage": "cellar",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "cellar-check", "name": "cellar", "passive": true, "skill": "perception", "difficulty": 5}
+            "asks": {"check": "cellar-check", "name": "cellar", "passive": true, "voice": "perception", "difficulty": 5}
           }
         },
         {
@@ -739,9 +739,35 @@
       ]
     },
     {
-      "name": "passes over unfinished ones as if they failed, without anything else",
+      "name": "asks for one without a Voice too",
+      "steps": [
+        {
+          "do": "startAt",
+          "passage": "blank-1",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "blank-1-check", "name": "blank_1", "passive": true, "voice": null, "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "blank-1-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "blank-2-check", "name": "blank_2", "passive": true, "voice": "forgotten", "difficulty": 5},
+            "values": {"trust": 51},
+            "emits": [{"name": "blanked", "payload": {}}]
+          }
+        }
+      ]
+    },
+    {
+      "name": "passes over locked ones as if they failed, without anything else",
       "steps": [
         {"do": "start"},
+        {"do": "lock", "check": "blank-1-check"},
+        {"do": "lock", "check": "blank-2-check"},
         {"do": "answer", "check": "door-check", "succeeded": false},
         {
           "do": "choose",
@@ -749,7 +775,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "blank-3-check", "name": "blank_3", "passive": true, "skill": "perception", "difficulty": 5},
+            "asks": {"check": "blank-3-check", "name": "blank_3", "passive": true, "voice": "perception", "difficulty": 5},
             "values": {"trust": 0},
             "results": {"blank-1-check": null, "blank-2-check": null},
             "emits": []
@@ -764,8 +790,11 @@
       ]
     },
     {
-      "name": "ends when unfinished ones lead round",
+      "name": "ends when locked ones lead round",
       "steps": [
+        {"do": "lock", "check": "empty-1-check"},
+        {"do": "lock", "check": "empty-2-check"},
+        {"do": "lock", "check": "empty-mirror-check"},
         {
           "do": "startAt",
           "passage": "empty-1",
@@ -775,19 +804,22 @@
       ]
     },
     {
-      "name": "ends when an unfinished one leads nowhere",
+      "name": "ends when a locked one leads nowhere",
       "steps": [
+        {"do": "lock", "check": "empty-end-check"},
+        {"do": "lock", "check": "empty-start-check"},
         {"do": "startAt", "passage": "empty-end", "expect": {"standing": "ended", "passage": null, "asks": null}},
         {"do": "startAt", "passage": "empty-start", "expect": {"standing": "ended", "passage": null, "asks": null}}
       ]
     },
     {
-      "name": "ends when failure and unfinished ones lead round together",
+      "name": "ends when failure and locked ones lead round together",
       "steps": [
+        {"do": "lock", "check": "mixed-2-check"},
         {
           "do": "startAt",
           "passage": "mixed-1",
-          "expect": {"asks": {"check": "mixed-1-check", "name": "mixed_1", "passive": true, "skill": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "mixed-1-check", "name": "mixed_1", "passive": true, "voice": "perception", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -800,7 +832,7 @@
           "passage": "mixed-2",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "mixed-1-check", "name": "mixed_1", "passive": true, "skill": "perception", "difficulty": 5}
+            "asks": {"check": "mixed-1-check", "name": "mixed_1", "passive": true, "voice": "perception", "difficulty": 5}
           }
         },
         {"do": "answer", "check": "mixed-1-check", "succeeded": false, "expect": {"standing": "ended", "passage": null}}
@@ -817,7 +849,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "argue-check", "name": "argue", "passive": false, "skill": "perception", "difficulty": 5}
+            "asks": {"check": "argue-check", "name": "argue", "passive": false, "voice": "perception", "difficulty": 5}
           }
         },
         {
@@ -828,7 +860,7 @@
             "standing": "waiting",
             "passage": "yard",
             "reachedBy": [],
-            "asks": {"check": "stair-1-check", "name": "stair_1", "passive": true, "skill": "perception", "difficulty": 5},
+            "asks": {"check": "stair-1-check", "name": "stair_1", "passive": true, "voice": "perception", "difficulty": 5},
             "results": {"argue-check": true, "stair-1-check": null}
           }
         },
@@ -857,7 +889,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "echo-1-check", "name": "echo_1", "passive": true, "skill": "perception", "difficulty": 5},
+            "asks": {"check": "echo-1-check", "name": "echo_1", "passive": true, "voice": "perception", "difficulty": 5},
             "emits": [{"name": "shouted", "payload": {}}]
           }
         },
@@ -865,7 +897,7 @@
           "do": "answer",
           "check": "echo-1-check",
           "succeeded": false,
-          "expect": {"asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "skill": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "voice": "perception", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -893,7 +925,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7},
+            "asks": {"check": "door-check", "name": "door", "passive": true, "voice": "perception", "difficulty": 7},
             "values": {"trust": 10}
           }
         },
@@ -909,7 +941,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7},
+            "asks": {"check": "door-check", "name": "door", "passive": true, "voice": "perception", "difficulty": 7},
             "emits": []
           }
         },
@@ -922,7 +954,7 @@
             "standing": "waiting",
             "passage": "yard",
             "reachedBy": [],
-            "asks": {"check": "stair-2-check", "name": "stair_2", "passive": true, "skill": "perception", "difficulty": 6},
+            "asks": {"check": "stair-2-check", "name": "stair_2", "passive": true, "voice": "perception", "difficulty": 6},
             "values": {"trust": 1},
             "results": {"stair-1-check": false, "stair-2-check": null},
             "emits": []
@@ -958,7 +990,7 @@
         {"do": "answer", "check": "echo-1-check", "succeeded": false},
         {
           "do": "reload",
-          "expect": {"asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "skill": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "echo-2-check", "name": "echo_2", "passive": true, "voice": "perception", "difficulty": 5}}
         },
         {"do": "answer", "check": "echo-2-check", "succeeded": false, "expect": {"standing": "ended", "passage": null}}
       ]
@@ -989,7 +1021,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7}
+            "asks": {"check": "door-check", "name": "door", "passive": true, "voice": "perception", "difficulty": 7}
           }
         }
       ]
@@ -1007,7 +1039,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "stair-1-check", "name": "stair_1", "passive": true, "skill": "perception", "difficulty": 5},
+            "asks": {"check": "stair-1-check", "name": "stair_1", "passive": true, "voice": "perception", "difficulty": 5},
             "results": {"stair-1-check": false}
           }
         },
@@ -1018,7 +1050,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "stair-2-check", "name": "stair_2", "passive": true, "skill": "perception", "difficulty": 6}
+            "asks": {"check": "stair-2-check", "name": "stair_2", "passive": true, "voice": "perception", "difficulty": 6}
           }
         },
         {
@@ -1026,7 +1058,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7},
+            "asks": {"check": "door-check", "name": "door", "passive": true, "voice": "perception", "difficulty": 7},
             "results": {"stair-1-check": false}
           }
         },
@@ -1049,7 +1081,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "stair-3-check", "name": "stair_3", "passive": true, "skill": "perception", "difficulty": -2.5},
+            "asks": {"check": "stair-3-check", "name": "stair_3", "passive": true, "voice": "perception", "difficulty": -2.5},
             "results": {"door-check": null}
           }
         },

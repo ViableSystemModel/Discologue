@@ -38,7 +38,7 @@ const nothing = { mutations: [], signals: [] };
 /** Whether a Response Option with this Condition can be chosen. */
 const evaluate = (condition: ConditionExpr, values = {}, results = {}) => {
   const checks = [["1", "sway"], ["2", "other"]].map(([id, name]) =>
-    ({ id, text: "", targetId: null, ...nothing, check: { id, name, skillId: "7", difficulty: 1, success: nothing, failure: nothing } }));
+    ({ id, text: "", targetId: null, ...nothing, check: { id, name, voiceId: "7", difficulty: 1, success: nothing, failure: nothing } }));
   const option = { id: "o", text: "", targetId: null, ...nothing, condition };
   const script: Script = {
     startNodeId: "a", stateVariables, voices, deletedChecks: [{ id: "4", name: "charm" }],
@@ -66,7 +66,7 @@ describe("Conditions", () => {
     expect(passes(expr, { 1: 1 })).toBe(false);
   });
 
-  it("use the latest results of Skill Checks", () => {
+  it("use the latest results of Checks", () => {
     const outcomes: CheckOutcome[] = ["notAttempted", "succeeded", "failed"];
     const met = (results: Record<string, boolean>) => outcomes.filter((outcome) => passes(went("1", outcome), {}, results));
     expect([met({}), met({ 1: true }), met({ 1: false }), met({ 2: true })]).toEqual([["notAttempted"], ["succeeded"], ["failed"], ["notAttempted"]]);
@@ -88,8 +88,8 @@ describe("Conditions", () => {
     ["a State Variable that doesn't exist", compare("99", "eq", true), "doesn't exist"],
     ["a deleted State Variable", compare("4", "eq", true), 'deleted State Variable "gone"'],
     ["one whose Voice was deleted", compare("5", "eq", 0), 'deleted State Variable "mara.trust"'],
-    ["a Skill Check that doesn't exist", went("99", "notAttempted"), "Skill Check that doesn't exist"],
-    ["a deleted Skill Check", went("4", "notAttempted"), 'deleted Skill Check "charm"'],
+    ["a Check that doesn't exist", went("99", "notAttempted"), "Check that doesn't exist"],
+    ["a deleted Check", went("4", "notAttempted"), 'deleted Check "charm"'],
     ["an operator that means nothing here", compare("2", "lt", "x"), "not valid"],
     ["a value of the wrong type", compare("1", "eq", "2"), "does not match"],
   ])("never pass with %s, not even negated or beside something true", (_what, rule, reason) => {

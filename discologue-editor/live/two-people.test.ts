@@ -1,6 +1,6 @@
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { expect, test } from "vitest";
-import { newStoredId, type ResponseOption, type SkillCheck } from "../src/domain/schema";
+import { newStoredId, type ResponseOption, type Check } from "../src/domain/schema";
 import { DbConnection } from "../src/spacetime_bindings";
 import { closers, joinTeam, openEditor, png, server, signIn, startGame, tokenFor, waitFor } from "./people";
 
@@ -107,19 +107,19 @@ test("two people write together until one of them loses access", async () => {
   for (const { page } of [olasEditor, anasEditor]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
-test("Skill Checks are written together, and never two on one Response Option", async () => {
+test("Checks are written together, and never two on one Response Option", async () => {
   const [ida, max] = await Promise.all([signIn("Ida"), signIn("Max")]);
   const { teamId, conversationId } = await startGame(ida);
   await joinTeam(ida, teamId, max);
   const [idas, maxs] = [openEditor(ida, conversationId), openEditor(max, conversationId)];
   await waitFor(() => [idas, maxs].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-  const skill = (await idas.createVoice({ name: "Rhetoric", color: "#e6bb62" }))!;
+  const voiceId = (await idas.createVoice({ name: "Rhetoric", color: "#e6bb62" }))!;
   await waitFor(() => expect(maxs.open().graph.voices).toHaveLength(1));
 
   const passageId = idas.passages()[0].id;
   const nothing = { mutations: [], signals: [] };
-  const check = (change: Partial<SkillCheck> = {}): SkillCheck =>
-    ({ id: newStoredId(), name: "sway", skillId: null, difficulty: 10, success: nothing, failure: nothing, failureTargetId: null, ...change });
+  const check = (change: Partial<Check> = {}): Check =>
+    ({ id: newStoredId(), name: "sway", voiceId: null, difficulty: 10, success: nothing, failure: nothing, failureTargetId: null, ...change });
   const option = (change: Partial<ResponseOption> = {}): ResponseOption =>
     ({ id: newStoredId(), text: "Go", targetId: null, ...nothing, ...change });
   const checksOf = (editor: typeof idas) => editor.passages()[0].options.map((each) => each.check);
@@ -132,7 +132,7 @@ test("Skill Checks are written together, and never two on one Response Option", 
 
   // Everything about one reaches the other person.
   const whole = check({
-    skillId: skill, difficulty: 12.5, failureTargetId: passageId,
+    voiceId, difficulty: 12.5, failureTargetId: passageId,
     failure: { mutations: [], signals: [{ id: "s", name: "laugh", fields: [{ name: "loud", value: true }] }] },
   });
   idas.setPassage(passageId, { options: [option({ check: whole }), option()] });
@@ -156,7 +156,7 @@ test("Skill Checks are written together, and never two on one Response Option", 
   // Whose arrived first is told, and gets it back when the other person undoes theirs.
   const [first, second] = idas.page.notes.length > 0 ? [idas, maxs] : [maxs, idas];
   expect(second.page.notes).toEqual([]);
-  expect(first.page.notes).toEqual([expect.stringMatching(/^(Ida|Max) added a Skill Check to “Go” at the same time, which replaced yours/)]);
+  expect(first.page.notes).toEqual([expect.stringMatching(/^(Ida|Max) added a Check to “Go” at the same time, which replaced yours/)]);
   const { id } = checksOf(first)[1]!;
   second.undo();
   await waitFor(() => expect(checksOf(first)[1]).toBeDefined());
@@ -181,19 +181,19 @@ test("Skill Checks are written together, and never two on one Response Option", 
   expect(first.page).toMatchObject({ notes: { length: 1 }, problem: "" });
 });
 
-test("Passive Skill Checks are written together, on Response Options and on Passages", async () => {
+test("Passive Checks are written together, on Response Options and on Passages", async () => {
   const [una, val] = await Promise.all([signIn("Una"), signIn("Val")]);
   const { teamId, conversationId } = await startGame(una);
   await joinTeam(una, teamId, val);
   const [unas, vals] = [openEditor(una, conversationId), openEditor(val, conversationId)];
   await waitFor(() => [unas, vals].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-  const skill = (await unas.createVoice({ name: "Perception", color: "#e6bb62" }))!;
+  const voiceId = (await unas.createVoice({ name: "Perception", color: "#e6bb62" }))!;
   await waitFor(() => expect(vals.open().graph.voices).toHaveLength(1));
 
   const passageId = unas.passages()[0].id;
   const nothing = { mutations: [], signals: [] };
-  const check = (name: string, change: Partial<SkillCheck> = {}): SkillCheck =>
-    ({ id: newStoredId(), name, passive: true, skillId: null, difficulty: 10, success: nothing, failure: nothing, ...change });
+  const check = (name: string, change: Partial<Check> = {}): Check =>
+    ({ id: newStoredId(), name, passive: true, voiceId: null, difficulty: 10, success: nothing, failure: nothing, ...change });
   const own = (editor: typeof unas) => editor.passages()[0].check;
   const ofOption = (editor: typeof unas) => editor.passages()[0].options[0].check;
   const settled = () => waitFor(() => {
@@ -202,8 +202,8 @@ test("Passive Skill Checks are written together, on Response Options and on Pass
   });
 
   // Nobody has chosen yet where failure leads, which isn't the same as ending the Conversation.
-  unas.setPassage(passageId, { check: check("notice", { skillId: skill }) });
-  await waitFor(() => expect(own(vals)).toMatchObject({ name: "notice", passive: true, skillId: skill }));
+  unas.setPassage(passageId, { check: check("notice", { voiceId }) });
+  await waitFor(() => expect(own(vals)).toMatchObject({ name: "notice", passive: true, voiceId }));
   expect(own(vals)!.failureTargetId).toBeUndefined();
   await settled();
   vals.setPassage(passageId, { check: { ...own(vals)!, failureTargetId: null } });
@@ -219,12 +219,12 @@ test("Passive Skill Checks are written together, on Response Options and on Pass
   await settled();
 
   // Making an Active one Passive keeps the rest, also when the other person changes that meanwhile.
-  const active = check("sway", { passive: undefined, skillId: skill, failureTargetId: passageId });
+  const active = check("sway", { passive: undefined, voiceId, failureTargetId: passageId });
   unas.setPassage(passageId, { options: [{ id: newStoredId(), text: "Go", targetId: null, ...nothing, check: active }] });
   await waitFor(() => expect(vals.passages()[0].options).toHaveLength(1));
   expect(ofOption(vals)!.passive).toBeFalsy();
   await settled();
-  const change = (editor: typeof unas, to: Partial<SkillCheck>) =>
+  const change = (editor: typeof unas, to: Partial<Check>) =>
     editor.setPassage(passageId, { options: [{ ...editor.passages()[0].options[0], check: { ...ofOption(editor)!, ...to } }] });
   change(unas, { passive: true });
   change(vals, { difficulty: 4 });
@@ -446,7 +446,7 @@ test("the tables themselves can't be read by anyone", async () => {
     });
 
   for (const token of [undefined, tokenFor("stranger")]) {
-    const tables = ["conversation", "conversation_share", "passage", "passage_option", "skill_check", "passage_text_update",
+    const tables = ["conversation", "conversation_share", "passage", "passage_option", "check", "passage_text_update",
       "presence", "voice", "state_variable", "team", "team_member", "team_invite", "game", "user", "user_identity"];
     const outcomes = await Promise.all(tables.map((table) => outcome(token, `SELECT * FROM ${table}`)));
     expect(Object.fromEntries(tables.map((table, i) => [table, outcomes[i]])))
@@ -455,7 +455,7 @@ test("the tables themselves can't be read by anyone", async () => {
   }
 });
 
-test("Conditions and State Mutations about Skill Checks are written together, also when one is deleted meanwhile", async () => {
+test("Conditions and State Mutations about Checks are written together, also when one is deleted meanwhile", async () => {
   const [kim, lou] = await Promise.all([signIn("Kim"), signIn("Lou")]);
   const { teamId, conversationId } = await startGame(kim);
   await joinTeam(kim, teamId, lou);
@@ -473,12 +473,12 @@ test("Conditions and State Mutations about Skill Checks are written together, al
   const change = (editor: typeof kims, at: number, to: Partial<ResponseOption>) =>
     editor.setPassage(passageId, { options: editor.passages()[0].options.map((each, i) => (i === at ? { ...each, ...to } : each)) });
 
-  // All at once, and before the Skill Checks that they're about.
+  // All at once, and before the Checks that they're about.
   kims.setPassage(passageId, { options: [
     option("Ask", { mutations: [{ id: "a", op: "lock", checkId: sway }], condition: { kind: "check", checkId: notice, result: "succeeded" } }),
-    option("Sway", { check: { id: sway, name: "sway", onceOnly: true, skillId: null, difficulty: 10, failureTargetId: null, success: nothing,
+    option("Sway", { check: { id: sway, name: "sway", onceOnly: true, voiceId: null, difficulty: 10, failureTargetId: null, success: nothing,
       failure: { mutations: [{ id: "b", op: "unlock", checkId: sway }], signals: [] } } }),
-    option("Notice", { check: { id: notice, name: "notice", passive: true, skillId: null, difficulty: 10, success: nothing, failure: nothing } }),
+    option("Notice", { check: { id: notice, name: "notice", passive: true, voiceId: null, difficulty: 10, success: nothing, failure: nothing } }),
   ] });
   await waitFor(() => expect(lous.passages()[0].options).toHaveLength(3));
   await settled();
@@ -488,7 +488,7 @@ test("Conditions and State Mutations about Skill Checks are written together, al
     { check: { id: notice, name: "notice" } },
   ]);
 
-  // One deletes a Skill Check while the other begins to use it.
+  // One deletes a Check while the other begins to use it.
   change(kims, 2, { check: undefined });
   change(lous, 1, { condition: { kind: "check", checkId: notice, result: "failed" } });
   await waitFor(() => expect(lous.passages()[0].options[2].check).toBeUndefined());

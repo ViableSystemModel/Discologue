@@ -30,7 +30,7 @@ import { ChoiceBar } from "./ChoiceBar";
 import { ConditionBuilder } from "./ConditionBuilder";
 import { MutationEditor } from "./MutationEditor";
 import { PassageSelect } from "./PassageSelect";
-import { SkillCheckEditor } from "./SkillCheckEditor";
+import { CheckEditor } from "./CheckEditor";
 import { Textarea } from "~/components/ui/textarea";
 import { PresenceAvatars } from "./PresenceAvatars";
 import type { NewVoice, Place, Presence, VoiceChange } from "~/backend/conversation";
@@ -527,7 +527,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
             <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
             <div class="mt-4">
-              <SkillCheckEditor
+              <CheckEditor
                 graph={props.graph}
                 passage={nodeAccessor()}
                 known={known()}
@@ -653,7 +653,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         </Textarea>
                         </PresenceField>
 
-                        {/* With an Active Skill Check, this is where success leads */}
+                        {/* With an Active Check, this is where success leads */}
                         <Show when={!option().check || option().check!.passive}>
                           <PassageSelect
                             graph={props.graph}
@@ -677,7 +677,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         />
                         </PresenceField>
 
-                        {/* One choice for a Condition and a Skill Check */}
+                        {/* One choice for a Condition and a Check */}
                         <Show when={canBeUnavailable(option())}>
                           <PresenceField place={place("hide", option().id)} presence={props.presence} onPlace={props.onPlace}>
                             <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -712,7 +712,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         />
                         </PresenceField>
 
-                        <SkillCheckEditor
+                        <CheckEditor
                           graph={props.graph}
                           passage={nodeAccessor()}
                           option={option()}

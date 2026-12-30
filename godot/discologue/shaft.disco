@@ -50,7 +50,7 @@
             "id": "55",
             "name": "see_bottom",
             "passive": true,
-            "skillId": "3",
+            "voiceId": "3",
             "difficulty": 8,
             "success": {
               "mutations": [],
@@ -85,7 +85,7 @@
         "id": "56",
         "name": "find_footing",
         "passive": true,
-        "skillId": "3",
+        "voiceId": "3",
         "difficulty": 8,
         "success": {
           "mutations": [],

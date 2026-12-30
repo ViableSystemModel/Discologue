@@ -14,7 +14,7 @@ interface ReferenceSelectProps {
 
 type Reference = { variableId: string } | { checkId: string };
 
-/** Apart from each other, as a State Variable may have the same id as a Skill Check. */
+/** Apart from each other, as a State Variable may have the same id as a Check. */
 const keyOf = (reference: Reference | null) =>
   reference === null ? "" : "checkId" in reference ? `check ${reference.checkId}` : `variable ${reference.variableId}`;
 
@@ -24,7 +24,7 @@ const GROUPS = [
   { scope: "conversation", label: "Conversation State" },
 ] as const;
 
-/** Picks what a Condition or State Mutation is about: a State Variable or a Skill Check. */
+/** Picks what a Condition or State Mutation is about: a State Variable or a Check. */
 export function ReferenceSelect(props: ReferenceSelectProps) {
   const variables = createMemo(() => usable([...props.known.variables.values()]));
   const checks = createMemo(() => usable([...props.known.checks.values()]));
@@ -41,7 +41,7 @@ export function ReferenceSelect(props: ReferenceSelectProps) {
 
   return (
     <select
-      aria-label="State Variable or Skill Check"
+      aria-label="State Variable or Check"
       value={keyOf(props.value)}
       onChange={(e) => {
         const key = e.currentTarget.value;
@@ -77,11 +77,11 @@ export function ReferenceSelect(props: ReferenceSelectProps) {
         }}
       </For>
       <Show when={checks().length > 0}>
-        <optgroup label="Skill Checks">
+        <optgroup label="Checks">
           <For each={checks()} keyed={(check) => check.id}>
             {(check) => (
               <option value={keyOf({ checkId: check().id })} selected={isPicked({ checkId: check().id })}>
-                {check().name} ({check().skillName ?? "no skill"})
+                {check().name}{check().voiceName ? ` (${check().voiceName})` : ""}
               </option>
             )}
           </For>

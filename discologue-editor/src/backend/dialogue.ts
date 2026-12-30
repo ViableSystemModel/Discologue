@@ -92,7 +92,7 @@ const COMPARE_OPS: Record<Stored.CompareOperator["tag"], CompareOp> = {
 };
 const STORED_COMPARE_OPS = invert(COMPARE_OPS);
 
-const CHECK_OUTCOMES: Record<Stored.SkillCheckResult["tag"], CheckOutcome> = {
+const CHECK_OUTCOMES: Record<Stored.CheckResult["tag"], CheckOutcome> = {
   NotAttempted: "notAttempted",
   Succeeded: "succeeded",
   Failed: "failed",
@@ -115,7 +115,7 @@ function storeRule(expr: ConditionExpr): Stored.ConditionRule {
     case "group":
       return { tag: "Group", value: { logic: { tag: expr.logic === "or" ? "Or" : "And" }, negated: expr.negate } };
     case "check":
-      return { tag: "SkillCheck", value: { skillCheckId: BigInt(expr.checkId), result: { tag: STORED_CHECK_OUTCOMES[expr.result] } } };
+      return { tag: "Check", value: { checkId: BigInt(expr.checkId), result: { tag: STORED_CHECK_OUTCOMES[expr.result] } } };
     case "compare":
       return {
         tag: "Comparison",
@@ -154,8 +154,8 @@ function readRule(rule: Stored.ConditionRule, keepRules: (rules: ConditionExpr[]
       value: rule.value.value.value,
     };
   }
-  if (rule.tag === "SkillCheck") {
-    return { kind: "check", checkId: String(rule.value.skillCheckId), result: CHECK_OUTCOMES[rule.value.result.tag] };
+  if (rule.tag === "Check") {
+    return { kind: "check", checkId: String(rule.value.checkId), result: CHECK_OUTCOMES[rule.value.result.tag] };
   }
   const rules: ConditionExpr[] = [];
   keepRules(rules);
@@ -203,7 +203,7 @@ export const readSignal = (signal: Stored.Signal): Signal => ({
   fields: signal.fields.map((field) => ({ name: field.name, value: field.value.value })),
 });
 
-// ---- Passages, Response Options and Skill Checks ----
+// ---- Passages, Response Options and Checks ----
 
 const microseconds = (at: { microsSinceUnixEpoch: bigint }) => Number(at.microsSinceUnixEpoch);
 
@@ -231,7 +231,7 @@ export function readOption(row: Stored.PassageOption): OptionRecord {
   };
 }
 
-export function readCheck(row: Stored.SkillCheck): CheckRecord {
+export function readCheck(row: Stored.Check): CheckRecord {
   return {
     owner: row.passageOptionId === undefined
       ? { of: "passage", id: String(row.passageId) }
@@ -239,7 +239,7 @@ export function readCheck(row: Stored.SkillCheck): CheckRecord {
     name: row.name,
     passive: row.passive || undefined,
     onceOnly: row.onceOnly || undefined,
-    skillId: readId(row.skill),
+    voiceId: readId(row.voiceId),
     difficulty: row.difficulty,
     failureTargetId: readFailureTarget(row.failureTarget),
     successMutations: row.successMutations.map(readMutation),
@@ -291,7 +291,7 @@ export function storeEdit(edit: Edit): Stored.Edit {
     case "option":
       return storeOptionChange(edit.id, optionChange(edit));
     case "check":
-      return { tag: "SkillCheck", value: { skillCheckId: BigInt(edit.id), change: checkChange(edit) } };
+      return { tag: "Check", value: { checkId: BigInt(edit.id), change: checkChange(edit) } };
   }
 }
 
@@ -327,7 +327,7 @@ function optionChange(edit: Extract<Edit, { of: "option" }>): Stored.ResponseOpt
   }
 }
 
-function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.SkillCheckChange {
+function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.CheckChange {
   switch (edit.field) {
     case "created":
       return { tag: "Create", value: { tag: edit.value.of === "passage" ? "Passage" : "ResponseOption", value: BigInt(edit.value.id) } };
@@ -335,7 +335,7 @@ function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.SkillCheckCha
     case "passive": return { tag: "Passive", value: edit.value ?? false };
     case "onceOnly": return { tag: "OnceOnly", value: edit.value ?? false };
     case "name": return { tag: "Name", value: edit.value };
-    case "skillId": return { tag: "Skill", value: storeId(edit.value) };
+    case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
     case "difficulty": return { tag: "Difficulty", value: edit.value };
     case "failureTargetId": return { tag: "FailureTarget", value: storeFailureTarget(edit.value) };
     case "successMutations": return { tag: "SuccessMutations", value: edit.value.map(storeMutation) };

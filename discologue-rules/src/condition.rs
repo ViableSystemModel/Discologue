@@ -11,7 +11,7 @@ pub enum Condition {
         op: CompareOp,
         value: Value,
     },
-    /// How a Skill Check of the same Conversation went the last time.
+    /// How a Check of the same Conversation went the last time.
     Check { check_id: String, result: LatestResult },
     Group { logic: Logic, negate: bool, rules: Vec<Condition> },
 }
@@ -80,7 +80,7 @@ impl Condition {
                 fits.then(|| op.compare(values.current(variable), value))
             }
             Condition::Check { check_id, result } => {
-                let check = conversation.skill_check(check_id)?;
+                let check = conversation.check(check_id)?;
                 let latest = match values.result(&check.id) {
                     None => LatestResult::NotAttempted,
                     Some(true) => LatestResult::Succeeded,

@@ -21,9 +21,9 @@ describe("computeAutoLayout", () => {
     expect(input.nodes[0].position).toEqual({ x: -1, y: -1 });
   });
 
-  it("follows both outcomes of a Skill Check", () => {
+  it("follows both outcomes of a Check", () => {
     const nothing = { mutations: [], signals: [] };
-    const check = { id: "c", name: "try", skillId: "spk", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "c" };
+    const check = { id: "c", name: "try", voiceId: "spk", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "c" };
     const start = { ...node("a", "b"), options: [{ ...node("a", "b").options[0], check }] };
     const [, b, c, orphan] = computeAutoLayout(graph([start, node("b"), node("c"), node("orphan")]), () => 100).nodes;
     expect(c.position.x).toBe(b.position.x);
@@ -32,7 +32,7 @@ describe("computeAutoLayout", () => {
 
   it("follows failure from a Passage, but not from a Passive one on a Response Option", () => {
     const nothing = { mutations: [], signals: [] };
-    const check = { id: "c", name: "try", passive: true, skillId: "spk", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "c" };
+    const check = { id: "c", name: "try", passive: true, voiceId: "spk", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "c" };
     const xs = (start: PassageNode) => computeAutoLayout(graph([start, node("b"), node("c")]), () => 100).nodes.map(({ position }) => position.x);
     const [, b, c] = xs({ ...node("a", "b"), check });
     expect(c).toBe(b);

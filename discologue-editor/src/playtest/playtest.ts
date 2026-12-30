@@ -11,7 +11,7 @@ import {
   goBack,
 } from "./rules";
 
-/** Its Condition isn't met, its Skill Check is unfinished or locked, or its Passive one failed. */
+/** Its Condition isn't met, its Check is locked, or its Passive one failed. */
 export class OptionUnavailable extends Schema.TaggedError<OptionUnavailable>()("OptionUnavailable", {
   optionId: Schema.String,
   /** Such as which part of its Condition isn't met. */
@@ -23,12 +23,12 @@ export class OptionAbsent extends Schema.TaggedError<OptionAbsent>()("OptionAbse
   optionId: Schema.String,
 }) {}
 
-/** Nothing can be chosen until the Skill Check that's asked for has a result. */
+/** Nothing can be chosen until the Check that's asked for has a result. */
 export class CheckPending extends Schema.TaggedError<CheckPending>()("CheckPending", {
   optionId: Schema.String,
 }) {}
 
-/** The Conversation isn't waiting for this Skill Check, or no longer. */
+/** The Conversation isn't waiting for this Check, or no longer. */
 export class CheckNotAsked extends Schema.TaggedError<CheckNotAsked>()("CheckNotAsked", {
   checkId: Schema.String,
 }) {}
@@ -46,7 +46,7 @@ export class ValueRefused extends Schema.TaggedError<ValueRefused>()("ValueRefus
  */
 export class Playtest extends Context.Service<Playtest, {
   choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionUnavailable | OptionAbsent | CheckPending>;
-  /** Decides how the Skill Check went that the Conversation waits for. */
+  /** Decides how the Check went that the Conversation waits for. */
   answer(script: Script, checkId: string, succeeded: boolean): Effect.Effect<Playthrough, CheckNotAsked>;
   /** Undoes a choice or a result and all those after it. The last one, unless told which. */
   goBack(index?: number): Effect.Effect<Playthrough>;
@@ -56,9 +56,9 @@ export class Playtest extends Context.Service<Playtest, {
   startAgain(script: Script): Effect.Effect<Playthrough>;
   startAt(script: Script, passageId: string): Effect.Effect<Playthrough>;
   setValue(script: Script, variableId: string, value: StateValue): Effect.Effect<Playthrough, ValueRefused>;
-  /** Gives a Skill Check a Check Lock, or takes it away. */
+  /** Gives a Check a Check Lock, or takes it away. */
   setLocked(script: Script, checkId: string, locked: boolean): Effect.Effect<Playthrough>;
-  /** Forgets how Skill Checks went, and unlocks them, too. */
+  /** Forgets how Checks went, and unlocks them, too. */
   resetValues(script: Script): Effect.Effect<Playthrough>;
   clearSignals: Effect.Effect<Playthrough>;
   /** How a playthrough stands, given how the Conversation is now. */

@@ -9,8 +9,8 @@ export type Target = {
   cardId?: string;
   optionId?: string;
   /**
-   * Whether it's where failure of a Skill Check leads, and not the option itself. Without an option,
-   * that's the Passage's own Skill Check.
+   * Whether it's where failure of a Check leads, and not the option itself. Without an option,
+   * that's the Passage's own Check.
    */
   failure?: boolean;
 };

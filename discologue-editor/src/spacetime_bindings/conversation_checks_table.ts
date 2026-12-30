@@ -10,19 +10,19 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 import {
-  UserEditEvent,
   StateMutation,
   Signal,
   FailureTarget,
+  UserEditEvent,
 } from "./types";
 
 
 export default __t.row({
-  skillCheckId: __t.u64().name("skill_check_id"),
+  checkId: __t.u64().name("check_id"),
   passageId: __t.u64().name("passage_id"),
   passageOptionId: __t.option(__t.u64()).name("passage_option_id"),
   name: __t.string(),
-  skill: __t.option(__t.u64()),
+  voiceId: __t.option(__t.u64()).name("voice_id"),
   passive: __t.bool(),
   onceOnly: __t.bool().name("once_only"),
   difficulty: __t.f64(),

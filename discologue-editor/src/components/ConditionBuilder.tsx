@@ -37,7 +37,7 @@ interface GroupEditorProps {
   onRemove?: () => void;
 }
 
-/** One comparison, of a State Variable or of the latest result of a Skill Check. */
+/** One comparison, of a State Variable or of the latest result of a Check. */
 function RuleRow(props: {
   rule: CompareExpr | CheckExpr;
   known: References;

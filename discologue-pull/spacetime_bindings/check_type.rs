@@ -11,12 +11,12 @@ use super::user_edit_event_type::UserEditEvent;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub struct SkillCheck {
-    pub skill_check_id: u64,
+pub struct Check {
+    pub check_id: u64,
     pub passage_id: u64,
     pub passage_option_id: Option<u64>,
     pub name: String,
-    pub skill: Option<u64>,
+    pub voice_id: Option<u64>,
     pub passive: bool,
     pub once_only: bool,
     pub difficulty: f64,
@@ -31,42 +31,42 @@ pub struct SkillCheck {
     pub replaced_by: Option<u64>,
 }
 
-impl __sdk::InModule for SkillCheck {
+impl __sdk::InModule for Check {
     type Module = super::RemoteModule;
 }
 
-/// Column accessor struct for the table `SkillCheck`.
+/// Column accessor struct for the table `Check`.
 ///
 /// Provides typed access to columns for query building.
-pub struct SkillCheckCols {
-    pub skill_check_id: __sdk::__query_builder::Col<SkillCheck, u64>,
-    pub passage_id: __sdk::__query_builder::Col<SkillCheck, u64>,
-    pub passage_option_id: __sdk::__query_builder::Col<SkillCheck, Option<u64>>,
-    pub name: __sdk::__query_builder::Col<SkillCheck, String>,
-    pub skill: __sdk::__query_builder::Col<SkillCheck, Option<u64>>,
-    pub passive: __sdk::__query_builder::Col<SkillCheck, bool>,
-    pub once_only: __sdk::__query_builder::Col<SkillCheck, bool>,
-    pub difficulty: __sdk::__query_builder::Col<SkillCheck, f64>,
-    pub success_mutations: __sdk::__query_builder::Col<SkillCheck, Vec<StateMutation>>,
-    pub success_signals: __sdk::__query_builder::Col<SkillCheck, Vec<Signal>>,
-    pub failure_mutations: __sdk::__query_builder::Col<SkillCheck, Vec<StateMutation>>,
-    pub failure_signals: __sdk::__query_builder::Col<SkillCheck, Vec<Signal>>,
-    pub failure_target: __sdk::__query_builder::Col<SkillCheck, FailureTarget>,
-    pub created: __sdk::__query_builder::Col<SkillCheck, UserEditEvent>,
-    pub updated: __sdk::__query_builder::Col<SkillCheck, Option<UserEditEvent>>,
-    pub deleted: __sdk::__query_builder::Col<SkillCheck, Option<UserEditEvent>>,
-    pub replaced_by: __sdk::__query_builder::Col<SkillCheck, Option<u64>>,
+pub struct CheckCols {
+    pub check_id: __sdk::__query_builder::Col<Check, u64>,
+    pub passage_id: __sdk::__query_builder::Col<Check, u64>,
+    pub passage_option_id: __sdk::__query_builder::Col<Check, Option<u64>>,
+    pub name: __sdk::__query_builder::Col<Check, String>,
+    pub voice_id: __sdk::__query_builder::Col<Check, Option<u64>>,
+    pub passive: __sdk::__query_builder::Col<Check, bool>,
+    pub once_only: __sdk::__query_builder::Col<Check, bool>,
+    pub difficulty: __sdk::__query_builder::Col<Check, f64>,
+    pub success_mutations: __sdk::__query_builder::Col<Check, Vec<StateMutation>>,
+    pub success_signals: __sdk::__query_builder::Col<Check, Vec<Signal>>,
+    pub failure_mutations: __sdk::__query_builder::Col<Check, Vec<StateMutation>>,
+    pub failure_signals: __sdk::__query_builder::Col<Check, Vec<Signal>>,
+    pub failure_target: __sdk::__query_builder::Col<Check, FailureTarget>,
+    pub created: __sdk::__query_builder::Col<Check, UserEditEvent>,
+    pub updated: __sdk::__query_builder::Col<Check, Option<UserEditEvent>>,
+    pub deleted: __sdk::__query_builder::Col<Check, Option<UserEditEvent>>,
+    pub replaced_by: __sdk::__query_builder::Col<Check, Option<u64>>,
 }
 
-impl __sdk::__query_builder::HasCols for SkillCheck {
-    type Cols = SkillCheckCols;
+impl __sdk::__query_builder::HasCols for Check {
+    type Cols = CheckCols;
     fn cols(table_name: &'static str) -> Self::Cols {
-        SkillCheckCols {
-            skill_check_id: __sdk::__query_builder::Col::new(table_name, "skill_check_id"),
+        CheckCols {
+            check_id: __sdk::__query_builder::Col::new(table_name, "check_id"),
             passage_id: __sdk::__query_builder::Col::new(table_name, "passage_id"),
             passage_option_id: __sdk::__query_builder::Col::new(table_name, "passage_option_id"),
             name: __sdk::__query_builder::Col::new(table_name, "name"),
-            skill: __sdk::__query_builder::Col::new(table_name, "skill"),
+            voice_id: __sdk::__query_builder::Col::new(table_name, "voice_id"),
             passive: __sdk::__query_builder::Col::new(table_name, "passive"),
             once_only: __sdk::__query_builder::Col::new(table_name, "once_only"),
             difficulty: __sdk::__query_builder::Col::new(table_name, "difficulty"),
@@ -83,22 +83,22 @@ impl __sdk::__query_builder::HasCols for SkillCheck {
     }
 }
 
-/// Indexed column accessor struct for the table `SkillCheck`.
+/// Indexed column accessor struct for the table `Check`.
 ///
 /// Provides typed access to indexed columns for query building.
-pub struct SkillCheckIxCols {
-    pub passage_id: __sdk::__query_builder::IxCol<SkillCheck, u64>,
-    pub skill_check_id: __sdk::__query_builder::IxCol<SkillCheck, u64>,
+pub struct CheckIxCols {
+    pub check_id: __sdk::__query_builder::IxCol<Check, u64>,
+    pub passage_id: __sdk::__query_builder::IxCol<Check, u64>,
 }
 
-impl __sdk::__query_builder::HasIxCols for SkillCheck {
-    type IxCols = SkillCheckIxCols;
+impl __sdk::__query_builder::HasIxCols for Check {
+    type IxCols = CheckIxCols;
     fn ix_cols(table_name: &'static str) -> Self::IxCols {
-        SkillCheckIxCols {
+        CheckIxCols {
+            check_id: __sdk::__query_builder::IxCol::new(table_name, "check_id"),
             passage_id: __sdk::__query_builder::IxCol::new(table_name, "passage_id"),
-            skill_check_id: __sdk::__query_builder::IxCol::new(table_name, "skill_check_id"),
         }
     }
 }
 
-impl __sdk::__query_builder::CanBeLookupTable for SkillCheck {}
+impl __sdk::__query_builder::CanBeLookupTable for Check {}

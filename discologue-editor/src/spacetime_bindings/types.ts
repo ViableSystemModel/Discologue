@@ -17,6 +17,96 @@ export const Access = __t.enum("Access", {
 });
 export type Access = __Infer<typeof Access>;
 
+export const Check = __t.object("Check", {
+  checkId: __t.u64(),
+  passageId: __t.u64(),
+  passageOptionId: __t.option(__t.u64()),
+  name: __t.string(),
+  voiceId: __t.option(__t.u64()),
+  passive: __t.bool(),
+  onceOnly: __t.bool(),
+  difficulty: __t.f64(),
+  get successMutations() {
+    return __t.array(StateMutation);
+  },
+  get successSignals() {
+    return __t.array(Signal);
+  },
+  get failureMutations() {
+    return __t.array(StateMutation);
+  },
+  get failureSignals() {
+    return __t.array(Signal);
+  },
+  get failureTarget() {
+    return FailureTarget;
+  },
+  get created() {
+    return UserEditEvent;
+  },
+  get updated() {
+    return __t.option(UserEditEvent);
+  },
+  get deleted() {
+    return __t.option(UserEditEvent);
+  },
+  replacedBy: __t.option(__t.u64()),
+});
+export type Check = __Infer<typeof Check>;
+
+// The tagged union or sum type for the algebraic type `CheckChange`.
+export const CheckChange = __t.enum("CheckChange", {
+  get Create() {
+    return CheckOwner;
+  },
+  Delete: __t.unit(),
+  Restore: __t.unit(),
+  Name: __t.string(),
+  Voice: __t.option(__t.u64()),
+  Difficulty: __t.f64(),
+  get SuccessMutations() {
+    return __t.array(StateMutation);
+  },
+  get SuccessSignals() {
+    return __t.array(Signal);
+  },
+  get FailureMutations() {
+    return __t.array(StateMutation);
+  },
+  get FailureSignals() {
+    return __t.array(Signal);
+  },
+  get FailureTarget() {
+    return FailureTarget;
+  },
+  Passive: __t.bool(),
+  OnceOnly: __t.bool(),
+});
+export type CheckChange = __Infer<typeof CheckChange>;
+
+export const CheckEdit = __t.object("CheckEdit", {
+  checkId: __t.u64(),
+  get change() {
+    return CheckChange;
+  },
+});
+export type CheckEdit = __Infer<typeof CheckEdit>;
+
+// The tagged union or sum type for the algebraic type `CheckOwner`.
+export const CheckOwner = __t.enum("CheckOwner", {
+  Passage: __t.u64(),
+  ResponseOption: __t.u64(),
+});
+export type CheckOwner = __Infer<typeof CheckOwner>;
+
+// The tagged union or sum type for the algebraic type `CheckResult`.
+export const CheckResult = __t.enum("CheckResult", {
+  NotAttempted: __t.unit(),
+  Succeeded: __t.unit(),
+  Failed: __t.unit(),
+});
+export type CheckResult = __Infer<typeof CheckResult>;
+
 // The tagged union or sum type for the algebraic type `CompareOperator`.
 export const CompareOperator = __t.enum("CompareOperator", {
   Eq: __t.unit(),
@@ -35,6 +125,14 @@ export const Condition = __t.object("Condition", {
   },
 });
 export type Condition = __Infer<typeof Condition>;
+
+export const ConditionCheck = __t.object("ConditionCheck", {
+  checkId: __t.u64(),
+  get result() {
+    return CheckResult;
+  },
+});
+export type ConditionCheck = __Infer<typeof ConditionCheck>;
 
 export const ConditionComparison = __t.object("ConditionComparison", {
   stateVariableId: __t.option(__t.u64()),
@@ -78,19 +176,11 @@ export const ConditionRule = __t.enum("ConditionRule", {
   get Comparison() {
     return ConditionComparison;
   },
-  get SkillCheck() {
-    return ConditionSkillCheck;
+  get Check() {
+    return ConditionCheck;
   },
 });
 export type ConditionRule = __Infer<typeof ConditionRule>;
-
-export const ConditionSkillCheck = __t.object("ConditionSkillCheck", {
-  skillCheckId: __t.u64(),
-  get result() {
-    return SkillCheckResult;
-  },
-});
-export type ConditionSkillCheck = __Infer<typeof ConditionSkillCheck>;
 
 export const Conversation = __t.object("Conversation", {
   conversationId: __t.u64(),
@@ -163,8 +253,8 @@ export const Edit = __t.enum("Edit", {
   get ResponseOption() {
     return ResponseOptionEdit;
   },
-  get SkillCheck() {
-    return SkillCheckEdit;
+  get Check() {
+    return CheckEdit;
   },
 });
 export type Edit = __Infer<typeof Edit>;
@@ -444,96 +534,6 @@ export const SignalField = __t.object("SignalField", {
   },
 });
 export type SignalField = __Infer<typeof SignalField>;
-
-export const SkillCheck = __t.object("SkillCheck", {
-  skillCheckId: __t.u64(),
-  passageId: __t.u64(),
-  passageOptionId: __t.option(__t.u64()),
-  name: __t.string(),
-  skill: __t.option(__t.u64()),
-  passive: __t.bool(),
-  onceOnly: __t.bool(),
-  difficulty: __t.f64(),
-  get successMutations() {
-    return __t.array(StateMutation);
-  },
-  get successSignals() {
-    return __t.array(Signal);
-  },
-  get failureMutations() {
-    return __t.array(StateMutation);
-  },
-  get failureSignals() {
-    return __t.array(Signal);
-  },
-  get failureTarget() {
-    return FailureTarget;
-  },
-  get created() {
-    return UserEditEvent;
-  },
-  get updated() {
-    return __t.option(UserEditEvent);
-  },
-  get deleted() {
-    return __t.option(UserEditEvent);
-  },
-  replacedBy: __t.option(__t.u64()),
-});
-export type SkillCheck = __Infer<typeof SkillCheck>;
-
-// The tagged union or sum type for the algebraic type `SkillCheckChange`.
-export const SkillCheckChange = __t.enum("SkillCheckChange", {
-  get Create() {
-    return SkillCheckOwner;
-  },
-  Delete: __t.unit(),
-  Restore: __t.unit(),
-  Name: __t.string(),
-  Skill: __t.option(__t.u64()),
-  Difficulty: __t.f64(),
-  get SuccessMutations() {
-    return __t.array(StateMutation);
-  },
-  get SuccessSignals() {
-    return __t.array(Signal);
-  },
-  get FailureMutations() {
-    return __t.array(StateMutation);
-  },
-  get FailureSignals() {
-    return __t.array(Signal);
-  },
-  get FailureTarget() {
-    return FailureTarget;
-  },
-  Passive: __t.bool(),
-  OnceOnly: __t.bool(),
-});
-export type SkillCheckChange = __Infer<typeof SkillCheckChange>;
-
-export const SkillCheckEdit = __t.object("SkillCheckEdit", {
-  skillCheckId: __t.u64(),
-  get change() {
-    return SkillCheckChange;
-  },
-});
-export type SkillCheckEdit = __Infer<typeof SkillCheckEdit>;
-
-// The tagged union or sum type for the algebraic type `SkillCheckOwner`.
-export const SkillCheckOwner = __t.enum("SkillCheckOwner", {
-  Passage: __t.u64(),
-  ResponseOption: __t.u64(),
-});
-export type SkillCheckOwner = __Infer<typeof SkillCheckOwner>;
-
-// The tagged union or sum type for the algebraic type `SkillCheckResult`.
-export const SkillCheckResult = __t.enum("SkillCheckResult", {
-  NotAttempted: __t.unit(),
-  Succeeded: __t.unit(),
-  Failed: __t.unit(),
-});
-export type SkillCheckResult = __Infer<typeof SkillCheckResult>;
 
 // The tagged union or sum type for the algebraic type `StateChange`.
 export const StateChange = __t.enum("StateChange", {

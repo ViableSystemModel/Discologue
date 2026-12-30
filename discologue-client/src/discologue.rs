@@ -13,7 +13,7 @@ use crate::variant::{from_variant, to_dictionary, to_variant};
 const SAVE_VERSION: i64 = 2;
 
 /// Plays Conversations, and holds the values of State Variables, and the latest results and the Check
-/// Locks of Skill Checks, for the whole playthrough.
+/// Locks of Checks, for the whole playthrough.
 /// `DiscoState` has the ids of those, and of Conversations and Voices.
 #[derive(GodotClass)]
 #[class(singleton, init, base=Object)]
@@ -35,36 +35,36 @@ struct Library {
     /// By id.
     conversations: BTreeMap<String, Gd<DiscoConversation>>,
     /// Those of every Conversation, by id.
-    skill_checks: HashMap<String, Listed>,
+    checks: HashMap<String, Listed>,
 }
 
-/// What a Skill Check belongs to.
+/// What a Check belongs to.
 struct Listed {
     conversation_id: String,
-    skill_id: Option<String>,
+    voice_id: Option<String>,
 }
 
 #[godot_api]
 impl Discologue {
-    /// A Conversation started, or goes on from a saved game. Its Passage or Skill Check comes later, so
+    /// A Conversation started, or goes on from a saved game. Its Passage or Check comes later, so
     /// there's time to connect to the signals of `run`.
     #[signal]
     pub fn conversation_started(run: Gd<DiscoRun>);
 
-    /// A Signal that a writer gave to the Response Option that was just chosen, or to how its Skill
-    /// Check went. The Conversation goes on once every function connected to this has returned.
+    /// A Signal that a writer gave to the Response Option that was just chosen, or to how its Check
+    /// went. The Conversation goes on once every function connected to this has returned.
     #[signal]
     pub fn signal_emitted(name: GString, fields: VarDictionary, run: Gd<DiscoRun>);
 
-    /// The player chose a Response Option with an Active Skill Check, the Conversation got to a Passive
+    /// The player chose a Response Option with an Active Check, the Conversation got to a Passive
     /// one, or a saved game waits for one. The Conversation waits until the game calls `answer()` on it,
-    /// now or later. A game that has Skill Checks has to connect to this. If it does so only after
+    /// now or later. A game that has Checks has to connect to this. If it does so only after
     /// loading a saved game, it may be too late for the one that's waited for, which is the run's
     /// `check`.
     #[signal]
     pub fn check_attempted(check: Gd<DiscoCheck>);
 
-    /// By a choice, by how a Skill Check went, by game code, or by loading a saved game.
+    /// By a choice, by how a Check went, by game code, or by loading a saved game.
     #[signal]
     pub fn value_changed(state_variable: GString, value: Variant);
 
@@ -133,91 +133,91 @@ impl Discologue {
         set.is_ok()
     }
 
-    /// Whether a Skill Check succeeded the last time, by id: true or false, and null when it was never
+    /// Whether a Check succeeded the last time, by id: true or false, and null when it was never
     /// attempted.
     #[func]
-    pub fn get_check_result(&mut self, skill_check: GString) -> Variant {
-        let id = skill_check.to_string();
-        if !self.library().skill_checks.contains_key(&id) {
-            refuse_unknown("Skill Check", &id);
+    pub fn get_check_result(&mut self, check: GString) -> Variant {
+        let id = check.to_string();
+        if !self.library().checks.contains_key(&id) {
+            refuse_unknown("Check", &id);
             return Variant::nil();
         }
         self.values.result(&id).map(|succeeded| succeeded.to_variant()).unwrap_or_default()
     }
 
-    /// Whether a Skill Check has a Check Lock, by id. It can't be attempted then.
+    /// Whether a Check has a Check Lock, by id. It can't be attempted then.
     #[func]
-    pub fn is_check_locked(&mut self, skill_check: GString) -> bool {
-        let id = skill_check.to_string();
-        if !self.library().skill_checks.contains_key(&id) {
-            return refuse_unknown("Skill Check", &id);
+    pub fn is_check_locked(&mut self, check: GString) -> bool {
+        let id = check.to_string();
+        if !self.library().checks.contains_key(&id) {
+            return refuse_unknown("Check", &id);
         }
         self.values.is_locked(&id)
     }
 
-    /// Gives a Skill Check a Check Lock, by id, so that it can't be attempted until it's unlocked. The
+    /// Gives a Check a Check Lock, by id, so that it can't be attempted until it's unlocked. The
     /// Conversation it belongs to doesn't have to be going on. One that waits for its answer still
-    /// takes it. Gives false when there's no such Skill Check.
+    /// takes it. Gives false when there's no such Check.
     #[func(gd_self)]
-    pub fn lock_check(mut this: Gd<Self>, skill_check: GString) -> bool {
-        Self::set_locked(&mut this, &skill_check, true)
+    pub fn lock_check(mut this: Gd<Self>, check: GString) -> bool {
+        Self::set_locked(&mut this, &check, true)
     }
 
-    /// Takes away the Check Lock of a Skill Check, by id. One that's Once Only can then be attempted
-    /// once more. Gives false when there's no such Skill Check.
+    /// Takes away the Check Lock of a Check, by id. One that's Once Only can then be attempted
+    /// once more. Gives false when there's no such Check.
     #[func(gd_self)]
-    pub fn unlock_check(mut this: Gd<Self>, skill_check: GString) -> bool {
-        Self::set_locked(&mut this, &skill_check, false)
+    pub fn unlock_check(mut this: Gd<Self>, check: GString) -> bool {
+        Self::set_locked(&mut this, &check, false)
     }
 
-    /// Locks every Skill Check in the project's Conversations, as `lock_check()` does.
+    /// Locks every Check in the project's Conversations, as `lock_check()` does.
     #[func(gd_self)]
     pub fn lock_all_checks(mut this: Gd<Self>) {
         Self::set_locks(&mut this, true, |_| true);
     }
 
-    /// Unlocks every Skill Check in the project's Conversations, also those that weren't locked together.
+    /// Unlocks every Check in the project's Conversations, also those that weren't locked together.
     #[func(gd_self)]
     pub fn unlock_all_checks(mut this: Gd<Self>) {
         Self::set_locks(&mut this, false, |_| true);
     }
 
-    /// Locks every Skill Check of a Conversation, by the id of that. Gives false when there's no such
+    /// Locks every Check of a Conversation, by the id of that. Gives false when there's no such
     /// Conversation.
     #[func(gd_self)]
     pub fn lock_checks_in(mut this: Gd<Self>, conversation: GString) -> bool {
         Self::set_locks_in(&mut this, &conversation, true)
     }
 
-    /// Unlocks every Skill Check of a Conversation, by the id of that. Gives false when there's no such
+    /// Unlocks every Check of a Conversation, by the id of that. Gives false when there's no such
     /// Conversation.
     #[func(gd_self)]
     pub fn unlock_checks_in(mut this: Gd<Self>, conversation: GString) -> bool {
         Self::set_locks_in(&mut this, &conversation, false)
     }
 
-    /// Locks every Skill Check with this skill, in all Conversations, by the id of the Voice that it
-    /// is. Gives false when there's no such Voice.
+    /// Locks every Check with this Voice, in all Conversations, by the id of the Voice.
+    /// Gives false when there's no such Voice.
     #[func(gd_self)]
-    pub fn lock_checks_of(mut this: Gd<Self>, skill: GString) -> bool {
-        Self::set_locks_of(&mut this, &skill, true)
+    pub fn lock_checks_of(mut this: Gd<Self>, voice_id: GString) -> bool {
+        Self::set_locks_of(&mut this, &voice_id, true)
     }
 
-    /// Unlocks every Skill Check with this skill, in all Conversations, by the id of the Voice that it
-    /// is. Gives false when there's no such Voice.
+    /// Unlocks every Check with this Voice, in all Conversations, by the id of the Voice.
+    /// Gives false when there's no such Voice.
     #[func(gd_self)]
-    pub fn unlock_checks_of(mut this: Gd<Self>, skill: GString) -> bool {
-        Self::set_locks_of(&mut this, &skill, false)
+    pub fn unlock_checks_of(mut this: Gd<Self>, voice_id: GString) -> bool {
+        Self::set_locks_of(&mut this, &voice_id, false)
     }
 
     /// For a new playthrough: ends every Conversation, puts every value back at its default, forgets
-    /// how Skill Checks went, and unlocks them all.
+    /// how Checks went, and unlocks them all.
     #[func(gd_self)]
     pub fn reset(mut this: Gd<Self>) {
         Self::replace(&mut this, Values::default());
     }
 
-    /// Everything a saved game needs to go on from here: values, how Skill Checks went, which are
+    /// Everything a saved game needs to go on from here: values, how Checks went, which are
     /// locked, and where each Conversation is. It can go in any kind of file, including JSON.
     #[func]
     pub fn save_data(&self) -> VarDictionary {
@@ -287,7 +287,7 @@ impl Discologue {
                 .map(|variable| (variable.id.clone(), values.current(variable).clone()))
                 .collect();
             changed.sort_by(|(one, _), (other, _)| one.cmp(other));
-            // How a Skill Check went, or a Check Lock, can change what's available too.
+            // How a Check went, or a Check Lock, can change what's available too.
             (result, changed, before != *values, runs.clone())
         };
         // All of them before the game hears of anything, so whatever it looks at then is up to date.
@@ -318,7 +318,7 @@ impl Discologue {
         if !was_loaded && this.get_signal_connection_list("check_attempted").is_empty() {
             let name = check.bind().name();
             push_error(&[format!(
-                "The Conversation waits for the Skill Check \"{name}\", but nothing in the game decides those. Connect a function to \
+                "The Conversation waits for the Check \"{name}\", but nothing in the game decides those. Connect a function to \
                  Discologue.check_attempted, and call answer(true) or answer(false) on the check it gets."
             )
             .to_variant()]);
@@ -348,10 +348,10 @@ impl Discologue {
         }
     }
 
-    fn set_locked(this: &mut Gd<Self>, skill_check: &GString, locked: bool) -> bool {
-        let id = skill_check.to_string();
-        if !this.bind_mut().library().skill_checks.contains_key(&id) {
-            return refuse_unknown("Skill Check", &id);
+    fn set_locked(this: &mut Gd<Self>, check: &GString, locked: bool) -> bool {
+        let id = check.to_string();
+        if !this.bind_mut().library().checks.contains_key(&id) {
+            return refuse_unknown("Check", &id);
         }
         Self::change(this, |_, values| values.set_locked(&id, locked));
         true
@@ -366,13 +366,13 @@ impl Discologue {
         true
     }
 
-    fn set_locks_of(this: &mut Gd<Self>, skill: &GString, locked: bool) -> bool {
-        let id = skill.to_string();
-        // One that was deleted isn't in every file, and Skill Checks that still have it can't be attempted anyway.
+    fn set_locks_of(this: &mut Gd<Self>, voice_id: &GString, locked: bool) -> bool {
+        let id = voice_id.to_string();
+        // One that was deleted isn't in every file, and has no constant in `DiscoState`.
         if this.bind_mut().library().game.voice(&id).is_none_or(|voice| voice.deleted) {
             return refuse_unknown("Voice", &id);
         }
-        Self::set_locks(this, locked, |check| check.skill_id.as_ref() == Some(&id));
+        Self::set_locks(this, locked, |check| check.voice_id.as_ref() == Some(&id));
         true
     }
 
@@ -380,7 +380,7 @@ impl Discologue {
     fn set_locks(this: &mut Gd<Self>, locked: bool, fits: impl Fn(&Listed) -> bool) {
         let found: Vec<String> = {
             let mut me = this.bind_mut();
-            me.library().skill_checks.iter().filter(|(_, check)| fits(check)).map(|(id, _)| id.clone()).collect()
+            me.library().checks.iter().filter(|(_, check)| fits(check)).map(|(id, _)| id.clone()).collect()
         };
         Self::change(this, |_, values| found.iter().for_each(|id| values.set_locked(id, locked)));
     }
@@ -431,8 +431,8 @@ impl Library {
     fn add(&mut self, conversation: &Gd<DiscoConversation>, content: &Conversation) {
         if !self.conversations.contains_key(&content.id) {
             self.game.add(&content.voices, &content.state_variables);
-            self.skill_checks.extend(content.skill_checks().map(|check| {
-                let listed = Listed { conversation_id: content.id.clone(), skill_id: check.skill_id.clone() };
+            self.checks.extend(content.checks().map(|check| {
+                let listed = Listed { conversation_id: content.id.clone(), voice_id: check.voice_id.clone() };
                 (check.id.clone(), listed)
             }));
             self.conversations.insert(content.id.clone(), conversation.clone());
@@ -471,7 +471,7 @@ fn save_place(place: &Place) -> Option<VarDictionary> {
 fn parse(data: &VarDictionary) -> Option<(Values, Vec<(String, Place)>)> {
     // JSON has only floats.
     let version = from_variant(&data.get("version")?)?;
-    // The first one had no Skill Checks, and only the id of the Passage each Conversation was at.
+    // The first one had no Checks, and only the id of the Passage each Conversation was at.
     let is_first = version == Value::Number(1.0);
     if !is_first && version != Value::Number(SAVE_VERSION as f64) {
         return None;

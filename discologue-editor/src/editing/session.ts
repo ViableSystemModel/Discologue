@@ -1,6 +1,6 @@
 import { Effect, type Fiber, Layer } from "effect";
 import type { Scene } from "../domain/schema";
-import { isNumbered } from "../domain/skill-checks";
+import { isNumbered } from "../domain/checks";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
   type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, createSceneReader,
@@ -58,7 +58,7 @@ type Change = Cell & { before: unknown; after: unknown };
 /** One thing the person did. */
 type Step =
   | { kind: "changes"; changes: Change[]; at: number }
-  /** New Passages, Response Options and Skill Checks, as they were made. */
+  /** New Passages, Response Options and Checks, as they were made. */
   | { kind: "created"; created: { of: Part; id: string; as: unknown }[] }
   /** A burst of typing. What it changed is kept with the text. */
   | { kind: "text"; of: TextOwner; id: string };
@@ -73,7 +73,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   let sending: { edits: Edit[]; texts: TextUpdate[] } | undefined;
   let past: Step[] = [];
   let future: Step[] = [];
-  /** By Skill Check: the name the person gave it, where the server put a number after it. */
+  /** By Check: the name the person gave it, where the server put a number after it. */
   const numbered = new Map<string, { asked: string; got: string }>();
 
   let mayWrite = false;
@@ -248,7 +248,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     step.kind === "changes" ? step.changes.some((change) => change.of === "check" && change.id === id)
     : step.kind === "created" && step.created.some((created) => created.of === "check" && created.id === id);
 
-  /** Says so when someone else's Skill Check took the place of one that the person worked on. */
+  /** Says so when someone else's Check took the place of one that the person worked on. */
   const noticeReplaced = (content: Content) => {
     for (const [id, { replacedBy, changedBy, owner }] of content.checks) {
       if (!replacedBy || replacedBy === server.checks.get(id)?.replacedBy || !past.concat(future).some(isIn(id))) continue;
@@ -256,11 +256,11 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       if (who === undefined) continue;
       const name = (owner.of === "option" ? texts.read("option", owner.id) : content.passages.get(owner.id)?.title ?? "").trim();
       const what = name ? `“${name}”` : `the same ${owner.of === "option" ? "Response Option" : "Passage"}`;
-      on.note(`${who} added a Skill Check to ${what} at the same time, which replaced yours. It comes back if they undo that.`);
+      on.note(`${who} added a Check to ${what} at the same time, which replaced yours. It comes back if they undo that.`);
     }
   };
 
-  /** Everything in a Passage, Response Option or Skill Check that someone could have changed. */
+  /** Everything in a Passage, Response Option or Check that someone could have changed. */
   const snapshot = (content: Content, of: Part, id: string): unknown => {
     const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<PassageRecord & OptionRecord & CheckRecord>) => rest;
     const checkAs = (checkId: string, check: CheckRecord) => ({ ...strip(check), name: askedName(checkId, check.name) });
@@ -294,11 +294,11 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     return "passageId" in record && isGone(content, "passage", record.passageId);
   };
 
-  /** Why a Skill Check can't come back, if it can't. */
+  /** Why a Check can't come back, if it can't. */
   const whyNotBack = (content: Content, id: string): string | undefined => {
     const { of, id: ownerId } = content.checks.get(id)!.owner;
     if (isGone(content, of, ownerId)) return `The ${of === "option" ? "Response Option" : "Passage"} it's in was deleted.`;
-    return findChecks(content)(of, ownerId) ? "There's another Skill Check now." : undefined;
+    return findChecks(content)(of, ownerId) ? "There's another Check now." : undefined;
   };
 
   /** Why each part of a step stays as it is. */
@@ -355,9 +355,9 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         return !reason && !!recordsOf(content, of).get(id)?.deleted;
       }
       const taker = of === "check" ? content.checks.get(id)?.replacedBy : undefined;
-      if (taker) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has replaced that Skill Check.`);
+      if (taker) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has replaced that Check.`);
       if (isGone(content, of, id)) return false;
-      const what = { passage: "Passage", option: "Response Option", check: "Skill Check" }[of];
+      const what = { passage: "Passage", option: "Response Option", check: "Check" }[of];
       if (content.entryPoint === id) skipped.push("That Passage is the Entry Point now.");
       else if (!same(snapshot(content, of, id), as)) skipped.push(`Someone else has worked on that new ${what}. You can still delete it.`);
       else return true;
@@ -542,7 +542,6 @@ const FIELD_NAMES: Record<string, string> = {
   signals: "list of Signals",
   passive: "choice between Active and Passive",
   onceOnly: "choice of Once Only",
-  skillId: "skill",
   difficulty: "difficulty",
   failureTargetId: "link for failure",
   successMutations: "list of State Mutations",

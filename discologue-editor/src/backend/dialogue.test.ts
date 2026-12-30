@@ -77,7 +77,7 @@ describe("what the server stores", () => {
     const id = "9223372036854775807";
     const passage = (change: object) => ({ tag: "Passage", value: { passageId: BigInt(id), change } });
     const option = (change: object) => ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
-    const check = (change: object) => ({ tag: "SkillCheck", value: { skillCheckId: BigInt(id), change } });
+    const check = (change: object) => ({ tag: "Check", value: { checkId: BigInt(id), change } });
     const cases: [Edit, object][] = [
       [{ of: "conversation", field: "name", value: "Pier" }, { tag: "Rename", value: "Pier" }],
       [{ of: "conversation", field: "entryPoint", value: id }, { tag: "SetEntryPoint", value: BigInt(id) }],
@@ -108,8 +108,8 @@ describe("what the server stores", () => {
       [{ of: "check", id, field: "deleted", value: true }, check({ tag: "Delete" })],
       [{ of: "check", id, field: "deleted", value: false }, check({ tag: "Restore" })],
       [{ of: "check", id, field: "name", value: "sway" }, check({ tag: "Name", value: "sway" })],
-      [{ of: "check", id, field: "skillId", value: null }, check({ tag: "Skill", value: undefined })],
-      [{ of: "check", id, field: "skillId", value: "7" }, check({ tag: "Skill", value: 7n })],
+      [{ of: "check", id, field: "voiceId", value: null }, check({ tag: "Voice", value: undefined })],
+      [{ of: "check", id, field: "voiceId", value: "7" }, check({ tag: "Voice", value: 7n })],
       [{ of: "check", id, field: "difficulty", value: 12.5 }, check({ tag: "Difficulty", value: 12.5 })],
       [{ of: "check", id, field: "failureTargetId", value: "3" }, check({ tag: "FailureTarget", value: { tag: "Passage", value: 3n } })],
       [{ of: "check", id, field: "failureTargetId", value: null }, check({ tag: "FailureTarget", value: { tag: "End" } })],

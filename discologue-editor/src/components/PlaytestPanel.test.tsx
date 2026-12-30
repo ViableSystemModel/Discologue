@@ -2,7 +2,7 @@
 import { render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
 import { expect, it, vi } from "vitest";
-import type { ConversationGraph, ResponseOption, SkillCheck } from "~/domain/schema";
+import type { ConversationGraph, ResponseOption, Check } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { DEFAULT_BINDINGS } from "~/input/bindings";
 import { BEGINNING, type Playthrough } from "~/playtest/rules";
@@ -18,10 +18,10 @@ const nothing = { mutations: [], signals: [] };
 const voices = [{ id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" }];
 const at = { voiceId: null, text: "", position: { x: 0, y: 0 } };
 
-it("says how a Skill Check went as the button says", () => {
+it("says how a Check went as the button says", () => {
   const option: ResponseOption = {
     id: "o", text: "Go", targetId: null, ...nothing,
-    check: { id: "c", name: "try", skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null },
+    check: { id: "c", name: "try", voiceId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null },
   };
   const graph: ConversationGraph = {
     ...EMPTY_GRAPH, startNodeId: "a", voices, nodes: [{ id: "a", title: "a", ...at, options: [option] }],
@@ -42,19 +42,20 @@ it("says how a Skill Check went as the button says", () => {
   stop();
 });
 
-it("says what a Passive Skill Check decides, and what became of it", () => {
-  const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
-    ({ id, name: id, passive: true, skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "a", ...change });
+it("says what a Passive Check decides, and what became of it", () => {
+  const check = (id: string, change: Partial<Check> = {}): Check =>
+    ({ id, name: id, passive: true, voiceId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "a", ...change });
   const option: ResponseOption = { id: "o", text: "Go", targetId: null, ...nothing, check: check("notice") };
   const graph: ConversationGraph = {
     ...EMPTY_GRAPH, startNodeId: "blank", voices,
     nodes: [
-      { id: "blank", title: "Blank", ...at, check: check("blank", { skillId: null }), options: [] },
+      { id: "blank", title: "Blank", ...at, check: check("shut"), options: [] },
       { id: "a", title: "Gate", ...at, check: check("enter"), options: [option] },
     ],
   };
   const shown = (...answers: [string, boolean][]) => {
-    const play = answers.reduce((now, [id, succeeded]) => answer(now, graph, id, succeeded, 0) as Playthrough, BEGINNING);
+    const start: Playthrough = { ...BEGINNING, locked: ["shut"] };
+    const play = answers.reduce((now, [id, succeeded]) => answer(now, graph, id, succeeded, 0) as Playthrough, start);
     const stop = render(() => (
       <PlaytestPanel
         graph={graph} path={play.path} now={look(play, graph)} bindings={DEFAULT_BINDINGS}
@@ -67,19 +68,41 @@ it("says what a Passive Skill Check decides, and what became of it", () => {
     stop();
     return `${text} Jump: ${jump.text}.`;
   };
-  expect(shown()).toContain("Passive Skill Check");
+  expect(shown()).toContain("Passive Check");
   expect(shown()).toContain("Jump: Not there yet.");
   expect(shown()).toContain("Decides whether “Gate” is shown.");
-  expect(shown()).toContain("this Skill Check is unfinished: blank");
+  expect(shown()).toContain("this Check is locked: shut");
   expect(shown(["enter", true])).toContain("Decides whether “Go” can be chosen in “Gate”.");
   expect(shown(["enter", true])).toContain("1: Successbefore “Gate”");
-  expect(shown(["enter", true], ["notice", false])).toContain("Locked: its Skill Check failed");
+  expect(shown(["enter", true], ["notice", false])).toContain("Locked: its Check failed");
   expect(shown(["enter", false])).toContain("led round to a Passage that was already passed over");
 });
 
-it("shows which Skill Checks are locked, and unlocks and locks them", () => {
-  const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
-    ({ id, name: id, skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "a", ...change });
+it("shows a Check without a Voice by its name", () => {
+  const option: ResponseOption = {
+    id: "o", text: "Go", targetId: null, ...nothing,
+    check: { id: "c", name: "try", voiceId: null, difficulty: 3, success: nothing, failure: nothing, failureTargetId: null },
+  };
+  const graph: ConversationGraph = { ...EMPTY_GRAPH, startNodeId: "a", voices, nodes: [{ id: "a", title: "a", ...at, options: [option] }] };
+  const [play, setPlay] = createSignal(BEGINNING);
+  const stop = render(() => (
+    <PlaytestPanel
+      graph={graph} path={play().path} now={look(play(), graph)} bindings={DEFAULT_BINDINGS}
+      onChoose={() => {}} onAnswer={() => {}} onSetLocked={() => {}} onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
+    />
+  ), document.body);
+  setPlay(choose(play(), graph, "o", 0) as Playthrough);
+  flush();
+  expect(document.querySelector("[aria-label=Check]")!.textContent).toMatch(/^Checktry · 3/);
+  setPlay(answer(play(), graph, "c", true, 0) as Playthrough);
+  flush();
+  expect(document.body.textContent).toContain("try3: Success");
+  stop();
+});
+
+it("shows which Checks are locked, and unlocks and locks them", () => {
+  const check = (id: string, change: Partial<Check> = {}): Check =>
+    ({ id, name: id, voiceId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "a", ...change });
   const graph: ConversationGraph = {
     ...EMPTY_GRAPH, startNodeId: "cellar", voices,
     nodes: [
@@ -100,12 +123,12 @@ it("shows which Skill Checks are locked, and unlocks and locks them", () => {
   const button = (name: string) =>
     [...document.querySelectorAll("button")].find((each) => (each.getAttribute("aria-label") ?? each.textContent)?.trim() === name)!;
   const press = (name: string) => { button(name).click(); flush(); };
-  expect(text()).toContain("this Skill Check is locked: enter");
-  expect(text()).toContain("Locked: its Skill Check is locked");
+  expect(text()).toContain("this Check is locked: enter");
+  expect(text()).toContain("Locked: its Check is locked");
 
-  press("Unlock the Skill Check sway");
+  press("Unlock the Check sway");
   expect(look(play(), graph).choices[0].availability.passed).toBe(true);
-  expect(button("Unlock the Skill Check sway")).toBeUndefined();
+  expect(button("Unlock the Check sway")).toBeUndefined();
 
   press("1 locked");
   expect(text()).toContain("Logic · not attempted");
@@ -113,6 +136,6 @@ it("shows which Skill Checks are locked, and unlocks and locks them", () => {
   press("Check Lock of sway");
   press("Check Lock of enter");
   expect(play().locked).toEqual(["sway"]);
-  expect(text()).toContain("Locked: its Skill Check is locked");
+  expect(text()).toContain("Locked: its Check is locked");
   stop();
 });

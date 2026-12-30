@@ -27,7 +27,7 @@ const PlaythroughFile = Schema.Struct({
           check: Schema.String,
           name: Schema.String,
           passive: Schema.Boolean,
-          skill: Schema.String,
+          voice: Schema.NullOr(Schema.String),
           difficulty: Schema.Number,
         }))),
         available: Schema.optional(Schema.Array(Schema.String)),
@@ -93,7 +93,7 @@ for (const [path, content] of Object.entries(files)) {
               check: now.asked.check.id,
               name: now.asked.check.name,
               passive: now.asked.check.passive ?? false,
-              skill: now.asked.skill.id,
+              voice: now.asked.voice?.id ?? null,
               difficulty: now.asked.check.difficulty,
             }
             : null,

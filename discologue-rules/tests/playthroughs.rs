@@ -86,7 +86,7 @@ struct Asks {
     check: String,
     name: String,
     passive: bool,
-    skill: String,
+    voice: Option<String>,
     difficulty: f64,
 }
 
@@ -208,7 +208,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
                 check: asked.check.id.clone(),
                 name: asked.check.name.clone(),
                 passive: asked.check.passive,
-                skill: asked.skill.id.clone(),
+                voice: asked.voice.map(|voice| voice.id.clone()),
                 difficulty: asked.check.difficulty,
             });
             assert_eq!(&actual, expected, "{label}");

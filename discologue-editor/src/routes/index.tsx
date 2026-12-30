@@ -43,7 +43,7 @@ import { type OpenPlaytest, createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard } from "~/errors/errors";
 import type { Playtest } from "~/playtest/playtest";
 import { type EmittedSignal, type Playthrough, BEGINNING } from "~/playtest/rules";
-import { checkNames, copyContents, relink } from "~/domain/skill-checks";
+import { checkNames, copyContents, relink } from "~/domain/checks";
 import { GraphCanvas } from "~/components/GraphCanvas";
 import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
@@ -123,7 +123,7 @@ export default function Home() {
   /** The last that led somewhere. */
   const lastStep = createMemo(() => playthrough().path.findLast((beat) =>
     beat.kind === "choice" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
-  /** The one that the playtest is at, or that a Skill Check comes before. */
+  /** The one that the playtest is at, or that a Check comes before. */
   const playedPassage = () => playing()?.asked?.passage ?? playing()?.passage;
   /** The ones to show for a moment. */
   const [emitted, setEmitted] = createSignal<ReadonlyArray<EmittedSignal>>([]);
@@ -460,7 +460,7 @@ export default function Home() {
   };
   createEffect(activeTab, (tab) => { if (tab === "playtest") void withPlaytest(() => {}); });
 
-  /** Shows the Passage that a step in the playtest led to, or that a Skill Check comes before. */
+  /** Shows the Passage that a step in the playtest led to, or that a Check comes before. */
   const arriveAt = (next: Playthrough, { look }: OpenPlaytest) => {
     setPlaythrough(next);
     const { asked, passage: current } = look(next, graph());
@@ -511,7 +511,7 @@ export default function Home() {
     if (isDoubleClick()) return;
     const result = playtest.tryPlay((playtest) => playtest.answer(graph(), checkId, succeeded));
     if (Result.isSuccess(result)) decide(result.success, playtest);
-    else showNote("This Skill Check isn't there anymore.");
+    else showNote("This Check isn't there anymore.");
   });
 
   const setLocked = (checkId: string, locked: boolean) =>

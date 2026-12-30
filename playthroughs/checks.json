@@ -1,9 +1,9 @@
 {
   "scene": {
     "schemaVersion": 5,
-    "id": "skill-checks",
-    "title": "Skill Checks",
-    "identifier": "skill_checks",
+    "id": "checks",
+    "title": "Checks",
+    "identifier": "checks",
     "subtitle": "",
     "startNodeId": "gate",
     "stateVariables": [
@@ -33,7 +33,7 @@
             "check": {
               "id": "persuade-check",
               "name": "persuade",
-              "skillId": "rhetoric",
+              "voiceId": "rhetoric",
               "difficulty": 8,
               "success": {
                 "mutations": [{"id": "won-m", "variableId": "trust", "op": "increment", "value": 5}],
@@ -55,7 +55,7 @@
             "check": {
               "id": "force-check",
               "name": "force",
-              "skillId": "rhetoric",
+              "voiceId": "rhetoric",
               "difficulty": -1.5,
               "success": {
                 "mutations": [{"id": "force-m", "variableId": "trust", "op": "set", "value": 0}],
@@ -74,7 +74,7 @@
             "check": {
               "id": "sneak-check",
               "name": "sneak",
-              "skillId": "rhetoric",
+              "voiceId": "rhetoric",
               "difficulty": 0,
               "success": {"mutations": [], "signals": []},
               "failure": {
@@ -94,7 +94,7 @@
             "check": {
               "id": "once-check",
               "name": "once",
-              "skillId": "rhetoric",
+              "voiceId": "rhetoric",
               "difficulty": 3,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -121,22 +121,22 @@
         "options": [{"id": "again", "text": "again", "targetId": "gate", "mutations": [], "signals": []}]
       },
       {
-        "id": "unfinished",
-        "title": "unfinished",
+        "id": "strangers",
+        "title": "strangers",
         "voiceId": "guard",
-        "text": "This is unfinished.",
+        "text": "This is strangers.",
         "position": {"x": 0, "y": 0},
         "options": [
           {
-            "id": "no-skill",
-            "text": "no-skill",
+            "id": "no-voice",
+            "text": "no-voice",
             "targetId": "inside",
             "mutations": [],
             "signals": [],
             "check": {
-              "id": "no-skill-check",
-              "name": "no_skill",
-              "skillId": null,
+              "id": "no-voice-check",
+              "name": "no_voice",
+              "voiceId": null,
               "difficulty": 1,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -144,15 +144,15 @@
             }
           },
           {
-            "id": "deleted-skill",
-            "text": "deleted-skill",
+            "id": "deleted-voice",
+            "text": "deleted-voice",
             "targetId": "inside",
             "mutations": [],
             "signals": [],
             "check": {
-              "id": "deleted-skill-check",
-              "name": "deleted_skill",
-              "skillId": "forgotten",
+              "id": "deleted-voice-check",
+              "name": "deleted_voice",
+              "voiceId": "forgotten",
               "difficulty": 1,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -160,22 +160,39 @@
             }
           },
           {
-            "id": "missing-skill",
-            "text": "missing-skill",
+            "id": "missing-voice",
+            "text": "missing-voice",
             "targetId": "inside",
             "condition": {"kind": "compare", "variableId": "trust", "op": "eq", "value": 1},
             "hideWhenUnmet": true,
             "mutations": [],
             "signals": [],
             "check": {
-              "id": "missing-skill-check",
-              "name": "missing_skill",
-              "skillId": "nowhere",
+              "id": "missing-voice-check",
+              "name": "missing_voice",
+              "voiceId": "nowhere",
               "difficulty": 1,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
               "failureTargetId": null
             }
+          }
+        ]
+      },
+      {
+        "id": "dead-end",
+        "title": "dead-end",
+        "voiceId": "guard",
+        "text": "This is dead-end.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "trusted",
+            "text": "trusted",
+            "targetId": "inside",
+            "condition": {"kind": "compare", "variableId": "trust", "op": "eq", "value": 99},
+            "mutations": [],
+            "signals": []
           }
         ]
       },
@@ -197,7 +214,7 @@
             "check": {
               "id": "jump-check",
               "name": "jump",
-              "skillId": "rhetoric",
+              "voiceId": "rhetoric",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -213,11 +230,11 @@
             "check": {
               "id": "climb-check",
               "name": "climb",
-              "skillId": "rhetoric",
+              "voiceId": "rhetoric",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
-              "failureTargetId": "unfinished"
+              "failureTargetId": "dead-end"
             }
           }
         ]
@@ -235,7 +252,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "skill": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "rhetoric", "difficulty": 8},
             "values": {"trust": 10},
             "results": {"persuade-check": null},
             "emits": [{"name": "spoke", "payload": {}}]
@@ -282,7 +299,7 @@
       "name": "can end the Conversation by succeeding",
       "steps": [
         {"do": "start"},
-        {"do": "choose", "option": "force", "expect": {"asks": {"check": "force-check", "name": "force", "passive": false, "skill": "rhetoric", "difficulty": -1.5}}},
+        {"do": "choose", "option": "force", "expect": {"asks": {"check": "force-check", "name": "force", "passive": false, "voice": "rhetoric", "difficulty": -1.5}}},
         {
           "do": "answer",
           "check": "force-check",
@@ -381,7 +398,7 @@
           "value": 100,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "skill": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "rhetoric", "difficulty": 8},
             "values": {"trust": 100}
           }
         },
@@ -403,16 +420,31 @@
       ]
     },
     {
-      "name": "can't be chosen while the check is unfinished",
+      "name": "can be of no Voice, or of one that's deleted or doesn't exist",
       "steps": [
         {
           "do": "startAt",
-          "passage": "unfinished",
-          "expect": {"standing": "stuck", "available": [], "locked": ["no-skill", "deleted-skill"], "hidden": ["missing-skill"]}
+          "passage": "strangers",
+          "expect": {"standing": "open", "available": ["no-voice", "deleted-voice", "missing-voice"]}
         },
-        {"do": "choose", "option": "no-skill", "expect": {"refused": "unavailable", "standing": "stuck", "asks": null}},
-        {"do": "choose", "option": "deleted-skill", "expect": {"refused": "unavailable", "standing": "stuck", "asks": null}},
-        {"do": "choose", "option": "missing-skill", "expect": {"refused": "unavailable", "standing": "stuck", "asks": null}}
+        {
+          "do": "choose",
+          "option": "no-voice",
+          "expect": {"asks": {"check": "no-voice-check", "name": "no_voice", "passive": false, "voice": null, "difficulty": 1}}
+        },
+        {"do": "answer", "check": "no-voice-check", "succeeded": true, "expect": {"passage": "inside"}},
+        {"do": "startAt", "passage": "strangers"},
+        {
+          "do": "choose",
+          "option": "deleted-voice",
+          "expect": {"asks": {"check": "deleted-voice-check", "name": "deleted_voice", "passive": false, "voice": "forgotten", "difficulty": 1}}
+        },
+        {"do": "startAt", "passage": "strangers"},
+        {
+          "do": "choose",
+          "option": "missing-voice",
+          "expect": {"asks": {"check": "missing-voice-check", "name": "missing_voice", "passive": false, "voice": null, "difficulty": 1}}
+        }
       ]
     },
     {
@@ -452,7 +484,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "skill": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "rhetoric", "difficulty": 8},
             "values": {"trust": 10},
             "emits": []
           }
@@ -497,7 +529,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "ledge",
-            "asks": {"check": "jump-check", "name": "jump", "passive": false, "skill": "rhetoric", "difficulty": 5}
+            "asks": {"check": "jump-check", "name": "jump", "passive": false, "voice": "rhetoric", "difficulty": 5}
           }
         },
         {"do": "answer", "check": "jump-check", "succeeded": true, "expect": {"passage": "inside", "results": {"jump-check": true}}}
@@ -527,7 +559,7 @@
           "succeeded": false,
           "expect": {
             "standing": "stuck",
-            "passage": "unfinished",
+            "passage": "dead-end",
             "reachedBy": [{"check": "climb-check", "succeeded": false}],
             "available": []
           }

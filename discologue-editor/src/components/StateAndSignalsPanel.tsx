@@ -292,7 +292,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
               type="button"
               class="inline-flex items-center gap-1 font-mono text-sm text-bone-300 hover:text-brass-400"
               onClick={() => props.onResetValues()}
-              title="Put every value in the playtest back at its default, and forget the results and Check Locks of Skill Checks"
+              title="Put every value in the playtest back at its default, and forget the results and Check Locks of Checks"
             >
               <RotateCcw class="h-3.5 w-3.5" />
               Reset
@@ -421,7 +421,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
         <section class="space-y-2.5 border-t border-bone-300/12 pt-4">
           <div class="flex items-center gap-1.5">
             <Dices class="h-4 w-4 text-bone-200" />
-            <h3 class="font-mono text-sm font-medium tracking-[0.1em] text-bone-100 uppercase">Skill Checks</h3>
+            <h3 class="font-mono text-sm font-medium tracking-[0.1em] text-bone-100 uppercase">Checks</h3>
             <span class="rounded-[2px] bg-ink-800 px-1.5 py-0.5 font-mono text-sm text-bone-300">
               {checksOf(props.graph.nodes).length}
             </span>

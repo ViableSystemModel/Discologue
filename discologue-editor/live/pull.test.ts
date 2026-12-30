@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { type ConversationGraph, newStoredId, type Outcome, type ResponseOption, type SkillCheck } from "../src/domain/schema";
+import { type ConversationGraph, newStoredId, type Outcome, type ResponseOption, type Check } from "../src/domain/schema";
 import { closers, joinTeam, openEditor, png, server, signIn, startGame, waitFor } from "./people";
 
 /** Built by `./discocli check-live`. */
@@ -21,15 +21,15 @@ function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph
     signals: signals.map(({ id: _, ...signal }) => signal),
   });
   // A game does the same when nobody chose where failure leads as when it ends the Conversation.
-  const skillCheck = (check?: SkillCheck) =>
+  const pulled = (check?: Check) =>
     check && { ...check, failureTargetId: check.failureTargetId ?? null, success: outcome(check.success), failure: outcome(check.failure) };
-  const option = ({ check, ...rest }: ResponseOption) => ({ ...rest, ...outcome(rest), check: skillCheck(check) });
+  const option = ({ check, ...rest }: ResponseOption) => ({ ...rest, ...outcome(rest), check: pulled(check) });
   return {
     conversation: JSON.parse(JSON.stringify({
       schemaVersion: 5, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
       stateVariables: stateVariables.filter((variable) => variable.scope === "conversation" && !variable.deleted),
       voices: [],
-      nodes: nodes.map(({ position: _, check, ...node }) => ({ ...node, check: skillCheck(check), options: node.options.map(option) })),
+      nodes: nodes.map(({ position: _, check, ...node }) => ({ ...node, check: pulled(check), options: node.options.map(option) })),
     })),
     stateVariables: JSON.parse(JSON.stringify(stateVariables.filter((variable) => variable.scope !== "conversation" && !variable.deleted))),
     voices,
@@ -101,14 +101,14 @@ test("a Pull has everything that the editor shows", async () => {
         option(newStoredId(), {
           targetId: second,
           check: {
-            id: steer, name: "steer_clear", onceOnly: true, skillId: mara, difficulty: 12.5, failureTargetId: deleted,
+            id: steer, name: "steer_clear", onceOnly: true, voiceId: mara, difficulty: 12.5, failureTargetId: deleted,
             success: { mutations: [{ id: "d", variableId: trust, op: "set", value: 4 }], signals: [] },
             failure: { mutations: [{ id: "h", op: "unlock", checkId: steer }], signals: [{ id: "t", name: "crash", fields: [{ name: "loud", value: true }] }] },
           },
         }),
         option(newStoredId(), {
           check: {
-            id: newStoredId(), name: "unfinished", passive: true, skillId: gone, difficulty: 0, failureTargetId: null,
+            id: newStoredId(), name: "forgotten", passive: true, voiceId: gone, difficulty: 0, failureTargetId: null,
             success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
           },
         }),
@@ -118,7 +118,7 @@ test("a Pull has everything that the editor shows", async () => {
       {
         id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, options: [],
         check: {
-          id: notice, name: "notice", passive: true, onceOnly: true, skillId: mara, difficulty: 6, failureTargetId: first,
+          id: notice, name: "notice", passive: true, onceOnly: true, voiceId: mara, difficulty: 6, failureTargetId: first,
           success: { mutations: [], signals: [] },
           failure: { mutations: [{ id: "e", variableId: trust, op: "set", value: 0 }], signals: [] },
         },
@@ -126,13 +126,13 @@ test("a Pull has everything that the editor shows", async () => {
       {
         id: third, title: "Third", voiceId: null, text: "", position: { x: 5, y: 6 }, options: [],
         check: {
-          id: newStoredId(), name: "nowhere_yet", passive: true, skillId: null, difficulty: 6,
+          id: newStoredId(), name: "nowhere_yet", passive: true, voiceId: null, difficulty: 6,
           success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
         },
       },
       { id: deleted, title: "Deleted", voiceId: unused, text: "Nobody reads this.", position: { x: 3, y: 4 }, options: [
         option(newStoredId(), {
-          check: { id: buried, name: "buried", skillId: mara, difficulty: 1, failureTargetId: null, success: nothing, failure: nothing },
+          check: { id: buried, name: "buried", voiceId: mara, difficulty: 1, failureTargetId: null, success: nothing, failure: nothing },
         }),
       ] },
     ],

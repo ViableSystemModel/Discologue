@@ -32,18 +32,18 @@ pub struct ConditionComparison {
 }
 
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq)]
-pub enum SkillCheckResult {
+pub enum CheckResult {
     NotAttempted,
     Succeeded,
     Failed,
 }
 
-/// How a Skill Check of the same Conversation went the last time.
+/// How a Check of the same Conversation went the last time.
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
-pub struct ConditionSkillCheck {
+pub struct ConditionCheck {
     /// It may be a deleted one, which leaves the Response Option unavailable until it's restored.
-    pub skill_check_id: u64,
-    pub result: SkillCheckResult,
+    pub check_id: u64,
+    pub result: CheckResult,
 }
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
@@ -56,7 +56,7 @@ pub struct ConditionGroup {
 pub enum ConditionRule {
     Group(ConditionGroup),
     Comparison(ConditionComparison),
-    SkillCheck(ConditionSkillCheck),
+    Check(ConditionCheck),
 }
 
 /// A rule, and the group it's in, as a position in the same list. That group always comes earlier.
@@ -79,7 +79,7 @@ pub enum StateChange {
     Set(StateValue),
     Increment(f64),
     Toggle,
-    /// Gives a Skill Check of the same Conversation a Check Lock. Changes nothing while that's deleted.
+    /// Gives a Check of the same Conversation a Check Lock. Changes nothing while that's deleted.
     Lock(u64),
     Unlock(u64),
 }
@@ -87,7 +87,7 @@ pub enum StateChange {
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct StateMutation {
     pub id: String,
-    /// Empty while unfinished, which changes nothing, and when it's about a Skill Check.
+    /// Empty while unfinished, which changes nothing, and when it's about a Check.
     pub state_variable_id: Option<u64>,
     pub change: StateChange,
 }
@@ -128,7 +128,7 @@ pub struct PassageOption {
     /// Only shown.
     pub tone_tag: Option<String>,
 
-    /// Where success leads when it has a Skill Check. Empty when it ends the Conversation. It stays when the Passage it leads to is deleted, so that
+    /// Where success leads when it has a Check. Empty when it ends the Conversation. It stays when the Passage it leads to is deleted, so that
     /// restoring that one repairs it.
     pub target_passage_id: Option<u64>,
 

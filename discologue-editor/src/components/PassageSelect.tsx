@@ -22,7 +22,7 @@ interface PassageSelectProps {
 /** Stands for ending the Conversation, as no Passage has this id. */
 const END = "end";
 
-/** Where a Response Option or an outcome of its Skill Check leads. */
+/** Where a Response Option or an outcome of its Check leads. */
 export function PassageSelect(props: PassageSelectProps) {
   return (
     <div class="flex items-center gap-2">

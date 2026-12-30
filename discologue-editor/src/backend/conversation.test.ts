@@ -29,7 +29,7 @@ const fake = vi.hoisted(() => {
   };
   const connect = () => {
     const db = {
-      openConversation: table(), conversationPassages: table(), conversationPassageOptions: table(), conversationSkillChecks: table(),
+      openConversation: table(), conversationPassages: table(), conversationPassageOptions: table(), conversationChecks: table(),
       conversationEditors: table(), conversationVoices: table(), conversationStateVariables: table(),
       conversationPresence: table(), passageText: table(),
     };

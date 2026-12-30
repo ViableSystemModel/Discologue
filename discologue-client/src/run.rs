@@ -11,17 +11,17 @@ use crate::passage::DiscoPassage;
 use crate::variant::to_dictionary;
 
 /// A Conversation that's going on, from `Discologue.start()`. It pauses at each Passage until the
-/// game calls `choose()`, `go_to()` or `end()`, and at each Skill Check until the game answers it.
+/// game calls `choose()`, `go_to()` or `end()`, and at each Check until the game answers it.
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
 pub struct DiscoRun {
     #[var(no_set)]
     conversation: Gd<DiscoConversation>,
-    /// The current one. Null while a Skill Check comes before the first, when it no longer exists, and
+    /// The current one. Null while a Check comes before the first, when it no longer exists, and
     /// once the Conversation has ended.
     #[var(no_set)]
     passage: Option<Gd<DiscoPassage>>,
-    /// The Skill Check that it waits for, from when the game is asked for it. Null when it doesn't.
+    /// The Check that it waits for, from when the game is asked for it. Null when it doesn't.
     /// Until the game has answered it, `passage` has no options, and is still the one before when the
     /// check comes before the next.
     #[var(get, no_set)]
@@ -41,7 +41,7 @@ pub struct DiscoRun {
 
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
-    /// The game hasn't had the first Passage or Skill Check yet, or those of a saved game. It gets it
+    /// The game hasn't had the first Passage or Check yet, or those of a saved game. It gets it
     /// once it had time to connect to `passage_arrived`. Until then, values may still change what comes
     /// of where it starts `from`.
     Starting { from: Place, loaded: bool },
@@ -49,7 +49,7 @@ enum Phase {
     /// Paused, but something changed that the game hasn't heard of yet. Until it does, values may still
     /// change what comes of where it was, `from`.
     Updated { from: Place },
-    /// The game is getting the Signals of what was chosen or of how a Skill Check went, and may still
+    /// The game is getting the Signals of what was chosen or of how a Check went, and may still
     /// change values that what's next depends on.
     Leaving { to: Place },
     Over,
@@ -57,12 +57,12 @@ enum Phase {
 
 #[godot_api]
 impl DiscoRun {
-    /// The Conversation pauses at another Passage. One whose Skill Check failed never gets here.
+    /// The Conversation pauses at another Passage. One whose Check failed never gets here.
     #[signal]
     pub fn passage_arrived(passage: Gd<DiscoPassage>);
 
     /// Something changed which Response Options can be chosen while the Conversation is paused, or the
-    /// game answered a Skill Check that decides that. Gives the same Passage again, as it is now.
+    /// game answered a Check that decides that. Gives the same Passage again, as it is now.
     #[signal]
     pub fn options_changed(passage: Gd<DiscoPassage>);
 
@@ -75,8 +75,8 @@ impl DiscoRun {
     pub fn ended();
 
     /// Selects a Response Option of the current Passage, by id. Its State Mutations apply, then the
-    /// game gets its Signals, and then the next Passage arrives or the game is asked for a Skill
-    /// Check. Gives false, and changes nothing, when it can't be chosen.
+    /// game gets its Signals, and then the next Passage arrives or the game is asked for a Check.
+    /// Gives false, and changes nothing, when it can't be chosen.
     #[func(gd_self)]
     pub fn choose(mut this: Gd<Self>, option_id: GString) -> bool {
         Self::arrive_first(&mut this);
@@ -103,9 +103,8 @@ impl DiscoRun {
         true
     }
 
-    /// Goes straight to a Passage, by id, whose own Skill Check comes first as always. Applies and
-    /// emits nothing by itself. Gives false, and changes nothing, while the Conversation waits for a
-    /// Skill Check.
+    /// Goes straight to a Passage, by id, whose own Check comes first as always. Applies and
+    /// emits nothing by itself. Gives false, and changes nothing, while the Conversation waits for a Check.
     #[func(gd_self)]
     pub fn go_to(mut this: Gd<Self>, passage_id: GString) -> bool {
         if this.bind().phase == Phase::Over {
@@ -146,7 +145,7 @@ impl DiscoRun {
         self.phase == Phase::Over
     }
 
-    /// Not before the game was asked for it. Otherwise one that starts to listen for Skill Checks and
+    /// Not before the game was asked for it. Otherwise one that starts to listen for Checks and
     /// looks for one that already waits would get the same one twice.
     #[func]
     fn get_check(&self) -> Option<Gd<DiscoCheck>> {
@@ -179,7 +178,7 @@ impl DiscoRun {
         }
     }
 
-    /// The Passage and the Skill Check know their run, so they'd keep each other in memory.
+    /// The Passage and the Check know their run, so they'd keep each other in memory.
     pub fn let_go(&mut self) {
         self.passage = None;
         self.check = None;
@@ -250,7 +249,7 @@ impl DiscoRun {
         }
     }
 
-    /// After values, results or Check Locks changed. That may also be what a Passive Skill Check that
+    /// After values, results or Check Locks changed. That may also be what a Passive Check that
     /// wasn't attempted yet needed. The game hears of it later, in `announce_update`.
     pub fn update(&mut self) {
         let from = match &self.phase {
@@ -300,7 +299,7 @@ impl DiscoRun {
             };
             let checks = || {
                 let results = led_here.iter().filter_map(|result| {
-                    let check = self.content.skill_checks().find(|check| check.id == result.check_id)?;
+                    let check = self.content.checks().find(|check| check.id == result.check_id)?;
                     Some(DiscoCheck::new(check, Some(result.succeeded), run.clone(), game))
                 });
                 results.collect()
@@ -311,7 +310,7 @@ impl DiscoRun {
     }
 }
 
-const WAITING: &str = "The Conversation waits for a Skill Check. Call answer() on the run's check first.";
+const WAITING: &str = "The Conversation waits for a Check. Call answer() on the run's check first.";
 
 fn refuse(reason: &str) -> bool {
     push_error(&[reason.to_variant()]);

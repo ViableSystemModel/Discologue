@@ -5,9 +5,9 @@ use super::passage::passage__view;
 use super::passage_option::{Signal, StateMutation};
 use crate::user_edit_event::UserEditEvent;
 
-/// What a Skill Check is on. Each has one at most.
+/// What a Check is on. Each has one at most.
 #[derive(SpacetimeType, Clone, Copy, Debug, PartialEq)]
-pub enum SkillCheckOwner {
+pub enum CheckOwner {
     Passage(u64),
     ResponseOption(u64),
 }
@@ -27,11 +27,11 @@ pub enum FailureTarget {
 /// Passage before it arrives, which it then does if it succeeds, and that of a Response Option to see
 /// whether it's available.
 #[derive(Clone)]
-#[table(accessor = skill_check)]
-pub struct SkillCheck {
+#[table(accessor = check)]
+pub struct Check {
     /// Made up at random by whoever creates it, like a Passage's. Saved games know it by this.
     #[primary_key]
-    pub skill_check_id: u64,
+    pub check_id: u64,
 
     #[index(btree)]
     pub passage_id: u64,
@@ -42,9 +42,8 @@ pub struct SkillCheck {
     /// What game code calls it. Unique within the Conversation, except among deleted ones.
     pub name: String,
 
-    /// The Voice that is the skill. Empty while unfinished, which leaves the Response Option
-    /// unavailable, or goes the way of failure for a Passage.
-    pub skill: Option<u64>,
+    /// Such as the skill that it takes. Empty unless the writer picks one.
+    pub voice_id: Option<u64>,
 
     /// Always true for a Passage's own.
     pub passive: bool,
@@ -72,15 +71,15 @@ pub struct SkillCheck {
 
     pub deleted: Option<UserEditEvent>,
 
-    /// The Skill Check that was added to the same thing at the same time by someone else,
+    /// The Check that was added to the same thing at the same time by someone else,
     /// if that's why this one is deleted. Whoever undoes adding that one brings this one back.
     pub replaced_by: Option<u64>,
 }
 
-/// The Skill Checks in all of a Conversation's Passages. Includes deleted ones, since they can be
+/// The Checks in all of a Conversation's Passages. Includes deleted ones, since they can be
 /// restored.
-#[view(accessor = conversation_skill_checks, public)]
-pub fn conversation_skill_checks(ctx: &ViewContext, conversation_id: u64) -> Vec<SkillCheck> {
+#[view(accessor = conversation_checks, public)]
+pub fn conversation_checks(ctx: &ViewContext, conversation_id: u64) -> Vec<Check> {
     if read_conversation(ctx, conversation_id).is_none() {
         return vec![];
     }
@@ -88,6 +87,6 @@ pub fn conversation_skill_checks(ctx: &ViewContext, conversation_id: u64) -> Vec
         .passage()
         .conversation_id()
         .filter(conversation_id)
-        .flat_map(|passage| ctx.db.skill_check().passage_id().filter(passage.passage_id))
+        .flat_map(|passage| ctx.db.check().passage_id().filter(passage.passage_id))
         .collect()
 }

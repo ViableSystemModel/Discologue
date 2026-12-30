@@ -10,7 +10,7 @@ mod passage;
 mod passage_option;
 mod scene;
 mod sharing;
-mod skill_check;
+mod check;
 mod text;
 
 pub use access::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_conversation, write_passage};
@@ -19,4 +19,4 @@ pub use access::{NO_ACCESS, access_to, find_conversation, game_of, read_conversa
 pub(crate) use passage::{Passage, passage as PassageTable};
 
 #[cfg(test)]
-pub use {edit::*, passage::*, passage_option::*, scene::*, sharing::*, skill_check::*, text::*};
+pub use {edit::*, passage::*, passage_option::*, scene::*, sharing::*, check::*, text::*};

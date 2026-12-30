@@ -60,7 +60,7 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
         let views = [
             "conversation_passages",
             "conversation_passage_options",
-            "conversation_skill_checks",
+            "conversation_checks",
             "conversation_voices",
             "conversation_state_variables",
         ];
@@ -85,9 +85,9 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
         options.entry(option.passage_id).or_default().push(option);
     }
     // By the Passage, and by the Response Option when it isn't the Passage's own.
-    let mut checks: HashMap<(u64, Option<u64>), SkillCheck> = connection
+    let mut checks: HashMap<(u64, Option<u64>), Check> = connection
         .db()
-        .conversation_skill_checks()
+        .conversation_checks()
         .iter()
         .filter(|check| check.deleted.is_none())
         .map(|check| ((check.passage_id, check.passage_option_id), check))

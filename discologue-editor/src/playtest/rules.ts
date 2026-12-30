@@ -4,12 +4,12 @@ import {
   type Outcome,
   type PassageNode,
   type ResponseOption,
-  type SkillCheck,
+  type Check,
   type StateValue,
   type Voice,
   buildReferences,
   explainUnmet,
-  skillOf,
+  voiceOf,
 } from "../domain/schema";
 import { same } from "../editing/content";
 import type { Module, Obstacle, Seen, Step } from "./module";
@@ -26,7 +26,7 @@ export type Script = Pick<ConversationGraph, "startNodeId" | "nodes" | "voices" 
 /** Values by State Variable id. */
 export type Values = Readonly<Record<string, StateValue>>;
 
-/** Whether each Skill Check that was attempted succeeded the last time, by its id. */
+/** Whether each Check that was attempted succeeded the last time, by its id. */
 export type Results = Readonly<Record<string, boolean>>;
 
 export type CheckResult = { checkId: string; succeeded: boolean };
@@ -36,7 +36,7 @@ export type Spot =
   | { kind: "start" }
   | Place;
 
-export type Place = Visit | { kind: "end"; skipped: ReadonlyArray<Skipped>; wentRound: boolean };
+export type Place = Visit | { kind: "end"; skipped: ReadonlyArray<string>; wentRound: boolean };
 
 /** Being at a Passage, or on the way to it. */
 export type Visit = {
@@ -47,7 +47,7 @@ export type Visit = {
   /** Until it has: the Passage that arrived before it, if one did. */
   before: string | null;
   /**
-   * The Skill Checks that led from there to here, in order. That can be an Active one, and then the
+   * The Checks that led from there to here, in order. That can be an Active one, and then the
    * own ones of Passages, of which all but the last failed.
    */
   ledHere: ReadonlyArray<CheckResult>;
@@ -55,11 +55,9 @@ export type Visit = {
   tried: ReadonlyArray<CheckResult>;
   /** Waits for the result of this one. It was chosen with its Response Option, unless it's Passive. */
   asks: { checkId: string; chosen: boolean } | null;
-  /** The Skill Checks that kept their Passage from being shown without being attempted. */
-  skipped: ReadonlyArray<Skipped>;
+  /** The names of the locked Checks that kept their Passage from being shown without being attempted. */
+  skipped: ReadonlyArray<string>;
 };
-
-export type Skipped = { name: string; why: "unfinished" | "locked" };
 
 /** On the way to a Passage, without anything having led there. */
 export const toward = (passageId: string): Visit =>
@@ -72,7 +70,7 @@ export type EmittedSignal = {
   payload: Record<string, StateValue>;
   /** In milliseconds since 1970. */
   time: number;
-  /** What the Response Option says, or the title of the Passage that a Skill Check came before. */
+  /** What the Response Option says, or the title of the Passage that a Check came before. */
   from: string;
 };
 
@@ -89,7 +87,7 @@ export type ChoiceBeat = {
   before: Moment;
 };
 
-/** How a Skill Check went, which is a step of its own, so that it can be taken back on its own. */
+/** How a Check went, which is a step of its own, so that it can be taken back on its own. */
 export type CheckBeat = CheckResult & {
   kind: "check";
   passive: boolean;
@@ -99,8 +97,8 @@ export type CheckBeat = CheckResult & {
   /** What the Response Option says, or the Passage's title. */
   from: string;
   name: string;
-  skillName: string;
-  skillColor: string;
+  voiceName?: string;
+  voiceColor?: string;
   difficulty: number;
   emitted: ReadonlyArray<EmittedSignal>;
   before: Moment;
@@ -114,8 +112,8 @@ export type State = {
   values: Values;
   results: Results;
   /**
-   * The ids of the Skill Checks with a Check Lock. Like results, they stay when someone deletes the
-   * Skill Check, who may restore it.
+   * The ids of the Checks with a Check Lock. Like results, they stay when someone deletes the
+   * Check, who may restore it.
    */
   locked: ReadonlyArray<string>;
 };
@@ -151,7 +149,7 @@ export const clearSignals = (play: Playthrough): Playthrough => ({
 
 /**
  * - `open`: waits for a choice.
- * - `waiting`: waits for the result of a Skill Check. Nothing can be chosen until then.
+ * - `waiting`: waits for the result of a Check. Nothing can be chosen until then.
  * - `stuck`: every Response Option is unavailable. The Conversation is still paused, and what
  *   happens next is up to the game.
  * - `ended`: the last Response Option ended it, or the Passage has none.
@@ -164,15 +162,16 @@ export type Choice = {
   /** Whether it can be chosen, and why not. */
   availability: { passed: boolean; reason?: string };
   /** Set when a Check Lock is all that's in the way. */
-  lockedCheck?: SkillCheck;
+  lockedCheck?: Check;
   /** The player doesn't see it at all. One that's neither available nor hidden is shown as locked. */
   hidden: boolean;
 };
 
-/** A Skill Check that needs a result. */
+/** A Check that needs a result. */
 export type Asked = {
-  check: SkillCheck;
-  skill: Voice;
+  check: Check;
+  /** Also one that's deleted. */
+  voice?: Voice;
   /** What it belongs to. Without a Response Option, that's the Passage itself. */
   passage: PassageNode;
   option?: ResponseOption;
@@ -181,7 +180,7 @@ export type Asked = {
 export type Look = {
   standing: Standing;
   /**
-   * Null at the end. While a Skill Check comes before a Passage, that's still the one that arrived
+   * Null at the end. While a Check comes before a Passage, that's still the one that arrived
    * last, or null if there's none.
    */
   passageId: string | null;
@@ -190,7 +189,7 @@ export type Look = {
   choices: ReadonlyArray<Choice>;
   /** Only while waiting. */
   asked?: Asked;
-  skipped: ReadonlyArray<Skipped>;
+  skipped: ReadonlyArray<string>;
   /** It ended because failure led round again. */
   wentRound: boolean;
 } & State;
@@ -199,15 +198,14 @@ export type Look = {
 export type Refusal =
   | { refused: "unavailable"; reason: string }
   | { refused: "absent" }
-  /** Nothing can be chosen until the Skill Check has a result. */
+  /** Nothing can be chosen until the Check has a result. */
   | { refused: "waiting" }
-  /** It isn't waiting for this Skill Check, or no longer. */
+  /** It isn't waiting for this Check, or no longer. */
   | { refused: "unasked" };
 
 const OBSTACLES: Record<Exclude<Obstacle, "condition">, string> = {
-  unfinished: "its Skill Check has no skill",
-  failed: "its Skill Check failed",
-  locked: "its Skill Check is locked",
+  failed: "its Check failed",
+  locked: "its Check is locked",
 };
 
 const placeOf = (play: Playthrough, script: Script): Place => (play.at.kind === "start" ? toward(script.startNodeId) : play.at);
@@ -282,7 +280,7 @@ export function createRules(module: Module["Service"]) {
     setValue: (play: Playthrough, script: Script, variableId: string, value: StateValue) =>
       change(play, script, { do: "set", variableId, value }),
 
-    /** Gives a Skill Check a Check Lock, or takes it away. */
+    /** Gives a Check a Check Lock, or takes it away. */
     setLocked: (play: Playthrough, script: Script, checkId: string, locked: boolean): Playthrough =>
       change(play, script, { do: "setLocked", checkId, locked }) ?? play,
 
@@ -290,7 +288,7 @@ export function createRules(module: Module["Service"]) {
     resetValues: (play: Playthrough, script: Script): Playthrough => change(play, script, { do: "reset" }) ?? play,
 
     /**
-     * Selects a Response Option of the current Passage. With an Active Skill Check, the Conversation then
+     * Selects a Response Option of the current Passage. With an Active Check, the Conversation then
      * waits.
      */
     choose(play: Playthrough, script: Script, optionId: string, now: number): Playthrough | Refusal {
@@ -313,12 +311,12 @@ export function createRules(module: Module["Service"]) {
       });
     },
 
-    /** Says how the Skill Check went that the Conversation waits for. */
+    /** Says how the Check went that the Conversation waits for. */
     answer(play: Playthrough, script: Script, checkId: string, succeeded: boolean, now: number): Playthrough | Refusal {
       const { asked } = look(play, script);
       if (asked?.check.id !== checkId) return { refused: "unasked" };
 
-      const { check, skill, passage, option } = asked;
+      const { check, voice, passage, option } = asked;
       const from = option ? option.text : passage.title;
       return take(play, script, { do: "answer", checkId, succeeded }, from, now, {
         checkId,
@@ -329,8 +327,8 @@ export function createRules(module: Module["Service"]) {
         passageId: passage.id,
         optionId: option?.id,
         name: check.name,
-        skillName: skill.name,
-        skillColor: skill.color,
+        voiceName: voice?.name,
+        voiceColor: voice?.color,
         difficulty: check.difficulty,
       });
     },
@@ -359,5 +357,5 @@ function askedIn({ asked }: Seen, script: Script): Asked | undefined {
   const passage = passageIn(script, asked.passageId)!;
   const option = passage.options.find(({ id }) => id === asked.optionId);
   const check = (option ?? passage).check!;
-  return { check, skill: skillOf(check, script.voices)!, passage, option };
+  return { check, voice: voiceOf(check, script.voices), passage, option };
 }

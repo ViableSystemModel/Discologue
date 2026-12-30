@@ -32,12 +32,12 @@ export type KnownVariable = StateVariable & { readonly label: string };
 /** By id, and including deleted ones. */
 export type VariableMap = ReadonlyMap<string, KnownVariable>;
 
-/** A Skill Check of the Conversation, as far as it matters to what refers to it. */
+/** A Check of the Conversation, as far as it matters to what refers to it. */
 export type KnownCheck = {
   readonly id: string;
   readonly name: string;
-  /** Missing while it has no skill. */
-  readonly skillName?: string;
+  /** Missing when it has none. */
+  readonly voiceName?: string;
   readonly deleted?: boolean;
 };
 
@@ -65,7 +65,7 @@ export type CompareExpr = typeof CompareExprSchema.Type;
 export const CheckOutcomeSchema = Schema.Literals(["notAttempted", "succeeded", "failed"]);
 export type CheckOutcome = typeof CheckOutcomeSchema.Type;
 
-/** How a Skill Check of the same Conversation went the last time. */
+/** How a Check of the same Conversation went the last time. */
 export const CheckExprSchema = Schema.Struct({
   kind: Schema.Literal("check"),
   checkId: Schema.String,
@@ -195,10 +195,10 @@ export function variableLabel(variableId: string | null, variables: VariableMap)
   return variable.deleted ? `${variable.label} (deleted)` : variable.label;
 }
 
-/** The same for a Skill Check. */
+/** The same for a Check. */
 export function checkLabel(checkId: string, checks: References["checks"]): string {
   const check = checks.get(checkId);
-  if (!check) return "missing Skill Check";
+  if (!check) return "missing Check";
   return check.deleted ? `${check.name} (deleted)` : check.name;
 }
 
@@ -221,10 +221,10 @@ export function formatCondition(expr: ConditionExpr | undefined, known: Referenc
   return expr.negate ? `NOT (${inner})` : inner;
 }
 
-/** What a Condition is about, by the ids of State Variables and Skill Checks. */
+/** What a Condition is about, by the ids of State Variables and Checks. */
 export type Facts = {
   readonly values: Readonly<Record<string, StateValue>>;
-  /** Whether each Skill Check that was attempted succeeded the last time. */
+  /** Whether each Check that was attempted succeeded the last time. */
   readonly results: Readonly<Record<string, boolean>>;
 };
 
@@ -258,7 +258,7 @@ function whyUnmet(expr: ConditionExpr, { rules }: Verdict, facts: Facts, known: 
     .join(expr.logic === "and" ? " & " : " | ");
 }
 
-/** Given whether a Skill Check succeeded the last time. */
+/** Given whether a Check succeeded the last time. */
 export const outcomeOf = (succeeded: boolean | undefined): CheckOutcome =>
   succeeded === undefined ? "notAttempted" : succeeded ? "succeeded" : "failed";
 
@@ -267,8 +267,8 @@ function findObstacles(expr: ConditionExpr, known: References): string[] {
   if (expr.kind === "group") return expr.rules.flatMap((rule) => findObstacles(rule, known));
   if (expr.kind === "check") {
     const check = known.checks.get(expr.checkId);
-    if (!check) return ["Condition uses a Skill Check that doesn't exist."];
-    return check.deleted ? [`Condition uses the deleted Skill Check "${check.name}".`] : [];
+    if (!check) return ["Condition uses a Check that doesn't exist."];
+    return check.deleted ? [`Condition uses the deleted Check "${check.name}".`] : [];
   }
   if (expr.variableId === null) return ["Condition rule is missing a State Variable."];
   const variable = known.variables.get(expr.variableId);

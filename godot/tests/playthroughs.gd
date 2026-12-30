@@ -2,7 +2,7 @@ extends "res://tests/tests.gd"
 ## Plays every file in `playthroughs/`, at the root of the repository. Its README describes them.
 
 var emitted := []
-## The latest attempt at each Skill Check, by its id.
+## The latest attempt at each Check, by its id.
 var attempts := {}
 
 
@@ -52,7 +52,7 @@ func _play(conversation: DiscoConversation, content_id: String, steps: Array, ab
 				run.end()
 				run = await _start(conversation)
 			"startAt":
-				# A game can't do that once it was asked for a Skill Check, or after the end. But it can load.
+				# A game can't do that once it was asked for a Check, or after the end. But it can load.
 				var can_load := run.check != null or run.has_ended()
 				worked = run.go_to(step.passage)
 				if can_load and not worked:
@@ -89,7 +89,7 @@ func _play(conversation: DiscoConversation, content_id: String, steps: Array, ab
 		_check(run, expected, label)
 
 
-## Until the game has had the first Passage or Skill Check.
+## Until the game has had the first Passage or Check.
 func _start(conversation: DiscoConversation) -> DiscoRun:
 	var run := Discologue.start(conversation)
 	await get_tree().process_frame
@@ -126,7 +126,7 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 		var asked = {
 			"check": check.id,
 			"name": check.name,
-			"skill": check.skill.id,
+			"voice": check.voice.id if check.voice else null,
 			"difficulty": check.difficulty,
 			"passive": check.is_passive,
 		} if check else null
