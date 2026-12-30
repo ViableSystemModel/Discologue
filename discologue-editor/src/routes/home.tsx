@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { Show as ClerkShow } from "clerk-solidjs";
 import { ArrowUpRight, FolderPlus, Gamepad2, MessageSquarePlus, Users } from "@lucide/solid";
 import { PageShell } from "~/components/PageShell";
+import { ErrorNote } from "~/components/StatusNote";
 import {
   formatRelativeTime,
   readRecentConversations,
@@ -21,7 +22,7 @@ export default function LandingPage() {
 
   /** With their current names, and without any that can't be opened any more. */
   const hydratedRecents = createMemo(() => {
-    if (!workspace.ready()) return recents().map((item) => ({ ...item, gameName: item.gameName ?? "Game" }));
+    if (!workspace.loaded()) return recents().map((item) => ({ ...item, gameName: item.gameName ?? "Game" }));
     return recents().flatMap((item) => {
       const live = workspace.conversations().find((c) => String(c.conversationId) === item.conversationId);
       if (!live) return [];
@@ -43,6 +44,8 @@ export default function LandingPage() {
       title="Recent conversations"
       subtitle="Jump back into scenes you’ve opened recently, or browse their game and team."
     >
+      <ErrorNote message={workspace.error()} />
+
       <div class="flex flex-wrap gap-2">
         <a
           href="/games/new"
@@ -154,7 +157,7 @@ export default function LandingPage() {
             </div>
             <Show
               when={workspace.games().length > 0}
-              fallback={<p class="text-sm text-bone-400">No games yet.</p>}
+              fallback={<p class="text-sm text-bone-400">{workspace.loaded() ? "No games yet." : ""}</p>}
             >
               <ul class="flex flex-col gap-1.5">
                 <For each={workspace.games()}>
@@ -187,7 +190,7 @@ export default function LandingPage() {
             </div>
             <Show
               when={myTeams().length > 0}
-              fallback={<p class="text-sm text-bone-400">No teams yet.</p>}
+              fallback={<p class="text-sm text-bone-400">{workspace.loaded() ? "No teams yet." : ""}</p>}
             >
               <ul class="flex flex-col gap-1.5">
                 <For each={myTeams()}>

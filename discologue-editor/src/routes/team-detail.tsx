@@ -60,7 +60,9 @@ export default function TeamDetailPage() {
           when={team()}
           fallback={
             <div class="rounded-[2px] border border-bone-300/18 bg-ink-900/80 p-6 text-sm text-bone-300">
-              {workspace.ready() ? "This Team doesn’t exist or you don’t have access to it." : "Loading Team from SpacetimeDB…"}
+              {workspace.loaded()
+                ? "This Team doesn’t exist or you don’t have access to it."
+                : workspace.error() ? "This Team couldn’t be loaded." : "Loading Team from SpacetimeDB…"}
             </div>
           }
         >
@@ -92,7 +94,7 @@ export default function TeamDetailPage() {
                       <Show when={game()?.owned}>
                         <Button
                           type="button"
-                          disabled={joining.busy()}
+                          disabled={!workspace.ready() || joining.busy()}
                           onClick={join}
                           class="h-9 w-fit rounded-[2px] border border-brass-400/65 bg-brass-500/25 px-4 font-mono text-xs font-medium text-brass-400 hover:bg-brass-500/35"
                         >
@@ -110,7 +112,7 @@ export default function TeamDetailPage() {
                     empty="No conversations yet."
                   >
                     {(conversation) => (
-                      <ShareControl conversation={conversation()} teams={workspace.teams()} run={workspace.run} />
+                      <ShareControl conversation={conversation()} workspace={workspace} />
                     )}
                   </ConversationList>
                 </Show>
@@ -191,7 +193,7 @@ function MemberSection(props: { members: MyTeamMember[]; canManage: boolean; wor
                   >
                     <select
                       aria-label={`Role of ${member().label}`}
-                      disabled={task.busy()}
+                      disabled={!props.workspace.ready() || task.busy()}
                       onChange={(e) => void changeRole(member(), e.currentTarget)}
                       class="h-8 rounded-[2px] border border-bone-300/25 bg-ink-900 px-2 font-mono text-xs text-bone-100 outline-none focus:border-brass-400/65 disabled:opacity-50"
                     >
@@ -207,7 +209,7 @@ function MemberSection(props: { members: MyTeamMember[]; canManage: boolean; wor
                   <Show when={member().isMe || props.canManage}>
                     <button
                       type="button"
-                      disabled={task.busy()}
+                      disabled={!props.workspace.ready() || task.busy()}
                       onClick={() => remove(member())}
                       class="inline-flex h-8 items-center gap-1 rounded-[2px] border border-vermilion-400/40 bg-vermilion-500/10 px-2.5 font-mono text-xs text-vermilion-400 transition hover:bg-vermilion-500/20 disabled:opacity-50"
                     >
@@ -356,7 +358,7 @@ function InviteSection(props: { teamId: bigint; workspace: Workspace }) {
                     </button>
                     <button
                       type="button"
-                      disabled={task.busy()}
+                      disabled={!props.workspace.ready() || task.busy()}
                       onClick={() => {
                         const { inviteId } = invite();
                         void task.run(

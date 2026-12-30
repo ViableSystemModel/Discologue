@@ -37,7 +37,9 @@ export default function GameDetailPage() {
           when={game()}
           fallback={
             <div class="rounded-[2px] border border-bone-300/18 bg-ink-900/80 p-6 text-sm text-bone-300">
-              {workspace.ready() ? "This Game doesn’t exist or you don’t have access to it." : "Loading Game from SpacetimeDB…"}
+              {workspace.loaded()
+                ? "This Game doesn’t exist or you don’t have access to it."
+                : workspace.error() ? "This Game couldn’t be loaded." : "Loading Game from SpacetimeDB…"}
             </div>
           }
         >

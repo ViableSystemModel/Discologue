@@ -364,6 +364,26 @@ async function startLine() {
   };
 }
 
+test("the pages for Games and Teams catch up after a broken connection", async () => {
+  const line = await startLine();
+  const [ira, jon] = await Promise.all([signIn("Ira", line.uri), signIn("Jon")]);
+  const { teamId } = await startGame(ira);
+  await joinTeam(ira, teamId, jon);
+  const names = () => ira.view.data.conversations.map(({ name }) => name).sort();
+  // Twice, as the second time starts from another connection than the first.
+  for (const [name, expected] of [["Pier", ["Dockside", "Pier"]], ["Gate", ["Dockside", "Gate", "Pier"]]] as const) {
+    line.cut();
+    await waitFor(() => expect(ira.view.problem).toBe("The connection was lost. Reconnecting…"));
+    await jon.ask.createConversation({ teamId, name });
+    await expect(ira.ask.createGame({ name: "Too soon" })).rejects.toThrow("Not connected");
+    line.mend();
+    await waitFor(() => expect(ira.view.problem).toBe(""));
+    expect(names()).toEqual(expected);
+  }
+  await ira.ask.createConversation({ teamId, name: "Attic" });
+  await waitFor(() => expect(names()).toContain("Attic"));
+});
+
 test("work goes on through a broken connection", async () => {
   const [di, ed] = await Promise.all([signIn("Di"), signIn("Ed")]);
   const { teamId, conversationId } = await startGame(di);

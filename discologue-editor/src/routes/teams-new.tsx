@@ -58,7 +58,7 @@ export default function NewTeamPage() {
 
       <ClerkShow when="signed-in">
         <Show
-          when={!workspace.ready() || ownedGames().length > 0}
+          when={!workspace.loaded() || ownedGames().length > 0}
           fallback={
             <div class="flex flex-col gap-4 rounded-[2px] border border-bone-300/18 bg-ink-900/90 p-6">
               <p class="text-sm text-bone-200">Create a game first. It comes with its first Team.</p>
@@ -114,7 +114,7 @@ export default function NewTeamPage() {
 
           <div class="flex items-center justify-between gap-3 pt-1">
             <span class="font-mono text-xs text-bone-400">
-              {workspace.ready() ? "Connected to SpacetimeDB" : "Connecting to SpacetimeDB…"}
+              {workspace.connection()}
             </span>
             <Button
               type="submit"
