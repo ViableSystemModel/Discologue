@@ -2,7 +2,7 @@
 import { createRouter } from "@solidjs/router";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationGraph, PassageNode, ResponseOption, Check } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import Editor from "./index";
@@ -18,17 +18,19 @@ vi.mock("~/lib/account", () => ({
 let graph: ConversationGraph;
 /** Shows the graph as it is now, as when someone else changed it. */
 let tell = () => {};
+/** Whether something isn't saved yet, and what comes of waiting for it. */
+let unsaved: Promise<"saved" | "refused" | "unsaved"> | undefined;
 vi.mock("~/backend/conversation", () => ({
   openConversation: (_of: unknown, on: { changed: (opened: unknown) => void }) => {
     const access = { tag: "Write" };
     tell = () => on.changed({
-      phase: "open", graph, canEdit: true, saving: "saved", canUndo: false, canRedo: false,
+      phase: "open", graph, canEdit: true, saving: "saved", canUndo: false, canRedo: false, unsaved: !!unsaved,
       info: { conversationId: 1n, gameId: 1n, teamId: 1n, name: "Harbor", access, gameAccess: access },
     });
     queueMicrotask(tell);
     return {
       change: (make: (graph: ConversationGraph) => Partial<ConversationGraph>) => { graph = { ...graph, ...make(graph) }; tell(); },
-      undo() {}, redo() {}, setProfile() {}, setPlace() {}, flush() {}, close() {},
+      undo() {}, redo() {}, setProfile() {}, setPlace() {}, flush() {}, close() {}, settle: async () => unsaved ?? "saved",
     };
   },
 }));
@@ -73,6 +75,7 @@ const nothing = { mutations: [], signals: [] };
 beforeEach(() => {
   graph = { ...EMPTY_GRAPH, title: "Harbor" };
   localStorage.clear();
+  unsaved = undefined;
   history.replaceState(null, "", "/?conversationId=1");
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
@@ -316,4 +319,83 @@ it("doesn't start in a Conversation that someone opened while the playtest was l
   arrive();
   await appears("Restart");
   expect(find("[role=tabpanel]").textContent).toContain("Elsewhere");
+});
+
+describe("leaving", () => {
+  const asks = (answer: boolean) => {
+    const confirm = vi.fn(() => answer);
+    vi.stubGlobal("confirm", confirm);
+    return confirm;
+  };
+  const leave = async () => {
+    find('a[href="/"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    flush();
+  };
+  const isHere = () => location.search === "?conversationId=1";
+  const wouldAsk = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+  it("asks nothing when all is saved, or is a moment later", async () => {
+    const confirm = asks(false);
+    await load();
+    expect(wouldAsk()).toBe(false);
+    let settle!: (outcome: "saved") => void;
+    unsaved = new Promise((resolve) => { settle = resolve; });
+    tell();
+    flush();
+    expect(wouldAsk()).toBe(true);
+    await leave();
+    expect(isHere()).toBe(true);
+    settle("saved");
+    await vi.waitFor(() => expect(isHere()).toBe(false));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks before it loses what can't be saved", async () => {
+    const stays = asks(false);
+    await load();
+    unsaved = Promise.resolve("unsaved");
+    tell();
+    flush();
+    await leave();
+    expect(stays).toHaveBeenCalledTimes(1);
+    expect(isHere()).toBe(true);
+    const goes = asks(true);
+    await leave();
+    expect(goes).toHaveBeenCalledTimes(1);
+    expect(isHere()).toBe(false);
+  });
+
+  it("stays when the server refused something, as only this page says so", async () => {
+    const confirm = asks(true);
+    await load();
+    unsaved = Promise.resolve("refused");
+    tell();
+    flush();
+    await leave();
+    expect(isHere()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks once when they try twice, and only after the browser is back from Back", async () => {
+    const confirm = asks(false);
+    await load();
+    let settle!: (outcome: "unsaved") => void;
+    unsaved = new Promise((resolve) => { settle = resolve; });
+    tell();
+    flush();
+    await leave();
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+    const arrive = (by: number) => {
+      history.replaceState({ _depth: history.state._depth + by }, "");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+    arrive(-1);
+    expect(go).toHaveBeenCalledWith(1);
+    settle("unsaved");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(confirm).not.toHaveBeenCalled();
+    arrive(1);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+  });
 });

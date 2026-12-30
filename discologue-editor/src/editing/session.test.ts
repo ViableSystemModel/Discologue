@@ -473,8 +473,9 @@ describe("while a save is under way", () => {
     await pause();
     expect(ana.passage("1")).toMatchObject({ title: "Waiting", text: "Waiting", voiceId: null });
     expect(ola.notes).toEqual(["This couldn't be saved: This Voice isn't in this Game."]);
-    expect(flushed).toHaveBeenCalled();
+    expect(flushed).toHaveBeenCalledWith(false);
     expect(server.sent).toBe(2);
+    expect(await ola.flush()).toBe(true);
   });
 
   it("drops what waits when Write is gone, and asks only once", async () => {
@@ -535,11 +536,12 @@ describe("saving everything now", () => {
 
   it("waits for the connection", async () => {
     ola.setConnected(false);
+    expect(ola.status()).toMatchObject({ saving: "reconnecting", unsaved: false });
     ola.setPassage("1", { title: "Typed" });
     const flushed = vi.fn();
     void ola.flush().then(flushed);
     await pause();
-    expect([server.sent, flushed.mock.calls.length]).toEqual([0, 0]);
+    expect([server.sent, flushed.mock.calls.length, ola.status().unsaved]).toEqual([0, 0, true]);
     ola.setConnected(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(ana.passage("1").title).toBe("Typed");

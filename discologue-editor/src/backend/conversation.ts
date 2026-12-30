@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Option } from "effect";
 import type { ConversationGraph, Definitions, Scene, StateValue, StateVariableScope, StateVariableType } from "../domain/schema";
 import { EMPTY_GRAPH } from "../domain/seed";
 import type { Content } from "../editing/content";
@@ -90,13 +90,15 @@ export type ConversationSession = Pick<EditingSession, "change" | "restorePassag
   setProfile: (profile: Profile) => void;
   /** Saves what's still waiting now, and not after the person stops typing. */
   flush: () => void;
+  /** What came of the last changes, after waiting a moment for them unless the connection is gone. */
+  settle: () => Promise<"saved" | "refused" | "unsaved">;
   /** Lets go of the Conversation, once what's still waiting is saved. */
   close: () => void;
 };
 
 const PRESENCE_COLORS = ["#e6bb62", "#73c7e8", "#c29bf2", "#ed8973"];
 
-/** How long closing may take to save the last changes. */
+/** How long leaving may take to save the last changes. */
 const LAST_SAVE_MS = 3000;
 
 /** What the SDK says when a call's connection broke, before or after the server got it. */
@@ -355,6 +357,8 @@ export function openConversation(
     }));
   };
 
+  const lastSave = Effect.promise(async () => editing?.flush() ?? true);
+
   const canWrite = () => info?.access.tag === "Write";
 
   /** The server decides. This only avoids asking for what it would refuse. */
@@ -443,10 +447,16 @@ export function openConversation(
       if (connected && !closed) sendProfile(connection, next);
     },
     flush: () => void editing?.flush(),
+    settle: async () => {
+      const { unsaved, saving } = editing?.status() ?? {};
+      if (!unsaved) return "saved";
+      if (saving !== "saving") return "unsaved";
+      const isKept = await runtime.runPromise(lastSave.pipe(Effect.timeoutOption(LAST_SAVE_MS)));
+      return Option.match(isKept, { onNone: () => "unsaved", onSome: (isKept) => (isKept ? "saved" : "refused") });
+    },
     close: () => {
       if (closed) return;
       closed = true;
-      const lastSave = Effect.promise(async () => editing?.flush());
       runtime.runFork(lastSave.pipe(
         Effect.timeoutOption(LAST_SAVE_MS),
         Effect.ensuring(Effect.sync(() => editing?.close())),
