@@ -49,7 +49,7 @@ pub struct Check {
     /// Always true for a Passage's own.
     pub passive: bool,
 
-    /// It gets a Check Lock as soon as it was attempted.
+    /// It can be attempted only once in a playthrough, whatever unlocks it.
     pub once_only: bool,
 
     /// What it means is up to the game.
