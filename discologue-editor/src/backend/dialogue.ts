@@ -210,6 +210,17 @@ export function readOption(row: Stored.PassageOption): OptionRecord {
   };
 }
 
+/**
+ * In the order they were made, which the server doesn't promise. Yjs holds on to an update until
+ * what it builds on has arrived, so many of them out of order take very long to apply.
+ */
+export const readTextUpdates = (rows: Iterable<Stored.PassageText>): TextUpdate[] =>
+  [...rows]
+    .sort((a, b) => Number(a.updateId - b.updateId))
+    .map((row) => row.passageOptionId === undefined
+      ? { of: "passage", id: String(row.passageId), update: row.update }
+      : { of: "option", id: String(row.passageOptionId), update: row.update });
+
 const readKept = (row: { created: Stored.UserEditEvent; updated?: Stored.UserEditEvent; deleted?: Stored.UserEditEvent }) => ({
   deleted: row.deleted !== undefined,
   changedBy: String((row.deleted ?? row.updated ?? row.created).by),
