@@ -9,12 +9,13 @@ import {
   clearSignals,
   goBack,
   resetValues,
+  setLocked,
   setValue,
   startAgain,
   startAt,
 } from "./rules";
 
-/** Its Condition isn't met, its Skill Check is unfinished, or its Passive one failed. */
+/** Its Condition isn't met, its Skill Check is unfinished or locked, or its Passive one failed. */
 export class OptionUnavailable extends Schema.TaggedError<OptionUnavailable>()("OptionUnavailable", {
   optionId: Schema.String,
   /** Such as which part of its Condition isn't met. */
@@ -59,6 +60,9 @@ export class Playtest extends Context.Service<Playtest, {
   startAgain(script: Script): Effect.Effect<Playthrough>;
   startAt(script: Script, passageId: string): Effect.Effect<Playthrough>;
   setValue(script: Script, variableId: string, value: StateValue): Effect.Effect<Playthrough, ValueRefused>;
+  /** Gives a Skill Check a Check Lock, or takes it away. */
+  setLocked(script: Script, checkId: string, locked: boolean): Effect.Effect<Playthrough>;
+  /** Forgets how Skill Checks went, and unlocks them, too. */
   resetValues(script: Script): Effect.Effect<Playthrough>;
   clearSignals: Effect.Effect<Playthrough>;
 }>()("discologue/playtest/Playtest") {
@@ -90,6 +94,7 @@ export class Playtest extends Context.Service<Playtest, {
           const next = setValue(yield* Ref.get(playthrough), script, variableId, value);
           return next ? yield* update(() => next) : yield* new ValueRefused({ variableId, value });
         }),
+        setLocked: (script, checkId, locked) => update((play) => setLocked(play, script, checkId, locked)),
         resetValues: (script) => update((play) => resetValues(play, script)),
         clearSignals: update(clearSignals),
       });

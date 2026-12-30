@@ -4,7 +4,7 @@ import {
   type GraphDiagnostic,
   type PassageNode,
   type ResponseOption,
-  buildVariableMap,
+  buildReferences,
   effectsOf,
   getAllowedMutationOps,
   isValueValid,
@@ -27,7 +27,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const deletedPassages = new Map(graph.deletedPassages.map((passage) => [passage.id, passage]));
   const voices = new Map(graph.voices.map((voice) => [voice.id, voice]));
-  const variables = buildVariableMap(graph);
+  const known = buildReferences(graph);
 
   if (!nodeIds.has(graph.startNodeId)) {
     diagnostics.push({
@@ -147,8 +147,19 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         });
       }
 
+      if (check?.passive && check.onceOnly) {
+        diagnostics.push({
+          ...at,
+          id: `once-${key}`,
+          severity: "warning",
+          message: `Skill Check "${check.name}" in "${node.title}" is Passive and Once Only, so players may use up its only attempt without knowing. After that, ${
+            isOwn ? "they never see that Passage again" : "its option is unavailable from the next visit on"
+          }, even if it succeeded.`,
+        });
+      }
+
       if (opt.condition) {
-        const condErrors = validateCondition(opt.condition, variables);
+        const condErrors = validateCondition(opt.condition, known);
         condErrors.forEach((msg, idx) => {
           diagnostics.push({
             ...at,
@@ -160,6 +171,19 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       }
 
       for (const mutation of effectsOf(opt).flatMap(({ mutations }) => mutations)) {
+        if ("checkId" in mutation) {
+          const target = known.checks.get(mutation.checkId);
+          if (target && !target.deleted) continue;
+          diagnostics.push({
+            ...at,
+            id: `undef-check-${key}-${mutation.id}`,
+            severity: "error",
+            message: target
+              ? `State Mutation in "${node.title}" uses the deleted Skill Check "${target.name}".`
+              : `State Mutation in "${node.title}" uses a Skill Check that doesn't exist.`,
+          });
+          continue;
+        }
         if (mutation.variableId === null) {
           diagnostics.push({
             ...at,
@@ -169,7 +193,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
           });
           continue;
         }
-        const variable = variables.get(mutation.variableId);
+        const variable = known.variables.get(mutation.variableId);
         if (!variable || variable.deleted) {
           diagnostics.push({
             ...at,

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { ConversationGraphSchema, StateValueSchema } from "../domain/schema";
-import { type Choice, type Playthrough, BEGINNING, answer, choose, look, setValue, startAgain, startAt } from "./rules";
+import { type Choice, type Playthrough, BEGINNING, answer, choose, look, setLocked, setValue, startAgain, startAt } from "./rules";
 
 /** What `playthroughs/README.md` describes. */
 const PlaythroughFile = Schema.Struct({
@@ -9,7 +9,7 @@ const PlaythroughFile = Schema.Struct({
   playthroughs: Schema.Array(Schema.Struct({
     name: Schema.String,
     steps: Schema.Array(Schema.Struct({
-      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "answer", "set", "reload", "loadOld"]),
+      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "answer", "set", "lock", "unlock", "reload", "loadOld"]),
       passage: Schema.optional(Schema.String),
       option: Schema.optional(Schema.String),
       variable: Schema.optional(Schema.String),
@@ -32,6 +32,7 @@ const PlaythroughFile = Schema.Struct({
         hidden: Schema.optional(Schema.Array(Schema.String)),
         values: Schema.optional(Schema.Record(Schema.String, StateValueSchema)),
         results: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.Boolean))),
+        checkLocks: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
         emits: Schema.optional(Schema.Array(Schema.Struct({
           name: Schema.String,
           payload: Schema.Record(Schema.String, StateValueSchema),
@@ -54,13 +55,15 @@ function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refu
     case "choose": return choose(play, scene, step.option!, 0);
     case "answer": return answer(play, scene, step.check!, step.succeeded!, 0);
     case "set": return setValue(play, scene, step.variable!, step.value!) ?? { refused: "value" };
+    case "lock": return setLocked(play, scene, step.check!, true);
+    case "unlock": return setLocked(play, scene, step.check!, false);
     // The playtest is never saved, but it does have to consist of plain data.
     case "reload": return JSON.parse(JSON.stringify(play));
-    case "loadOld": return { ...play, at: { kind: "passage", id: step.passage!, arrived: true, ledHere: [], tried: [] }, results: {}, path: [] };
+    case "loadOld": return { ...play, at: { kind: "passage", id: step.passage!, arrived: true, ledHere: [], tried: [] }, results: {}, locked: [], path: [] };
   }
 }
 
-it("finds the files", () => expect(Object.keys(files).length).toBeGreaterThanOrEqual(6));
+it("finds the files", () => expect(Object.keys(files).length).toBeGreaterThanOrEqual(12));
 
 for (const [path, content] of Object.entries(files)) {
   // Anything the format doesn't have, such as a misspelt field, would otherwise go unchecked.
@@ -96,6 +99,7 @@ for (const [path, content] of Object.entries(files)) {
           hidden: optionsThat(({ hidden }) => hidden),
           values: Object.fromEntries(Object.keys(expected.values ?? {}).map((id) => [id, now.values[id]])),
           results: Object.fromEntries(Object.keys(expected.results ?? {}).map((id) => [id, play.results[id] ?? null])),
+          checkLocks: Object.fromEntries(Object.keys(expected.checkLocks ?? {}).map((id) => [id, play.locked.includes(id)])),
           emits: emitted.map(({ name, payload }) => ({ name, payload })),
         };
         const checked = Object.fromEntries(Object.entries(actual).filter(([field]) => field in expected));

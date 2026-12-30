@@ -1,10 +1,11 @@
 import { readableAccent } from "~/lib/theme";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { AlertTriangle, Check, Database, Dices, Eye, EyeOff, Filter, Lock, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
-import { type ConversationGraph, buildVariableMap, formatCondition, formatMutationSummary, skillOf } from "~/domain/schema";
+import { AlertTriangle, Check, Database, Dices, Eye, EyeOff, Filter, Lock, LockOpen, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
+import { type ConversationGraph, buildReferences, checksOf, formatCondition, formatMutationSummary, skillOf } from "~/domain/schema";
 import type { Action } from "~/input/actions";
 import { type Bindings, isMac, titled } from "~/input/bindings";
 import type { Beat, Look } from "~/playtest/rules";
+import { CheckList } from "./CheckList";
 import { Portrait } from "./Portrait";
 
 interface PlaytestPanelProps {
@@ -15,6 +16,8 @@ interface PlaytestPanelProps {
   onChoose: (optionId: string) => void;
   /** Decides how the Skill Check went that the Conversation waits for. */
   onAnswer: (checkId: string, succeeded: boolean) => void;
+  /** Gives a Skill Check a Check Lock, or takes it away. */
+  onSetLocked: (checkId: string, locked: boolean) => void;
   /** Takes back the choice or result at this place in the path, and those after it. */
   onGoBackTo: (index: number) => void;
   onJump: (passageId: string) => void;
@@ -32,10 +35,13 @@ const NO_TEXT = "Continue…";
 
 export function PlaytestPanel(props: PlaytestPanelProps) {
   const [showHidden, setShowHidden] = createSignal(false);
+  const [showChecks, setShowChecks] = createSignal(false);
   let scroller!: HTMLDivElement;
   let current!: HTMLDivElement;
 
-  const variables = createMemo(() => buildVariableMap(props.graph));
+  const known = createMemo(() => buildReferences(props.graph));
+  const checks = createMemo(() => checksOf(props.graph.nodes));
+  const lockedCount = createMemo(() => checks().filter(({ id }) => props.now.locked.includes(id)).length);
   const currentNode = createMemo(() => props.now.passage);
 
   const currentVoice = createMemo(() => {
@@ -85,7 +91,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
       case "ended": return {
         title: "End of conversation",
         text: props.now.wentRound
-          ? "Failure led round to a Skill Check that had failed already, which ends it."
+          ? "The way of failure led round to a Passage that was already passed over, which ends it."
           : "The State tab shows what it changed and which Signals it emitted.",
       };
       case "stuck": return {
@@ -100,7 +106,9 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   };
 
   /** What happened without anyone being asked. */
-  const skipped = createMemo(() => [...new Set(props.now.skipped)]);
+  const skipped = createMemo(() => (["unfinished", "locked"] as const)
+    .map((why) => ({ why, names: [...new Set(props.now.skipped?.filter((each) => each.why === why).map(({ name }) => name))] }))
+    .filter(({ names }) => names.length > 0));
 
   const notice = () => (
     <Show when={outcome()}>
@@ -151,6 +159,22 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
               {hiddenCount()} hidden
             </button>
           </Show>
+          <Show when={checks().length > 0}>
+            <button
+              type="button"
+              aria-expanded={showChecks() ? "true" : "false"}
+              class={`inline-flex max-[720px]:min-h-10 items-center gap-1 rounded-[2px] border px-2 py-1 font-mono text-sm transition ${
+                showChecks()
+                  ? "border-psyche-400/50 bg-psyche-400/15 text-psyche-400"
+                  : "border-bone-300/20 bg-ink-850 text-bone-300 hover:text-bone-100"
+              }`}
+              title="Show the Skill Checks, and lock or unlock them"
+              onClick={() => setShowChecks((shown) => !shown)}
+            >
+              <Lock class="h-3 w-3" />
+              {lockedCount()} locked
+            </button>
+          </Show>
           {backButton()}
           <button
             type="button"
@@ -172,6 +196,12 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           </button>
         </div>
       </div>
+
+      <Show when={showChecks() && checks().length > 0}>
+        <section aria-label="Skill Checks" class="max-h-[45%] shrink-0 overflow-y-auto border-b border-bone-300/14 bg-ink-950/60">
+          <CheckList graph={props.graph} state={props.now} onSetLocked={props.onSetLocked} />
+        </section>
+      </Show>
 
       {/* Scrollable Disco Elysium-style dialogue column */}
       <div ref={scroller} class="relative min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5">
@@ -226,12 +256,16 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
         {/* Where the conversation is now */}
         <div ref={current} tabindex={-1} class="space-y-4 outline-none" data-testid="playtest-now">
-          <Show when={skipped().length > 0}>
-            <p class="flex items-start gap-1.5 text-sm text-vermilion-400">
-              <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>Went where failure leads without asking, as {skipped().length === 1 ? "this Skill Check is" : "these Skill Checks are"} unfinished: {skipped().join(", ")}</span>
-            </p>
-          </Show>
+          <For each={skipped()} keyed={({ why }) => why}>
+            {(passed) => (
+              <p class={`flex items-start gap-1.5 text-sm ${passed().why === "locked" ? "text-psyche-400" : "text-vermilion-400"}`}>
+                <Show when={passed().why === "locked"} fallback={<AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />}>
+                  <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                </Show>
+                <span>Went where failure leads without asking, as {passed().names.length === 1 ? "this Skill Check is" : "these Skill Checks are"} {passed().why}: {passed().names.join(", ")}</span>
+              </p>
+            )}
+          </For>
           {/* What was said before it is in the transcript already */}
           <Show when={props.now.asked}>
             {(asked) => (
@@ -309,101 +343,116 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                           const opt = () => item().option;
                           const unlocked = () => item().availability.passed;
                           return (
-                            <button
-                              type="button"
-                              disabled={!unlocked()}
-                              class={`group w-full rounded-[2px] border px-3.5 py-3 text-left transition ${
-                                unlocked()
-                                  ? "border-bone-300/18 bg-ink-950/65 hover:border-vermilion-400/60 hover:bg-vermilion-500/12"
-                                  : "cursor-not-allowed border-dashed border-psyche-400/35 bg-ink-950/40 opacity-80"
-                              }`}
-                              onClick={() => props.onChoose(opt().id)}
-                            >
-                              <div class="flex items-start gap-2.5">
-                                <span
-                                  class={`mt-0.5 font-mono text-sm font-semibold ${
-                                    unlocked() ? "text-vermilion-400" : "text-psyche-400"
-                                  }`}
-                                >
-                                  <Show when={unlocked()} fallback={
-                                    <Show when={item().hidden} fallback={<Lock class="h-3.5 w-3.5" />}>
-                                      <EyeOff class="h-3.5 w-3.5" />
-                                    </Show>
-                                  }>
-                                    {item().number}.
-                                  </Show>
-                                </span>
-                                <div class="min-w-0 flex-1 space-y-1.5">
+                            <div class="space-y-1.5">
+                              <button
+                                type="button"
+                                disabled={!unlocked()}
+                                class={`group w-full rounded-[2px] border px-3.5 py-3 text-left transition ${
+                                  unlocked()
+                                    ? "border-bone-300/18 bg-ink-950/65 hover:border-vermilion-400/60 hover:bg-vermilion-500/12"
+                                    : "cursor-not-allowed border-dashed border-psyche-400/35 bg-ink-950/40 opacity-80"
+                                }`}
+                                onClick={() => props.onChoose(opt().id)}
+                              >
+                                <div class="flex items-start gap-2.5">
                                   <span
-                                    class={`block text-base leading-[1.45] font-medium ${
-                                      unlocked()
-                                        ? "text-bone-100 group-hover:text-vermilion-400"
-                                        : "text-bone-300 line-through decoration-bone-400/70"
+                                    class={`mt-0.5 font-mono text-sm font-semibold ${
+                                      unlocked() ? "text-vermilion-400" : "text-psyche-400"
                                     }`}
                                   >
-                                    {opt().text || NO_TEXT}
+                                    <Show when={unlocked()} fallback={
+                                      <Show when={item().hidden} fallback={<Lock class="h-3.5 w-3.5" />}>
+                                        <EyeOff class="h-3.5 w-3.5" />
+                                      </Show>
+                                    }>
+                                      {item().number}.
+                                    </Show>
                                   </span>
+                                  <div class="min-w-0 flex-1 space-y-1.5">
+                                    <span
+                                      class={`block text-base leading-[1.45] font-medium ${
+                                        unlocked()
+                                          ? "text-bone-100 group-hover:text-vermilion-400"
+                                          : "text-bone-300 line-through decoration-bone-400/70"
+                                      }`}
+                                    >
+                                      {opt().text || NO_TEXT}
+                                    </span>
 
-                                  <Show when={!unlocked()}>
-                                    <p class="font-mono text-sm text-psyche-400">
-                                      {item().hidden ? "Hidden" : "Locked"}: {item().availability.reason}
-                                    </p>
-                                  </Show>
+                                    <Show when={!unlocked()}>
+                                      <p class="font-mono text-sm text-psyche-400">
+                                        {item().hidden ? "Hidden" : "Locked"}: {item().availability.reason}
+                                      </p>
+                                    </Show>
 
-                                  <Show
-                                    when={
-                                      opt().condition ||
-                                      opt().mutations.length > 0 ||
-                                      opt().signals.length > 0 ||
-                                      opt().check ||
-                                      !opt().targetId
-                                    }
-                                  >
-                                    <div class="flex flex-wrap gap-1.5">
-                                      <Show when={opt().condition && unlocked()}>
-                                        <span
-                                          class="inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm"
-                                          style={{ color: "var(--condition-fg)", background: "var(--condition-bg)", "border-color": "var(--condition-border)" }}
-                                          title={`Condition passed: ${formatCondition(opt().condition, variables())}`}
-                                        >
-                                          <Filter class="h-3 w-3" />
-                                          {formatCondition(opt().condition, variables())}
-                                        </span>
-                                      </Show>
-                                      <For each={opt().mutations} keyed={(mutation) => mutation.id}>
-                                        {(mutation) => (
-                                          <span class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
-                                            <Database class="h-3 w-3" />
-                                            {formatMutationSummary(mutation(), variables())}
+                                    <Show
+                                      when={
+                                        opt().condition ||
+                                        opt().mutations.length > 0 ||
+                                        opt().signals.length > 0 ||
+                                        opt().check ||
+                                        !opt().targetId
+                                      }
+                                    >
+                                      <div class="flex flex-wrap gap-1.5">
+                                        <Show when={opt().condition && unlocked()}>
+                                          <span
+                                            class="inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm"
+                                            style={{ color: "var(--condition-fg)", background: "var(--condition-bg)", "border-color": "var(--condition-border)" }}
+                                            title={`Condition passed: ${formatCondition(opt().condition, known())}`}
+                                          >
+                                            <Filter class="h-3 w-3" />
+                                            {formatCondition(opt().condition, known())}
                                           </span>
-                                        )}
-                                      </For>
-                                      <For each={opt().signals} keyed={(signal) => signal.id}>
-                                        {(signal) => (
-                                          <span class="inline-flex items-center gap-1 rounded-[2px] border border-brass-400/35 bg-brass-500/12 px-1.5 py-0.5 font-mono text-sm text-brass-400">
-                                            <Radio class="h-3 w-3" />
-                                            {signal().name}
+                                        </Show>
+                                        <For each={opt().mutations} keyed={(mutation) => mutation.id}>
+                                          {(mutation) => (
+                                            <span class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
+                                              <Database class="h-3 w-3" />
+                                              {formatMutationSummary(mutation(), known())}
+                                            </span>
+                                          )}
+                                        </For>
+                                        <For each={opt().signals} keyed={(signal) => signal.id}>
+                                          {(signal) => (
+                                            <span class="inline-flex items-center gap-1 rounded-[2px] border border-brass-400/35 bg-brass-500/12 px-1.5 py-0.5 font-mono text-sm text-brass-400">
+                                              <Radio class="h-3 w-3" />
+                                              {signal().name}
+                                            </span>
+                                          )}
+                                        </For>
+                                        <Show when={opt().check}>
+                                          {(check) => (
+                                            <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Skill Check: ${check().name}`}>
+                                              <Dices class="h-3.5 w-3.5" />
+                                              {skillOf(check(), props.graph.voices)?.name ?? "No skill"} · {check().difficulty}{check().onceOnly ? " · Once Only" : ""}{check().passive ? " · Passive" : ""}
+                                            </span>
+                                          )}
+                                        </Show>
+                                        <Show when={!opt().targetId && (!opt().check || opt().check!.passive)}>
+                                          <span class="rounded-[2px] border border-bone-400/25 bg-ink-850 px-1.5 py-0.5 font-mono text-sm text-bone-300 uppercase">
+                                            [END]
                                           </span>
-                                        )}
-                                      </For>
-                                      <Show when={opt().check}>
-                                        {(check) => (
-                                          <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Skill Check: ${check().name}`}>
-                                            <Dices class="h-3.5 w-3.5" />
-                                            {skillOf(check(), props.graph.voices)?.name ?? "No skill"} · {check().difficulty}{check().passive ? " · Passive" : ""}
-                                          </span>
-                                        )}
-                                      </Show>
-                                      <Show when={!opt().targetId && (!opt().check || opt().check!.passive)}>
-                                        <span class="rounded-[2px] border border-bone-400/25 bg-ink-850 px-1.5 py-0.5 font-mono text-sm text-bone-300 uppercase">
-                                          [END]
-                                        </span>
-                                      </Show>
-                                    </div>
-                                  </Show>
+                                        </Show>
+                                      </div>
+                                    </Show>
+                                  </div>
                                 </div>
-                              </div>
-                            </button>
+                              </button>
+                              <Show when={item().lockedCheck}>
+                                {(check) => (
+                                  <button
+                                    type="button"
+                                    class={SMALL_BUTTON}
+                                    aria-label={`Unlock the Skill Check ${check().name}`}
+                                    onClick={() => props.onSetLocked(check().id, false)}
+                                  >
+                                    <LockOpen class="h-3.5 w-3.5" />
+                                    Unlock
+                                  </button>
+                                )}
+                              </Show>
+                            </div>
                           );
                         }}
                       </For>

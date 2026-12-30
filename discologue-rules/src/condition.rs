@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{Game, Kind, Value, Values};
+use crate::{Conversation, Game, Kind, Value, Values};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -11,6 +11,8 @@ pub enum Condition {
         op: CompareOp,
         value: Value,
     },
+    /// How a Skill Check of the same Conversation went the last time.
+    Check { check_id: String, result: LatestResult },
     Group { logic: Logic, negate: bool, rules: Vec<Condition> },
 }
 
@@ -28,26 +30,43 @@ pub enum CompareOp {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum LatestResult {
+    NotAttempted,
+    Succeeded,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Logic {
     And,
     Or,
 }
 
 impl Condition {
-    pub(crate) fn is_met(&self, game: &Game, values: &Values) -> bool {
-        self.work_out(game, values).unwrap_or(false)
+    pub(crate) fn is_met(&self, conversation: &Conversation, game: &Game, values: &Values) -> bool {
+        self.work_out(conversation, game, values).unwrap_or(false)
     }
 
     /// None when any part of it can't be worked out. Negating that doesn't make it true.
-    fn work_out(&self, game: &Game, values: &Values) -> Option<bool> {
+    fn work_out(&self, conversation: &Conversation, game: &Game, values: &Values) -> Option<bool> {
         match self {
             Condition::Compare { variable_id, op, value } => {
                 let variable = game.variable(variable_id.as_deref()?)?;
                 let fits = op.works_on(variable.kind) && variable.kind.holds(value);
                 fits.then(|| op.compare(values.current(variable), value))
             }
+            Condition::Check { check_id, result } => {
+                let check = conversation.skill_check(check_id)?;
+                let latest = match values.result(&check.id) {
+                    None => LatestResult::NotAttempted,
+                    Some(true) => LatestResult::Succeeded,
+                    Some(false) => LatestResult::Failed,
+                };
+                Some(latest == *result)
+            }
             Condition::Group { logic, negate, rules } => {
-                let met: Vec<bool> = rules.iter().map(|rule| rule.work_out(game, values)).collect::<Option<_>>()?;
+                let met: Vec<bool> = rules.iter().map(|rule| rule.work_out(conversation, game, values)).collect::<Option<_>>()?;
                 let met = match logic {
                     Logic::And => met.iter().all(|each| *each),
                     // An empty group is met, whichever it is.

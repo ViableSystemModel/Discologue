@@ -19,7 +19,7 @@ describe("checking and exporting", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 5, id: "1", deletedPassages: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 5, id: "1", deletedPassages: [], deletedChecks: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
       { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
       { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
@@ -55,6 +55,7 @@ describe("checking and exporting", () => {
     const exported = JSON.parse(await start().encodeGraphJson(graph([passage("a", { options: [option] })])));
     expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["trust", "ready", "warmth"]);
     expect(exported).not.toHaveProperty("deletedPassages");
+    expect(exported).not.toHaveProperty("deletedChecks");
     expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
   });
 
@@ -130,6 +131,28 @@ describe("checking and exporting", () => {
     expect(exported.nodes[0].options[0]).toEqual(option);
     expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["ready", "unused"]);
     expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
+  });
+
+  it("points out Conditions and State Mutations about a Skill Check that was deleted, or never was", () => {
+    const condition = { kind: "group" as const, logic: "or" as const, negate: false, rules: ["c", "gone", "never"].map((checkId) =>
+      ({ kind: "check" as const, checkId, result: "succeeded" as const })) };
+    const mutations = ["c", "gone", "never"].map((checkId) => ({ id: checkId, checkId, op: "unlock" as const }));
+    const option = checked({ failure: { mutations, signals: [] } });
+    const withDeleted = { ...graph([passage("a", { options: [{ ...option, condition }] })]), deletedChecks: [{ id: "gone", name: "charm" }] };
+    expect(start().validateGraph(withDeleted).map(({ severity, message }) => `${severity}: ${message}`)).toEqual([
+      'error: In "a": Condition uses the deleted Skill Check "charm".',
+      'error: In "a": Condition uses a Skill Check that doesn\'t exist.',
+      'error: State Mutation in "a" uses the deleted Skill Check "charm".',
+      'error: State Mutation in "a" uses a Skill Check that doesn\'t exist.',
+    ]);
+  });
+
+  it("warns about Passive Skill Checks that are Once Only", () => {
+    const warnings = (change: Partial<SkillCheck>) => check(checked(change)).map(({ severity, message }) => `${severity}: ${message}`);
+    expect(warnings({ onceOnly: true })).toEqual([]);
+    expect(warnings({ passive: true })).toEqual([]);
+    expect(warnings({ passive: true, onceOnly: true })).toEqual([expect.stringMatching(/^warning: Skill Check "sway" in "a" is Passive and Once Only.*its option is unavailable/)]);
+    expect(messagesOf(own("a", null, { onceOnly: true }))).toEqual([expect.stringMatching(/^warning: .*they never see that Passage again/)]);
   });
 
   it("points out State Mutations that change nothing, as the playtest skips them", () => {

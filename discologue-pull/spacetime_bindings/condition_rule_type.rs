@@ -6,6 +6,7 @@ use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
 use super::condition_comparison_type::ConditionComparison;
 use super::condition_group_type::ConditionGroup;
+use super::condition_skill_check_type::ConditionSkillCheck;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
@@ -13,6 +14,8 @@ pub enum ConditionRule {
     Group(ConditionGroup),
 
     Comparison(ConditionComparison),
+
+    SkillCheck(ConditionSkillCheck),
 }
 
 impl __sdk::InModule for ConditionRule {

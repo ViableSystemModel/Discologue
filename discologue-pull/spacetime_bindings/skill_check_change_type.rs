@@ -35,6 +35,8 @@ pub enum SkillCheckChange {
     FailureTarget(FailureTarget),
 
     Passive(bool),
+
+    OnceOnly(bool),
 }
 
 impl __sdk::InModule for SkillCheckChange {

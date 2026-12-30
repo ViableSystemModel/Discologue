@@ -54,7 +54,7 @@ A possible continuation from a **Passage**, represented in the graph with a targ
 _Avoid_: Player Choice
 
 **Unavailable**:
-Said of a **Response Option** whose **Condition** isn't met, whose **Passive** **Skill Check** failed, or whose Skill Check has a **Check Lock**. Nobody can select it, not even the game. The writer decides what the player sees: **Locked**, which shows it as something that can't be chosen, or **Hidden**, which doesn't show it at all. It is Locked unless the writer chooses Hidden. One with neither a Condition nor a Skill Check is always available.
+Said of a **Response Option** whose **Condition** isn't met, whose **Passive** **Skill Check** failed, or whose Skill Check can't be attempted because of a **Check Lock**. Nobody can select it, not even the game. The writer decides what the player sees: **Locked**, which shows it as something that can't be chosen, or **Hidden**, which doesn't show it at all. It is Locked unless the writer chooses Hidden. One with neither a Condition nor a Skill Check is always available.
 
 **Skill Check**:
 A test of a skill that succeeds or fails, on a **Response Option** or a **Passage**, each of which has at most one. It names a skill, which is a **Voice**, and a difficulty, a number whose meaning each game decides. The **Conversation** waits while the game decides the result. Success and failure may each have their own **State Mutations** and **Signals**. It is either **Active** or **Passive**, and has a name, unique within its Conversation.

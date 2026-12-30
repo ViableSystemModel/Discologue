@@ -541,6 +541,7 @@ const FIELD_NAMES: Record<string, string> = {
   mutations: "list of State Mutations",
   signals: "list of Signals",
   passive: "choice between Active and Passive",
+  onceOnly: "choice of Once Only",
   skillId: "skill",
   difficulty: "difficulty",
   failureTargetId: "link for failure",

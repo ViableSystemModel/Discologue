@@ -49,6 +49,9 @@ pub struct SkillCheck {
     /// Always true for a Passage's own.
     pub passive: bool,
 
+    /// It gets a Check Lock as soon as it was attempted.
+    pub once_only: bool,
+
     /// What it means is up to the game.
     pub difficulty: f64,
 

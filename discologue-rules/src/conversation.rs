@@ -118,6 +118,11 @@ impl Conversation {
             passage.check.iter().chain(of_options)
         })
     }
+
+    /// None when it was deleted, also with its Passage or Response Option.
+    pub fn skill_check(&self, id: &str) -> Option<&SkillCheck> {
+        self.skill_checks().find(|check| check.id == id)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -235,6 +240,9 @@ pub struct SkillCheck {
     /// Attempted without anyone choosing it. A Passage's own always is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub passive: bool,
+    /// It gets a Check Lock as soon as it was attempted.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub once_only: bool,
     /// The Voice that is the skill. None while unfinished.
     pub skill_id: Option<String>,
     /// What it means is up to the game.
@@ -254,21 +262,15 @@ pub struct Outcome {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Mutation {
-    /// None while unfinished.
-    pub variable_id: Option<String>,
-    pub op: MutationOp,
-    /// Means nothing for a toggle.
-    pub value: Value,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum MutationOp {
-    Set,
-    Increment,
-    Toggle,
+#[serde(tag = "op", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Mutation {
+    /// Without a State Variable while unfinished, like the next two.
+    Set { variable_id: Option<String>, value: Value },
+    Increment { variable_id: Option<String>, value: Value },
+    Toggle { variable_id: Option<String> },
+    /// Gives a Skill Check of the same Conversation a Check Lock.
+    Lock { check_id: String },
+    Unlock { check_id: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -17,7 +17,7 @@ const pull = async (token: string, ...rest: string[]) =>
 /** Only what the game needs is in the files, and nothing that means nothing. */
 function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph) {
   const outcome = ({ mutations, signals }: Outcome) => ({
-    mutations: mutations.map(({ id: _, ...mutation }) => mutation),
+    mutations: mutations.map(({ id: _, ...mutation }) => (mutation.op === "toggle" ? { op: mutation.op, variableId: mutation.variableId } : mutation)),
     signals: signals.map(({ id: _, ...signal }) => signal),
   });
   // A game does the same when nobody chose where failure leads as when it ends the Conversation.
@@ -64,6 +64,9 @@ test("a Pull has everything that the editor shows", async () => {
   const variable = (name: string) => editor.open().graph.stateVariables.find((each) => each.name === name)!.id;
   const [trust, mood, word, old] = ["trust", "mood", "word", "old"].map(variable);
   const [first, second, third, deleted] = [editor.passages()[0].id, newStoredId(), newStoredId(), newStoredId()];
+  // Some are referred to from places that come before them.
+  const [steer, notice, buried] = [newStoredId(), newStoredId(), newStoredId()];
+  const nothing = { mutations: [], signals: [] };
   const option = (id: string, change: Partial<ResponseOption> = {}): ResponseOption =>
     ({ id, text: id, targetId: null, mutations: [], signals: [], ...change });
   editor.change((scene) => ({
@@ -80,20 +83,27 @@ test("a Pull has everything that the editor shows", async () => {
               { kind: "compare", variableId: word, op: "contains", value: "Q" },
             ] },
             { kind: "compare", variableId: null, op: "eq", value: true },
+            { kind: "check", checkId: steer, result: "notAttempted" },
+            { kind: "group", logic: "or", negate: false, rules: [
+              { kind: "check", checkId: notice, result: "succeeded" },
+              { kind: "check", checkId: buried, result: "failed" },
+            ] },
           ] },
           mutations: [
             { id: "a", variableId: trust, op: "increment", value: -0.5 },
             { id: "b", variableId: old, op: "toggle", value: true },
             { id: "c", variableId: null, op: "set", value: "x" },
+            { id: "f", op: "lock", checkId: notice },
+            { id: "g", op: "unlock", checkId: buried },
           ],
           signals: [{ id: "s", name: "sting", fields: [{ name: "cue", value: "fog" }, { name: "loud", value: false }] }],
         }),
         option(newStoredId(), {
           targetId: second,
           check: {
-            id: newStoredId(), name: "steer_clear", skillId: mara, difficulty: 12.5, failureTargetId: deleted,
+            id: steer, name: "steer_clear", onceOnly: true, skillId: mara, difficulty: 12.5, failureTargetId: deleted,
             success: { mutations: [{ id: "d", variableId: trust, op: "set", value: 4 }], signals: [] },
-            failure: { mutations: [], signals: [{ id: "t", name: "crash", fields: [{ name: "loud", value: true }] }] },
+            failure: { mutations: [{ id: "h", op: "unlock", checkId: steer }], signals: [{ id: "t", name: "crash", fields: [{ name: "loud", value: true }] }] },
           },
         }),
         option(newStoredId(), {
@@ -108,7 +118,7 @@ test("a Pull has everything that the editor shows", async () => {
       {
         id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, options: [],
         check: {
-          id: newStoredId(), name: "notice", passive: true, skillId: mara, difficulty: 6, failureTargetId: first,
+          id: notice, name: "notice", passive: true, onceOnly: true, skillId: mara, difficulty: 6, failureTargetId: first,
           success: { mutations: [], signals: [] },
           failure: { mutations: [{ id: "e", variableId: trust, op: "set", value: 0 }], signals: [] },
         },
@@ -120,7 +130,11 @@ test("a Pull has everything that the editor shows", async () => {
           success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
         },
       },
-      { id: deleted, title: "Deleted", voiceId: unused, text: "Nobody reads this.", position: { x: 3, y: 4 }, options: [] },
+      { id: deleted, title: "Deleted", voiceId: unused, text: "Nobody reads this.", position: { x: 3, y: 4 }, options: [
+        option(newStoredId(), {
+          check: { id: buried, name: "buried", skillId: mara, difficulty: 1, failureTargetId: null, success: nothing, failure: nothing },
+        }),
+      ] },
     ],
   }));
   await waitFor(() => expect(editor.open().saving).toBe("saved"));

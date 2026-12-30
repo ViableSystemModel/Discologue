@@ -31,6 +31,21 @@ pub struct ConditionComparison {
     pub value: StateValue,
 }
 
+#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub enum SkillCheckResult {
+    NotAttempted,
+    Succeeded,
+    Failed,
+}
+
+/// How a Skill Check of the same Conversation went the last time.
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct ConditionSkillCheck {
+    /// It may be a deleted one, which leaves the Response Option unavailable until it's restored.
+    pub skill_check_id: u64,
+    pub result: SkillCheckResult,
+}
+
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct ConditionGroup {
     pub logic: ConditionLogic,
@@ -41,6 +56,7 @@ pub struct ConditionGroup {
 pub enum ConditionRule {
     Group(ConditionGroup),
     Comparison(ConditionComparison),
+    SkillCheck(ConditionSkillCheck),
 }
 
 /// A rule, and the group it's in, as a position in the same list. That group always comes earlier.
@@ -63,12 +79,15 @@ pub enum StateChange {
     Set(StateValue),
     Increment(f64),
     Toggle,
+    /// Gives a Skill Check of the same Conversation a Check Lock. Changes nothing while that's deleted.
+    Lock(u64),
+    Unlock(u64),
 }
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct StateMutation {
     pub id: String,
-    /// Empty while unfinished. It then changes nothing.
+    /// Empty while unfinished, which changes nothing, and when it's about a Skill Check.
     pub state_variable_id: Option<u64>,
     pub change: StateChange,
 }

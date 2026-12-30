@@ -481,6 +481,9 @@ export default function Home() {
     else showNote("This Skill Check isn't there anymore.");
   };
 
+  const setLocked = (checkId: string, locked: boolean) =>
+    setPlaythrough(runtime.play((playtest) => playtest.setLocked(graph(), checkId, locked)));
+
   /** For what's saved straight away. The forms show the message when it fails. */
   const defining = () => {
     if (!session) throw new ExpectedError("The Conversation isn't open.");
@@ -818,6 +821,7 @@ export default function Home() {
                 now={playing()}
                 onChoose={handleChoose}
                 onAnswer={handleAnswer}
+                onSetLocked={setLocked}
                 onGoBackTo={(index) => arriveAt(runtime.play((playtest) => playtest.goBack(index)))}
                 onJump={handleTestFrom}
                 onAction={perform}
@@ -831,9 +835,8 @@ export default function Home() {
                 canWriteGame={canWriteGame()}
                 identifier={graph().identifier}
                 onSetIdentifier={async (identifier) => defining().setIdentifier(identifier)}
-                stateVariables={graph().stateVariables}
-                voices={graph().voices}
-                values={playing().values}
+                graph={graph()}
+                state={playing()}
                 signals={playthrough().signals}
                 diagnostics={diagnostics()}
                 presence={presence()}
@@ -847,6 +850,7 @@ export default function Home() {
                   const result = runtime.tryPlay((playtest) => playtest.setValue(graph(), id, value));
                   if (Result.isSuccess(result)) setPlaythrough(result.success);
                 }}
+                onSetLocked={setLocked}
                 onResetValues={() => setPlaythrough(runtime.play((playtest) => playtest.resetValues(graph())))}
                 onClearSignals={() => setPlaythrough(runtime.play((playtest) => playtest.clearSignals))}
                 onSelectNode={(id) => {

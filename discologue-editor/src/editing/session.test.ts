@@ -689,6 +689,7 @@ describe("Skill Checks", () => {
       () => setCheck(ola, { name: "sway" }),
       () => setCheck(ola, { failureTargetId: "2" }),
       () => setCheck(ola, { passive: true }),
+      () => setCheck(ola, { onceOnly: true }),
       () => setCheck(ola, { success: { mutations, signals: [] } }),
       () => setCheck(ola, { failure: { mutations: [], signals: [{ id: "s", name: "laugh", fields: [] }] } }),
       () => ola.setOption("11", { check: undefined }),
@@ -713,6 +714,45 @@ describe("Skill Checks", () => {
       expect(checkOf(ana)).toEqual(after);
     }
     expect(ola.notes).toEqual([]);
+  });
+
+  it("can be referred to by what's made together with them", async () => {
+    const lock = [{ id: "m", checkId: "92", op: "lock" as const }];
+    const failed = { kind: "check" as const, checkId: "92", result: "failed" as const };
+    ola.change((scene) => ({
+      ...scene, nodes: [
+        { ...scene.nodes[0], check: check("91", { failure: { mutations: lock, signals: [] } }) },
+        ...scene.nodes.slice(1),
+        { id: "4", title: "", voiceId: null, text: "", position: { x: 0, y: 0 }, options: [
+          option("41", { condition: failed, mutations: lock }), option("42", { check: check("92", { success: { mutations: lock, signals: [] } }) }),
+        ] },
+      ],
+    }));
+    await pause();
+    const [{ edits }] = server.saves;
+    const created = edits.findIndex((edit) => edit.of === "check" && edit.id === "92" && edit.field === "created");
+    // The server refuses what refers to one that doesn't exist yet.
+    const referring = edits.flatMap((edit, index) => (JSON.stringify(edit.value)?.includes('"92"') ? [index] : []));
+    expect(referring).toHaveLength(4);
+    expect(Math.min(...referring)).toBeGreaterThan(created);
+    expect(ana.passage("4").options).toMatchObject([{ condition: failed, mutations: lock }, { check: { success: { mutations: lock } } }]);
+  });
+
+  it("are still known by name after they're deleted, also with what they were on", async () => {
+    const deleted = () => ola.scene().deletedChecks;
+    ola.add({ id: "4", options: [option("41", { check: check("91") })] });
+    ola.setOption("11", { check: check("92") });
+    ola.setPassage("2", { check: check("93") });
+    await pause();
+    expect(deleted()).toEqual([]);
+    ola.setOption("11", { check: undefined });
+    expect(deleted()).toEqual([{ id: "92", name: "check92" }]);
+    ola.setPassage("4", { options: [] });
+    ola.remove("2");
+    await pause();
+    expect(new Set(ana.scene().deletedChecks.map(({ id }) => id))).toEqual(new Set(["91", "92", "93"]));
+    ola.undo();
+    expect(deleted().map(({ id }) => id)).not.toContain("93");
   });
 
   it("only sends what changed", async () => {

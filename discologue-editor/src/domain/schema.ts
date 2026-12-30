@@ -2,18 +2,21 @@ import { Schema } from "effect";
 import {
   type KnownVariable,
   type StateValue,
+  type KnownCheck,
+  type References,
   type StateVariable,
   type VariableMap,
   ConditionExprSchema,
   StateValueSchema,
   StateVariableSchema,
+  checkLabel,
   conditionVariableIds,
   variableLabel,
 } from "./expressions";
 
 export * from "./expressions";
 
-export const StateMutationSchema = Schema.Struct({
+export const VariableMutationSchema = Schema.Struct({
   id: Schema.String,
   /** Null while unfinished. It then changes nothing. */
   variableId: Schema.NullOr(Schema.String),
@@ -21,6 +24,17 @@ export const StateMutationSchema = Schema.Struct({
   /** Means nothing for a toggle. */
   value: StateValueSchema,
 });
+export type VariableMutation = typeof VariableMutationSchema.Type;
+
+/** Gives a Skill Check of the same Conversation a Check Lock, or takes it away. */
+export const LockMutationSchema = Schema.Struct({
+  id: Schema.String,
+  checkId: Schema.String,
+  op: Schema.Literals(["lock", "unlock"]),
+});
+export type LockMutation = typeof LockMutationSchema.Type;
+
+export const StateMutationSchema = Schema.Union([VariableMutationSchema, LockMutationSchema]);
 export type StateMutation = typeof StateMutationSchema.Type;
 
 export const SignalFieldSchema = Schema.Struct({
@@ -61,6 +75,8 @@ export const SkillCheckSchema = Schema.Struct({
   name: Schema.String,
   /** Attempted without anyone choosing it. A Passage's own always is. */
   passive: Schema.optional(Schema.Boolean),
+  /** It gets a Check Lock as soon as it was attempted. */
+  onceOnly: Schema.optional(Schema.Boolean),
   /** The Voice that is the skill. Null while unfinished. */
   skillId: Schema.NullOr(Schema.String),
   /** What it means is up to the game. */
@@ -147,12 +163,16 @@ export type DeletedPassage = {
   readonly deletedBy?: string;
 };
 
+/** One that was deleted, also with its Passage or Response Option. Something may still refer to it. */
+export type DeletedCheck = Pick<SkillCheck, "id" | "name">;
+
 export interface ConversationGraph extends ExportedGraph {
   readonly deletedPassages: ReadonlyArray<DeletedPassage>;
+  readonly deletedChecks: ReadonlyArray<DeletedCheck>;
 }
 
 /** What the person can change about a Conversation itself, and undo. */
-export type Scene = Pick<ConversationGraph, "title" | "startNodeId" | "nodes" | "deletedPassages">;
+export type Scene = Pick<ConversationGraph, "title" | "startNodeId" | "nodes" | "deletedPassages" | "deletedChecks">;
 
 /** The server refuses longer names, titles, tags and values. */
 export const MAX_LABEL_LENGTH = 200;
@@ -163,12 +183,12 @@ export const MAX_TEXT_LENGTH = 20_000;
 export type Definitions = Pick<ConversationGraph, "voices" | "stateVariables">;
 
 /** Leaves out the rest of the Game's Voices and State Variables, which this Conversation doesn't use. */
-export function conversationForExport({ deletedPassages: _, ...graph }: ConversationGraph): ExportedGraph {
+export function conversationForExport({ deletedPassages: _, deletedChecks: __, ...graph }: ConversationGraph): ExportedGraph {
   const options = graph.nodes.flatMap((node) => node.options);
   const usedVariables = new Set([
     ...options.flatMap((option) => conditionVariableIds(option.condition)),
     ...[...graph.nodes.map(({ check }) => ({ check })), ...options]
-      .flatMap(effectsOf).flatMap(({ mutations }) => mutations.map((mutation) => mutation.variableId)),
+      .flatMap(effectsOf).flatMap(({ mutations }) => mutations.map((mutation) => ("checkId" in mutation ? null : mutation.variableId))),
   ]);
   const stateVariables = graph.stateVariables.filter(
     (variable) => usedVariables.has(variable.id) || (variable.scope === "conversation" && !variable.deleted)
@@ -274,6 +294,23 @@ export function buildVariableMap(definitions: Definitions): VariableMap {
   }));
 }
 
+/** Everything that can be referred to in a Conversation. */
+export function buildReferences(
+  graph: Definitions & Pick<ConversationGraph, "nodes"> & Partial<Pick<ConversationGraph, "deletedChecks">>,
+): References {
+  const deleted = (graph.deletedChecks ?? []).map(({ id, name }): KnownCheck => ({ id, name, deleted: true }));
+  const existing = checksOf(graph.nodes).map((check): KnownCheck =>
+    ({ id: check.id, name: check.name, skillName: skillOf(check, graph.voices)?.name }));
+  return {
+    variables: buildVariableMap(graph),
+    checks: new Map([...deleted, ...existing].map((check) => [check.id, check])),
+  };
+}
+
+/** Every Skill Check of these Passages and their Response Options. */
+export const checksOf = (nodes: ReadonlyArray<PassageNode>): SkillCheck[] =>
+  nodes.flatMap((node) => [node, ...node.options]).flatMap(({ check }) => check ?? []);
+
 /** The ones that can be used in something new. */
 export function usable<T extends { readonly deleted?: unknown }>(items: ReadonlyArray<T>): T[] {
   return items.filter((item) => !item.deleted);
@@ -290,8 +327,9 @@ export function voiceLabel(voice: Voice, voices: ReadonlyArray<Voice>): string {
   return shared ? `${voice.name} (${voice.identifier})` : voice.name;
 }
 
-export function formatMutationSummary(m: StateMutation, variables: VariableMap): string {
-  const name = variableLabel(m.variableId, variables);
+export function formatMutationSummary(m: StateMutation, known: References): string {
+  if ("checkId" in m) return `${m.op} ${checkLabel(m.checkId, known.checks)}`;
+  const name = variableLabel(m.variableId, known.variables);
   if (m.op === "toggle") return `!${name}`;
   if (m.op === "increment") {
     const n = Number(m.value) || 0;

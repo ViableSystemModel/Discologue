@@ -27,7 +27,7 @@ A Pull writes to the folder `discologue` in the project. Commit it with the rest
 | `game.json` | Which Game it is, its Voices, and the State Variables that Conversations share |
 | `conversations/<identifier>.disco` | A Conversation. You can move it to another folder inside `discologue`, and Pulls will find it there. |
 | `portraits/` | The portraits of Voices |
-| `disco_state.gd` | A constant for each State Variable and Skill Check. The plugin writes it again when the other files change. |
+| `disco_state.gd` | A constant with the id of each State Variable, Skill Check, Conversation and Voice. The plugin writes it again when the other files change. |
 
 A Pull gets the Conversations you have Access to. It leaves any other `.disco` files as they are and names them in the panel, because it can't tell a deleted Conversation from one you can't see. Delete the file yourself if you know it's gone.
 
@@ -62,7 +62,7 @@ Some things an interface should expect:
 
 - `passage.voice` is null when the writer hasn't picked one, and `passage.voice.portrait` when it has no portrait.
 - `option.text` is empty when there's nothing to say, only a way to continue.
-- With `passage.is_stuck`, nothing can be chosen until a State Variable changes, and the game decides what to do.
+- With `passage.is_stuck`, nothing can be chosen until a State Variable or a [Check Lock](#check-locks) changes, and the game decides what to do.
 - `run.passage` is null while a [Skill Check](#passive-ones) comes before the first Passage.
 - `run.passage_missing` is emitted instead of `passage_arrived` when the Passage was deleted. The game can end the Conversation or go elsewhere.
 
@@ -81,7 +81,7 @@ Numbers are always floats. `set_value` returns false, and changes nothing, when 
 
 When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Skill Check](#skill-checks) begin. So when it gets a Signal, a game can still set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`.
 
-A name that Godot doesn't allow gets a `_` at the end, such as `DiscoState.Voices.self_`.
+A name that Godot doesn't allow gets a `_` at the end, such as `DiscoState.Voices.self_`. Each Conversation and Voice also has its own id, such as `DiscoState.Voices.guard1.Id`, for [locking Skill Checks](#check-locks).
 
 ## Skill Checks
 
@@ -121,13 +121,13 @@ Nobody chooses a Passive Skill Check. The game gets `check_attempted` for it whe
 **On a Response Option**, it's attempted once each time the player gets to its Passage, before that arrives. After failure, the Response Option is locked or hidden for as long as the player is there. `option.check` is the Skill Check and `option.check.succeeded` how it went. It's null when there's none, and when it wasn't attempted.
 
 - They're attempted in the order of the Response Options, after the Passage's own.
-- One is only attempted if the Condition of its Response Option is met. If a State Variable changes that while the player is already at the Passage, it's attempted then: the game gets `check_attempted`, nothing can be chosen meanwhile, and after the answer it gets `options_changed`.
+- One is only attempted if the Condition of its Response Option is met and it isn't [locked](#check-locks). If that only becomes so while the player is already at the Passage, it's attempted then: the game gets `check_attempted`, nothing can be chosen meanwhile, and after the answer it gets `options_changed`.
 
-What's asked stays asked, even if a State Variable changes meanwhile. State Mutations and Signals of an outcome apply before anything else is attempted.
+What's asked stays asked, whatever changes meanwhile. State Mutations and Signals of an outcome apply before anything else is attempted.
 
 An unfinished Passive Skill Check goes the way of failure, but without `check_attempted`, State Mutations or Signals.
 
-Failure can lead round to a Passage that already failed. The Conversation ends then, as it could go on forever otherwise. Between one Passage that arrives and the next, each one fails at most once. The editor points out such loops.
+Failure can lead round to a Passage that already failed or was passed over. The Conversation ends then, as it could go on forever otherwise. Between one Passage that arrives and the next, each one fails at most once. The editor points out such loops.
 
 ### What led to a Passage
 
@@ -150,9 +150,56 @@ Discologue.get_check_result(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # 
 
 `check.id` is the same as that constant, so a game can treat a particular one differently. If a writer renames the Skill Check, the name of the constant changes too, but not the id, so saved games keep working.
 
+Writers can use the latest result in the Conditions of the same Conversation, without the game doing anything for it.
+
+### Check Locks
+
+A Skill Check with a Check Lock can't be attempted. The Response Option of an Active one is locked or hidden meanwhile, as the writer chose. A Passive one goes the way of failure, but without `check_attempted`, State Mutations or Signals. Nothing was attempted, so the latest result stays what it was.
+
+`option.is_locked` is something else: the player sees that Response Option but can't choose it, for whichever reason.
+
+Locks come from three places:
+
+- A writer can make a Skill Check **Once Only**. It then locks as soon as the game has answered it, whether it succeeded or failed.
+- A writer's State Mutations can lock and unlock Skill Checks of the same Conversation. Those of an outcome apply after Once Only has locked it, so they can allow another attempt.
+- The game can lock and unlock any of them, whether or not their Conversation is going on:
+
+| To lock | To unlock | Which |
+| --- | --- | --- |
+| `Discologue.lock_check(id)` | `Discologue.unlock_check(id)` | One Skill Check |
+| `Discologue.lock_checks_of(voice_id)` | `Discologue.unlock_checks_of(voice_id)` | All with one skill, in every Conversation of the project |
+| `Discologue.lock_checks_in(conversation_id)` | `Discologue.unlock_checks_in(conversation_id)` | All in one Conversation |
+| `Discologue.lock_all_checks()` | `Discologue.unlock_all_checks()` | All in every Conversation of the project |
+
+They reach the Skill Checks that the project's files have at that moment. A Conversation that a Pull left out, because you have no Access to it, isn't among them. Those that take an id print an error and return false when nothing has it.
+
+For example, while the lights are out, nothing that takes Perception can be attempted:
+
+```gdscript
+func turn_lights_off() -> void:
+	Discologue.lock_checks_of(DiscoState.Voices.perception.Id)
+
+func turn_lights_on() -> void:
+	Discologue.unlock_checks_of(DiscoState.Voices.perception.Id)
+```
+
+A Skill Check is either locked or not, and the plugin doesn't remember why. So `turn_lights_on` also unlocks a Once Only one that was already attempted, which can then be attempted once more. After locking several at once, a single one can be unlocked:
+
+```gdscript
+Discologue.lock_checks_in(DiscoState.Conversations.gate.Id)
+Discologue.unlock_check(DiscoState.Conversations.gate.Checks.FORCE_DOOR)
+Discologue.is_check_locked(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # false
+```
+
+What's on screen follows at once: the game gets `options_changed`, or `check_attempted` when a Passive Skill Check of a Response Option is unlocked that wasn't attempted since the player got there. One that waits for its answer still takes it, also when it's locked meanwhile. A Passive one that already succeeded keeps its Response Option available until the player leaves the Passage.
+
+No signal says that a lock changed, whether Once Only, a State Mutation or the game did it. If the game shows locks somewhere else, such as in a journal, it can ask `is_check_locked` when it needs to know. When a writer's lock should be news to the game, the writer can add a Signal next to it.
+
 ## Saved games
 
-`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Skill Check, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough. What was said so far isn't part of it: an interface that shows it has to save it.
+`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Skill Check, which ones are locked, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, puts the values back at their defaults, forgets the results, and unlocks every Skill Check. What was said so far isn't part of it: an interface that shows it has to save it.
+
+Saved games keep working when the Conversations change. A Skill Check that's new in an update of the game isn't locked in them, even if the game had locked all others like it. When that matters, lock them again after `load_data`. Saved games from older versions of the plugin can be loaded too. In those from before there were Check Locks, nothing is locked.
 
 A game can be saved while a Conversation waits for a Skill Check. After loading, it gets `check_attempted` for it again instead of a Passage. `run.passage` is the one where an Active Skill Check was chosen, or the one before a Passive one. What was already answered isn't asked again.
 

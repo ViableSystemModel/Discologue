@@ -1,4 +1,7 @@
-import type { PassageNode, Position, ResponseOption, Scene, Signal, SkillCheck, StateMutation, ConditionExpr } from "../domain/schema";
+import {
+  type ConditionExpr, type PassageNode, type Position, type ResponseOption, type Scene, type Signal, type SkillCheck, type StateMutation,
+  checksOf,
+} from "../domain/schema";
 
 /** A Conversation as the server keeps it, one record per Passage, Response Option and Skill Check, without texts. */
 export type Content = {
@@ -27,7 +30,7 @@ export type OptionFields = {
 };
 
 /** Success leads where the Response Option does, or shows the Passage. */
-export type CheckFields = Pick<SkillCheck, "name" | "passive" | "skillId" | "difficulty" | "failureTargetId"> & {
+export type CheckFields = Pick<SkillCheck, "name" | "passive" | "onceOnly" | "skillId" | "difficulty" | "failureTargetId"> & {
   readonly successMutations: ReadonlyArray<StateMutation>;
   readonly successSignals: ReadonlyArray<Signal>;
   readonly failureMutations: ReadonlyArray<StateMutation>;
@@ -83,9 +86,13 @@ export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
 const PASSAGE_FIELDS = ["title", "voiceId", "position"] as const;
 const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "hideWhenUnmet", "mutations", "signals"] as const;
 const CHECK_FIELDS = [
-  "name", "passive", "skillId", "difficulty", "failureTargetId",
+  "name", "passive", "onceOnly", "skillId", "difficulty", "failureTargetId",
   "successMutations", "successSignals", "failureMutations", "failureSignals",
 ] as const;
+
+/** What can lead to Passages or refer to Skill Checks. */
+const OPTION_LINKS: ReadonlySet<string> = new Set<keyof OptionFields>(["targetId", "condition", "mutations"]);
+const CHECK_LINKS: ReadonlySet<string> = new Set<keyof CheckFields>(["failureTargetId", "successMutations", "failureMutations"]);
 
 export const EMPTY_PASSAGE: PassageFields = {
   title: "", voiceId: null, position: { x: 0, y: 0 },
@@ -185,6 +192,7 @@ export function findChecks(content: Content): (of: CheckOwner["of"], id: string)
 const fieldsOf = ({ success, failure, ...check }: SkillCheck): CheckFields => ({
   name: check.name,
   passive: check.passive || undefined,
+  onceOnly: check.onceOnly || undefined,
   skillId: check.skillId,
   difficulty: check.difficulty,
   failureTargetId: check.failureTargetId,
@@ -198,6 +206,7 @@ const readCheck = (id: string, check: CheckRecord): SkillCheck => ({
   id,
   name: check.name,
   passive: check.passive,
+  onceOnly: check.onceOnly,
   skillId: check.skillId,
   difficulty: check.difficulty,
   success: { mutations: check.successMutations, signals: check.successSignals },
@@ -260,6 +269,7 @@ export function createSceneReader() {
       return node;
     });
     last = next;
+    const shown = new Set(checksOf(nodes).map(({ id }) => id));
     return {
       title: content.name,
       startNodeId: content.entryPoint,
@@ -267,6 +277,7 @@ export function createSceneReader() {
       deletedPassages: byAge.filter(([, passage]) => passage.deleted).map(([id, passage]) => ({
         id, title: passage.title, deletedBy: passage.changedBy === undefined ? undefined : nameOf(passage.changedBy),
       })),
+      deletedChecks: [...content.checks].filter(([id]) => !shown.has(id)).map(([id, { name }]) => ({ id, name })),
     };
   };
 }
@@ -277,6 +288,7 @@ export type TextEdit = { of: "passage" | "option"; id: string; passageId: string
 export function editsBetween(content: Content, before: Scene, after: Scene): { edits: Edit[]; texts: TextEdit[] } {
   if (before === after) return { edits: [], texts: [] };
   const edits: Edit[] = [];
+  /** What leads to a Passage or refers to a Skill Check, for once every new one exists. */
   const links: Edit[] = [];
   const texts: TextEdit[] = [];
   const known = new Map(before.nodes.map((node) => [node.id, node]));
@@ -289,8 +301,7 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
     const [next, previous] = [fieldsOf(check), isNew ? emptyCheck(owner.of) : fieldsOf(old!)];
     for (const field of CHECK_FIELDS) {
       if (same(next[field], previous[field])) continue;
-      // Once every Passage they could lead to exists.
-      (field === "failureTargetId" ? links : edits).push({ of: "check", id: check.id, field, value: next[field] } as Edit);
+      (CHECK_LINKS.has(field) ? links : edits).push({ of: "check", id: check.id, field, value: next[field] } as Edit);
     }
   };
 
@@ -323,7 +334,7 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
       const previous = oldOption ?? EMPTY_OPTION;
       for (const field of OPTION_FIELDS) {
         if (field === "place" || same(next[field], previous[field])) continue;
-        (field === "targetId" ? links : edits).push({ of: "option", id: option.id, field, value: next[field] } as Edit);
+        (OPTION_LINKS.has(field) ? links : edits).push({ of: "option", id: option.id, field, value: next[field] } as Edit);
       }
       compareChecks({ of: "option", id: option.id }, oldOption?.check, option.check);
       if (option.text !== (oldOption?.text ?? "")) {
@@ -346,7 +357,7 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
 /** As it comes back from the server, so that it can be compared with that. */
 function tidyMutation(mutation: StateMutation): StateMutation {
   switch (mutation.op) {
-    case "set": return mutation;
+    case "set": case "lock": case "unlock": return mutation;
     case "increment": return { ...mutation, value: Number(mutation.value) || 0 };
     case "toggle": return { ...mutation, value: true };
   }

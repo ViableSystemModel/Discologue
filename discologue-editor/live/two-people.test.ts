@@ -434,3 +434,55 @@ test("the tables themselves can't be read by anyone", async () => {
     expect(await outcome(token, "SELECT * FROM conversation_passages(1)")).toBe("0 rows");
   }
 });
+
+test("Conditions and State Mutations about Skill Checks are written together, also when one is deleted meanwhile", async () => {
+  const [kim, lou] = await Promise.all([signIn("Kim"), signIn("Lou")]);
+  const { teamId, conversationId } = await startGame(kim);
+  await joinTeam(kim, teamId, lou);
+  const [kims, lous] = [openEditor(kim, conversationId), openEditor(lou, conversationId)];
+  await waitFor(() => [kims, lous].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+
+  const [passageId, sway, notice] = [kims.passages()[0].id, newStoredId(), newStoredId()];
+  const nothing = { mutations: [], signals: [] };
+  const option = (text: string, change: Partial<ResponseOption> = {}): ResponseOption =>
+    ({ id: newStoredId(), text, targetId: null, ...nothing, ...change });
+  const settled = () => waitFor(() => {
+    for (const editor of [kims, lous]) expect(editor.open().saving).toBe("saved");
+    expect(lous.passages()).toEqual(kims.passages());
+  });
+  const change = (editor: typeof kims, at: number, to: Partial<ResponseOption>) =>
+    editor.setPassage(passageId, { options: editor.passages()[0].options.map((each, i) => (i === at ? { ...each, ...to } : each)) });
+
+  // All at once, and before the Skill Checks that they're about.
+  kims.setPassage(passageId, { options: [
+    option("Ask", { mutations: [{ id: "a", op: "lock", checkId: sway }], condition: { kind: "check", checkId: notice, result: "succeeded" } }),
+    option("Sway", { check: { id: sway, name: "sway", onceOnly: true, skillId: null, difficulty: 10, failureTargetId: null, success: nothing,
+      failure: { mutations: [{ id: "b", op: "unlock", checkId: sway }], signals: [] } } }),
+    option("Notice", { check: { id: notice, name: "notice", passive: true, skillId: null, difficulty: 10, success: nothing, failure: nothing } }),
+  ] });
+  await waitFor(() => expect(lous.passages()[0].options).toHaveLength(3));
+  await settled();
+  expect(lous.passages()[0].options).toMatchObject([
+    { mutations: [{ op: "lock", checkId: sway }], condition: { kind: "check", checkId: notice, result: "succeeded" } },
+    { check: { id: sway, onceOnly: true, failure: { mutations: [{ op: "unlock", checkId: sway }] } } },
+    { check: { id: notice, name: "notice" } },
+  ]);
+
+  // One deletes a Skill Check while the other begins to use it.
+  change(kims, 2, { check: undefined });
+  change(lous, 1, { condition: { kind: "check", checkId: notice, result: "failed" } });
+  await waitFor(() => expect(lous.passages()[0].options[2].check).toBeUndefined());
+  await settled();
+  expect(kims.passages()[0].options[1].condition).toEqual({ kind: "check", checkId: notice, result: "failed" });
+  for (const editor of [kims, lous]) expect(editor.open().graph.deletedChecks).toMatchObject([{ id: notice, name: "notice" }]);
+
+  // It's the same one when it comes back.
+  kims.undo();
+  await waitFor(() => expect(lous.passages()[0].options[2].check).toMatchObject({ id: notice, name: "notice" }));
+  await settled();
+  expect(lous.open().graph.deletedChecks).toEqual([]);
+  change(lous, 1, { check: { ...lous.passages()[0].options[1].check!, onceOnly: undefined } });
+  await waitFor(() => expect(kims.passages()[0].options[1].check!.onceOnly).toBeFalsy());
+  await settled();
+  for (const { page } of [kims, lous]) expect(page).toMatchObject({ notes: [], problem: "" });
+});

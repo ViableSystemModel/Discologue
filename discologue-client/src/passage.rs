@@ -38,7 +38,7 @@ pub struct DiscoPassage {
     #[var(no_set)]
     is_last: bool,
     /// There are Response Options, but none can be chosen for now. The Conversation stays paused
-    /// until a State Variable changes that, or the game ends it.
+    /// until a State Variable or a Check Lock changes that, or the game ends it.
     #[var(no_set)]
     is_stuck: bool,
 

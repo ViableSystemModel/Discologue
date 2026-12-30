@@ -24,6 +24,7 @@ export default __t.row({
   name: __t.string(),
   skill: __t.option(__t.u64()),
   passive: __t.bool(),
+  onceOnly: __t.bool().name("once_only"),
   difficulty: __t.f64(),
   get successMutations() {
     return __t.array(StateMutation).name("success_mutations");

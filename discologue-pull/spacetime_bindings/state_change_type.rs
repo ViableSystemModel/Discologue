@@ -14,6 +14,10 @@ pub enum StateChange {
     Increment(f64),
 
     Toggle,
+
+    Lock(u64),
+
+    Unlock(u64),
 }
 
 impl __sdk::InModule for StateChange {

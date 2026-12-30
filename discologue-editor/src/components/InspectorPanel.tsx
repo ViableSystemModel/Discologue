@@ -17,7 +17,7 @@ import {
   type PassageNode,
   type ResponseOption,
   type Voice,
-  buildVariableMap,
+  buildReferences,
   MAX_LABEL_LENGTH,
   MAX_TEXT_LENGTH,
   newStoredId,
@@ -95,7 +95,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
   /** A Voice's id, or "new". */
   const [voiceInForm, setVoiceInForm] = createSignal<string>();
 
-  const variables = createMemo(() => buildVariableMap(props.graph));
+  const known = createMemo(() => buildReferences(props.graph));
   const passagePresence = createMemo(() =>
     props.presence.filter((each) => each.subject === "passage" && each.id === props.node?.id));
   // Carets and selections are measured on the page, which gets new text only after memos have run.
@@ -530,7 +530,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
               <SkillCheckEditor
                 graph={props.graph}
                 passage={nodeAccessor()}
-                variables={variables()}
+                known={known()}
                 onChange={(change) => props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, check: change(n.check) }))}
                 onSelectNode={props.onSelectNode}
                 placeOf={place}
@@ -672,7 +672,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         <PresenceField place={place("condition", option().id)} presence={props.presence} onPlace={props.onPlace}>
                         <ConditionBuilder
                           condition={option().condition}
-                          variables={variables()}
+                          known={known()}
                           onChange={(condition) => updateOption(option().id, (o) => withoutUselessHiding({ ...o, condition }))}
                         />
                         </PresenceField>
@@ -696,7 +696,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         <PresenceField place={place("mutations", option().id)} presence={props.presence} onPlace={props.onPlace} class="space-y-1.5 border-t border-bone-300/10 pt-2">
                           <MutationEditor
                             mutations={option().mutations}
-                            variables={variables()}
+                            known={known()}
                             onChange={(change) =>
                               updateOption(option().id, (o) => ({ ...o, mutations: change(o.mutations) }))
                             }
@@ -716,7 +716,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                           graph={props.graph}
                           passage={nodeAccessor()}
                           option={option()}
-                          variables={variables()}
+                          known={known()}
                           onChange={(change) => updateOption(option().id, (o) => withoutUselessHiding({ ...o, check: change(o.check) }))}
                           onOptionChange={(change) => updateOption(option().id, (o) => ({ ...o, ...change }))}
                           onSelectNode={props.onSelectNode}

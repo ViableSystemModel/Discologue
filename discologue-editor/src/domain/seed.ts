@@ -31,4 +31,5 @@ export const EMPTY_GRAPH: ConversationGraph = {
   voices: [],
   nodes: [],
   deletedPassages: [],
+  deletedChecks: [],
 };

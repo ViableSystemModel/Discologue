@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ChevronDown,
   Database,
+  Dices,
   Eraser,
   Globe,
   Info,
@@ -16,19 +17,22 @@ import {
   User,
 } from "@lucide/solid";
 import {
+  type ConversationGraph,
   type GraphDiagnostic,
   type StateValue,
   type StateVariable,
   type Voice,
   STATE_TYPE_META,
   buildVariableMap,
+  checksOf,
   coerceValue,
   formatGdscriptEmit,
   usable,
 } from "~/domain/schema";
-import type { EmittedSignal, Values } from "~/playtest/rules";
+import type { EmittedSignal, State } from "~/playtest/rules";
 import type { NewStateVariable, Place, Presence, StateVariableChange } from "~/backend/conversation";
 import { createTask } from "~/lib/task";
+import { CheckList } from "./CheckList";
 import { ConversationIdentifier } from "./ConversationIdentifier";
 import { DeletedList } from "./DeletedList";
 import { Portrait } from "./Portrait";
@@ -44,10 +48,9 @@ interface StateAndSignalsPanelProps {
   /** The Conversation's own. */
   identifier: string;
   onSetIdentifier: (identifier: string) => Promise<void>;
-  stateVariables: ReadonlyArray<StateVariable>;
-  voices: ReadonlyArray<Voice>;
-  /** As they are in the playtest. */
-  values: Values;
+  graph: Pick<ConversationGraph, "stateVariables" | "voices" | "nodes">;
+  /** As it is in the playtest. */
+  state: State;
   signals: ReadonlyArray<EmittedSignal>;
   diagnostics: ReadonlyArray<GraphDiagnostic>;
   presence: ReadonlyArray<Presence>;
@@ -57,6 +60,7 @@ interface StateAndSignalsPanelProps {
   onDeleteVariable: (variableId: string) => Promise<void>;
   onRestoreVariable: (variableId: string) => Promise<void>;
   onSetValue: (variableId: string, value: StateValue) => void;
+  onSetLocked: (checkId: string, locked: boolean) => void;
   onResetValues: () => void;
   onClearSignals: () => void;
   onSelectNode: (nodeId: string) => void;
@@ -77,7 +81,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
 
   const voiceMap = createMemo(() => {
     const map = new Map<string, Voice>();
-    for (const s of props.voices) map.set(s.id, s);
+    for (const s of props.graph.voices) map.set(s.id, s);
     return map;
   });
 
@@ -86,8 +90,8 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
 
   /** Those that went away with their Voice come back with it. */
   const restorable = createMemo(() => {
-    const labels = buildVariableMap(props);
-    return props.stateVariables
+    const labels = buildVariableMap(props.graph);
+    return props.graph.stateVariables
       .filter((variable) => variable.deleted === "itself" && mayChange(variable))
       .filter((variable) => variable.voiceId === undefined || !voiceMap().get(variable.voiceId)?.deleted)
       .map(({ id }) => ({ id, name: labels.get(id)!.label }));
@@ -98,7 +102,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
     const charVars = new Map<string, StateVariable[]>();
     const convVars: StateVariable[] = [];
 
-    for (const def of usable(props.stateVariables)) {
+    for (const def of usable(props.graph.stateVariables)) {
       if (def.scope === "global") {
         globalVars.push(def);
       } else if (def.scope === "character") {
@@ -140,7 +144,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
   const form = (variable: () => StateVariable | undefined) => (
     <StateVariableForm
       variable={variable()}
-      voices={usable(props.voices)}
+      voices={usable(props.graph.voices)}
       canWrite={props.canWrite}
       presence={props.presence}
       onPlace={props.onPlace}
@@ -153,7 +157,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
   const renderVarRow = (def: () => StateVariable) => {
     const meta = () => STATE_TYPE_META[def().type];
     const currentValue = () =>
-      props.values[def().id] ?? def().defaultValue;
+      props.state.values[def().id] ?? def().defaultValue;
 
     return (
       <>
@@ -280,7 +284,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
               Typed State
             </h3>
             <span class="rounded-[2px] bg-ink-800 px-1.5 py-0.5 font-mono text-sm text-bone-300">
-              {usable(props.stateVariables).length}
+              {usable(props.graph.stateVariables).length}
             </span>
           </div>
           <div class="flex items-center gap-2">
@@ -288,7 +292,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
               type="button"
               class="inline-flex items-center gap-1 font-mono text-sm text-bone-300 hover:text-brass-400"
               onClick={() => props.onResetValues()}
-              title="Put every value in the playtest back at its default"
+              title="Put every value in the playtest back at its default, and forget the results and Check Locks of Skill Checks"
             >
               <RotateCcw class="h-3.5 w-3.5" />
               Reset
@@ -412,6 +416,21 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
         </div>
         <DeletedList items={restorable()} onRestore={props.onRestoreVariable} />
       </section>
+
+      <Show when={checksOf(props.graph.nodes).length > 0}>
+        <section class="space-y-2.5 border-t border-bone-300/12 pt-4">
+          <div class="flex items-center gap-1.5">
+            <Dices class="h-4 w-4 text-bone-200" />
+            <h3 class="font-mono text-sm font-medium tracking-[0.1em] text-bone-100 uppercase">Skill Checks</h3>
+            <span class="rounded-[2px] bg-ink-800 px-1.5 py-0.5 font-mono text-sm text-bone-300">
+              {checksOf(props.graph.nodes).length}
+            </span>
+          </div>
+          <div class="overflow-hidden rounded-[2px] border border-bone-300/20 bg-ink-950/75">
+            <CheckList graph={props.graph} state={props.state} onSetLocked={props.onSetLocked} />
+          </div>
+        </section>
+      </Show>
 
       {/* Godot Signal Bus Log */}
       <section class="space-y-2.5 border-t border-bone-300/12 pt-4">

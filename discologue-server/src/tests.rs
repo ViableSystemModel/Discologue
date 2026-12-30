@@ -522,9 +522,14 @@ fn every_kind_of_edit_is_kept() {
                 rule: ConditionRule::Group(ConditionGroup { logic: ConditionLogic::And, negated: true }),
             },
             compare(Some(0), trust),
+            went(Some(0), CHECK),
         ],
     };
-    let mutations = vec![StateMutation { id: "m".into(), state_variable_id: trust, change: StateChange::Increment(1.0) }];
+    let mutations = vec![
+        StateMutation { id: "m".into(), state_variable_id: trust, change: StateChange::Increment(1.0) },
+        StateMutation { id: "n".into(), state_variable_id: None, change: StateChange::Lock(CHECK) },
+        StateMutation { id: "o".into(), state_variable_id: None, change: StateChange::Unlock(CHECK) },
+    ];
     let fields = vec![SignalField { name: "loud".into(), value: StateValue::Boolean(true) }];
     let signals = vec![Signal { id: "s".into(), name: "horn".into(), fields }];
     let edits = vec![
@@ -537,18 +542,19 @@ fn every_kind_of_edit_is_kept() {
         option(ResponseOptionChange::Place(2.5)),
         option(ResponseOptionChange::Target(Some(SECOND))),
         option(ResponseOptionChange::ToneTag(Some("Calm".into()))),
-        option(ResponseOptionChange::Condition(Some(condition.clone()))),
-        option(ResponseOptionChange::Mutations(mutations.clone())),
         option(ResponseOptionChange::Signals(signals.clone())),
         option(ResponseOptionChange::Text(vec![9])),
         check(CHECK, SkillCheckChange::Create(SkillCheckOwner::ResponseOption(OPTION))),
         check(CHECK, SkillCheckChange::Name("sway_the_captain".into())),
         check(CHECK, SkillCheckChange::Skill(Some(voice))),
         check(CHECK, SkillCheckChange::Passive(true)),
+        check(CHECK, SkillCheckChange::OnceOnly(true)),
         check(CHECK, SkillCheckChange::Difficulty(12.5)),
         check(CHECK, SkillCheckChange::SuccessMutations(mutations.clone())),
         check(CHECK, SkillCheckChange::FailureSignals(signals.clone())),
         check(CHECK, SkillCheckChange::FailureTarget(FailureTarget::Passage(scene.passage))),
+        option(ResponseOptionChange::Condition(Some(condition.clone()))),
+        option(ResponseOptionChange::Mutations(mutations.clone())),
     ];
     // Twice, as when the connection broke before the editor heard that they'd arrived.
     for _ in 0..2 {
@@ -566,7 +572,7 @@ fn every_kind_of_edit_is_kept() {
         let check = world.check(&scene, CHECK);
         assert_eq!((check.passage_id, check.passage_option_id), (scene.passage, Some(OPTION)));
         assert_eq!((check.name.as_str(), check.skill), ("sway_the_captain", Some(voice)));
-        assert_eq!((check.passive, check.difficulty), (true, 12.5));
+        assert_eq!((check.passive, check.once_only, check.difficulty), (true, true, 12.5));
         assert_eq!((check.success_mutations, check.success_signals), (mutations.clone(), vec![]));
         assert_eq!((check.failure_mutations, check.failure_signals), (vec![], signals.clone()));
         assert_eq!((check.failure_target, check.deleted), (FailureTarget::Passage(scene.passage), None));
@@ -578,6 +584,11 @@ fn every_kind_of_edit_is_kept() {
 fn compare(within: Option<u32>, state_variable_id: Option<u64>) -> ConditionPart {
     let (operator, value) = (CompareOperator::Eq, StateValue::Number(1.0));
     ConditionPart { within, rule: ConditionRule::Comparison(ConditionComparison { state_variable_id, operator, value }) }
+}
+
+fn went(within: Option<u32>, skill_check_id: u64) -> ConditionPart {
+    let result = SkillCheckResult::Failed;
+    ConditionPart { within, rule: ConditionRule::SkillCheck(ConditionSkillCheck { skill_check_id, result }) }
 }
 
 #[test]
@@ -641,6 +652,35 @@ fn edits_only_reach_the_conversation_they_are_for() {
         (602, SkillCheckChange::Create(SkillCheckOwner::Passage(scene.passage))),
     ] {
         assert!(world.edit(OLA, &other, vec![check(id, change)]).is_err());
+    }
+}
+
+#[test]
+fn a_skill_check_can_be_referred_to_from_its_own_conversation() {
+    let (world, scene) = World::new();
+    let other = world.add_conversation(OLA, scene.team, "Relay Room");
+    const THEIRS: u64 = 777;
+    world.edit(OLA, &other, vec![option_on(THEIRS, other.passage)]).unwrap();
+    let mutations = |change| vec![StateMutation { id: "m".into(), state_variable_id: None, change }];
+    let changes = [
+        ResponseOptionChange::Condition(Some(Condition { parts: vec![went(None, CHECK)] })),
+        ResponseOptionChange::Mutations(mutations(StateChange::Lock(CHECK))),
+        ResponseOptionChange::Mutations(mutations(StateChange::Unlock(CHECK))),
+    ];
+    let refused = |scene: &Scene, passage_option_id| {
+        changes.iter().all(|change| {
+            let edit = Edit::ResponseOption(ResponseOptionEdit { passage_option_id, change: change.clone() });
+            world.edit(OLA, scene, vec![edit]).is_err()
+        })
+    };
+    assert!(refused(&scene, OPTION), "it doesn't exist yet");
+
+    world.edit(OLA, &scene, vec![check(CHECK, SkillCheckChange::Create(SkillCheckOwner::ResponseOption(OPTION)))]).unwrap();
+    assert!(refused(&other, THEIRS));
+    // Also when it was deleted, as it can be restored.
+    for change in [SkillCheckChange::Restore, SkillCheckChange::Delete] {
+        world.edit(OLA, &scene, vec![check(CHECK, change)]).unwrap();
+        world.edit(OLA, &scene, changes.iter().cloned().map(option).collect()).unwrap();
     }
 }
 

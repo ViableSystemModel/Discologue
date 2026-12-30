@@ -2,7 +2,7 @@
 
 These files say how a Conversation has to play: which Response Options are available, what choosing one changes, what Skill Checks do, and when the Conversation ends. The editor's playtest is tested against them (`discologue-editor/src/playtest/playthroughs.test.ts`), and so are the rules the Godot plugin uses (`discologue-rules/tests/playthroughs.rs`) and the plugin itself (`godot/tests/playthroughs.gd`).
 
-Each file has a `scene`, in the format the editor exports, and `playthroughs` with a name and steps. Each playthrough begins as a new one, with nothing carried over from the one before.
+Each file has a `scene`, in the format the editor exports, and `playthroughs` with a name and steps. Each playthrough begins as a new one, with nothing carried over from the one before. The plugin reads all files as Conversations of one Game, so a Voice or State Variable that's in several files has to be the same in each.
 
 ## Steps
 
@@ -14,8 +14,9 @@ Each file has a `scene`, in the format the editor exports, and `playthroughs` wi
 | `choose` | `option` | Selects a Response Option. |
 | `set` | `variable`, `value` | The game changes a State Variable by itself. |
 | `answer` | `check`, `succeeded` | The game says how a Skill Check went. |
+| `lock`, `unlock` | `check` | The game gives a Skill Check a Check Lock, or takes it away. The Skill Check may be one that was deleted since. |
 | `reload` | | The game is saved, and then loaded again. |
-| `loadOld` | `passage` | The game loads a saved game from before there were Skill Checks, which was at this Passage. Values stay as they are, and results are forgotten. |
+| `loadOld` | `passage` | The game loads a saved game from before there were Skill Checks, which was at this Passage. Values stay as they are, and results and Check Locks are forgotten. |
 
 ## What to expect
 
@@ -32,13 +33,22 @@ Anything a step doesn't mention isn't checked by it.
 | `hidden` | The ids of those that can't be chosen and that the player doesn't see, in order. |
 | `values` | Values by State Variable id. State Variables that aren't mentioned aren't checked. |
 | `results` | The latest result by Skill Check id: `true` when it succeeded, `false` when it failed, and `null` when it was never attempted. Those that aren't mentioned aren't checked. |
+| `checkLocks` | Whether each has a Check Lock, by Skill Check id. Those that aren't mentioned aren't checked. |
 | `emits` | The Signals this step emits, in order. |
-| `refused` | The step isn't possible, and changes nothing. `unavailable`: the Condition isn't met, the Skill Check is unfinished, or its Passive one failed, whether the Response Option is locked or hidden. `absent`: the current Passage doesn't have the Response Option. `waiting`: nothing can be chosen while it waits for a Skill Check. `unasked`: it isn't waiting for this Skill Check. `value`: the State Variable can't have this value. |
+| `refused` | The step isn't possible, and changes nothing. `unavailable`: the Condition isn't met, the Skill Check is unfinished or has a Check Lock, or its Passive one failed, whether the Response Option is locked or hidden. `absent`: the current Passage doesn't have the Response Option. `waiting`: nothing can be chosen while it waits for a Skill Check. `unasked`: it isn't waiting for this Skill Check. `value`: the State Variable can't have this value. |
 
 ## Passive Skill Checks
 
 A Passage's own one comes before anything else, and then those of its Response Options in order, for as long as their Condition is met. Only then does the Passage arrive. When a later Skill Check or the game changes a value, those that nobody attempted yet in this visit are looked at again, also after the Passage arrived. What's asked stays asked, even when its Condition isn't met anymore.
 
 When a Passage's own one fails, the Passage never arrives, and the one that failure leads to is next. On the way from one Passage to the next, each one fails at most once: coming back to it ends the Conversation, as it could otherwise go round forever. An unfinished one goes the way of failure without anything being asked, changed or emitted.
+
+## Check Locks
+
+A Skill Check with a Check Lock can't be attempted. The Response Option of an Active one is unavailable. A Passive one is passed over: the Response Option is unavailable, and a Passage's own goes the way of failure, like an unfinished one. Its latest result stays. When a Passive one of a Response Option is unlocked while its Passage is there, it's attempted then, as when its Condition is met later. One that was attempted in this visit isn't attempted again, and stays as it went when it's locked or unlocked. What's asked still takes its answer, however it's locked.
+
+On an answer, the result is recorded first. Then a Skill Check that's Once Only gets its Check Lock, whatever the result, and then come the State Mutations in order, which can unlock it again. Only then are Passive Skill Checks looked at.
+
+Results and Check Locks are kept when a Skill Check is deleted. A Condition on a deleted one can't be worked out, so it's never met, not even negated. A State Mutation on one changes nothing.
 
 Numbers are 64-bit floating point. Text is compared without regard to upper and lower case.
