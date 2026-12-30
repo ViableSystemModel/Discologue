@@ -4,7 +4,9 @@ use super::access::{NO_ACCESS, Writing, game_of, write_conversation};
 use super::passage::{Passage, passage};
 use super::passage_option::{Condition, ConditionRule, PassageOption, Signal, StateChange, StateMutation, passage_option};
 use super::scene::{Conversation, conversation};
+use super::skill_check::{SkillCheck, skill_check};
 use super::text::{PassageTextUpdate, passage_text_update};
+use crate::identifier::{checked_identifier, free_identifier, identifier_from};
 use crate::state_variable::{StateValue, StateVariableOwner, find_state_variable};
 use crate::user_edit_event::UserEditEvent;
 use crate::voice::find_voice;
@@ -27,6 +29,7 @@ pub enum Edit {
     SetEntryPoint(u64),
     Passage(PassageEdit),
     ResponseOption(ResponseOptionEdit),
+    SkillCheck(SkillCheckEdit),
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
@@ -43,7 +46,6 @@ pub enum PassageChange {
     Restore,
     Title(String),
     Voice(Option<u64>),
-    SkillCheck(Option<String>),
     Position(Position),
     /// A Yjs update.
     Text(Vec<u8>),
@@ -76,8 +78,33 @@ pub enum ResponseOptionChange {
     Signals(Vec<Signal>),
     /// A Yjs update.
     Text(Vec<u8>),
-    /// Whether players don't see it at all while its Condition isn't met, or see it as locked.
+    /// Whether players don't see it at all while it's unavailable, or see it as locked.
     HideWhenUnmet(bool),
+}
+
+#[derive(SpacetimeType, Clone, Debug)]
+pub struct SkillCheckEdit {
+    pub skill_check_id: u64,
+    pub change: SkillCheckChange,
+}
+
+#[derive(SpacetimeType, Clone, Debug)]
+pub enum SkillCheckChange {
+    /// An unfinished one on this Response Option, under an id that the editor made up. Replaces any
+    /// that's there.
+    Create(u64),
+    Delete,
+    /// Replaces any that's there now.
+    Restore,
+    /// Gets a number when another in this Conversation has it.
+    Name(String),
+    Skill(Option<u64>),
+    Difficulty(f64),
+    SuccessMutations(Vec<StateMutation>),
+    SuccessSignals(Vec<Signal>),
+    FailureMutations(Vec<StateMutation>),
+    FailureSignals(Vec<Signal>),
+    FailureTarget(Option<u64>),
 }
 
 /// The only way to change what's in a Conversation. Makes all of the edits, or none if any is
@@ -93,6 +120,7 @@ pub fn edit_conversation(ctx: &ReducerContext, conversation_id: u64, edits: Vec<
         Edit::ResponseOption(ResponseOptionEdit { passage_option_id, change }) => {
             editing.change_option(passage_option_id, change)
         }
+        Edit::SkillCheck(SkillCheckEdit { skill_check_id, change }) => editing.change_check(skill_check_id, change),
     })
 }
 
@@ -164,6 +192,7 @@ impl Editing<'_> {
         // Deleted ones too: they can be restored, and what someone changed before seeing it go
         // should then still be there.
         let mut passage = self.passage(passage_id)?;
+        let restored = matches!(change, PassageChange::Restore);
         match change {
             PassageChange::Create => {}
             PassageChange::Delete => {
@@ -179,15 +208,8 @@ impl Editing<'_> {
             PassageChange::Restore => passage.deleted = None,
             PassageChange::Title(title) => passage.title = label("title", title)?,
             PassageChange::Voice(voice_id) => {
-                if let Some(voice_id) = voice_id {
-                    find_voice(self.ctx, voice_id)
-                        .filter(|voice| voice.game_id == self.game_id)
-                        .ok_or("This Voice isn't in this Game.")?;
-                }
+                self.check_voice(voice_id)?;
                 passage.voice_id = voice_id;
-            }
-            PassageChange::SkillCheck(check) => {
-                passage.skill_check = check.map(|check| label("Skill Check", check)).transpose()?;
             }
             PassageChange::Position(Position { x, y }) => {
                 if !x.is_finite() || !y.is_finite() {
@@ -198,6 +220,9 @@ impl Editing<'_> {
             PassageChange::Text(update) => return self.add_text(passage_id, None, update),
         }
         self.ctx.db.passage().passage_id().update(Passage { updated: Some(self.now.clone()), ..passage });
+        if restored {
+            self.free_names(passage_id);
+        }
         Ok(())
     }
 
@@ -213,6 +238,7 @@ impl Editing<'_> {
         if let ResponseOptionChange::Create(passage_id) = change {
             return self.create_option(passage_option_id, passage_id);
         }
+        let restored = matches!(change, ResponseOptionChange::Restore);
         let mut option = self.option(passage_option_id)?;
         match change {
             ResponseOptionChange::Create(_) => {}
@@ -262,7 +288,10 @@ impl Editing<'_> {
             }
         }
         let updated = Some(self.now.clone());
-        self.ctx.db.passage_option().passage_option_id().update(PassageOption { updated, ..option });
+        let option = self.ctx.db.passage_option().passage_option_id().update(PassageOption { updated, ..option });
+        if restored {
+            self.free_names(option.passage_id);
+        }
         Ok(())
     }
 
@@ -295,6 +324,155 @@ impl Editing<'_> {
             return Err(format!("A Passage can have up to {MAX_OPTIONS} Response Options."));
         }
         Ok(())
+    }
+
+    fn check(&self, skill_check_id: u64) -> Result<SkillCheck, String> {
+        let check = self
+            .ctx
+            .db
+            .skill_check()
+            .skill_check_id()
+            .find(skill_check_id)
+            .ok_or("This Skill Check doesn't exist.")?;
+        self.passage(check.passage_id)?;
+        Ok(check)
+    }
+
+    fn change_check(&self, skill_check_id: u64, change: SkillCheckChange) -> Result<(), String> {
+        if let SkillCheckChange::Create(passage_option_id) = change {
+            return self.create_check(skill_check_id, passage_option_id);
+        }
+        let mut check = self.check(skill_check_id)?;
+        match change {
+            SkillCheckChange::Create(_) => {}
+            SkillCheckChange::Delete => {
+                if check.deleted.is_none() {
+                    check.deleted = Some(self.now.clone());
+                }
+            }
+            SkillCheckChange::Restore => {
+                self.make_way(&check);
+                check.name = self.free_name(&check, check.name.clone());
+                check.deleted = None;
+            }
+            SkillCheckChange::Name(name) => check.name = self.free_name(&check, checked_identifier(&name)?),
+            SkillCheckChange::Skill(voice_id) => {
+                self.check_voice(voice_id)?;
+                check.skill = voice_id;
+            }
+            SkillCheckChange::Difficulty(difficulty) => {
+                check_value(&StateValue::Number(difficulty))?;
+                check.difficulty = difficulty;
+            }
+            SkillCheckChange::SuccessMutations(mutations) => {
+                self.check_mutations(&mutations)?;
+                check.success_mutations = mutations;
+            }
+            SkillCheckChange::SuccessSignals(signals) => {
+                check_signals(&signals)?;
+                check.success_signals = signals;
+            }
+            SkillCheckChange::FailureMutations(mutations) => {
+                self.check_mutations(&mutations)?;
+                check.failure_mutations = mutations;
+            }
+            SkillCheckChange::FailureSignals(signals) => {
+                check_signals(&signals)?;
+                check.failure_signals = signals;
+            }
+            SkillCheckChange::FailureTarget(target) => {
+                if let Some(target) = target {
+                    self.passage(target)?;
+                }
+                check.failure_target = target;
+            }
+        }
+        self.ctx.db.skill_check().skill_check_id().update(SkillCheck { updated: Some(self.now.clone()), ..check });
+        Ok(())
+    }
+
+    fn create_check(&self, skill_check_id: u64, passage_option_id: u64) -> Result<(), String> {
+        let option = self.option(passage_option_id)?;
+        if self.ctx.db.skill_check().skill_check_id().find(skill_check_id).is_some() {
+            return self.check(skill_check_id).map(|_| ());
+        }
+        let check = SkillCheck {
+            skill_check_id,
+            passage_id: option.passage_id,
+            passage_option_id: Some(passage_option_id),
+            name: identifier_from("", "check", |each| self.is_check_name_taken(skill_check_id, each)),
+            skill: None,
+            difficulty: 0.0,
+            success_mutations: vec![],
+            success_signals: vec![],
+            failure_mutations: vec![],
+            failure_signals: vec![],
+            failure_target: None,
+            created: self.now.clone(),
+            updated: None,
+            deleted: None,
+        };
+        self.make_way(&check);
+        self.ctx.db.skill_check().insert(check);
+        Ok(())
+    }
+
+    /// Deletes the other Skill Check of the same Response Option, as it can have only one. Refusing
+    /// instead would cost whoever was second everything they did since.
+    fn make_way(&self, check: &SkillCheck) {
+        for other in self.ctx.db.skill_check().passage_id().filter(check.passage_id).collect::<Vec<_>>() {
+            let same_option = other.passage_option_id == check.passage_option_id;
+            if same_option && other.skill_check_id != check.skill_check_id && other.deleted.is_none() {
+                self.ctx.db.skill_check().skill_check_id().update(SkillCheck { deleted: Some(self.now.clone()), ..other });
+            }
+        }
+    }
+
+    /// Two people may pick the same name at once, or restore something whose name was given away. That
+    /// shouldn't cost them their edit either.
+    fn free_name(&self, check: &SkillCheck, name: String) -> String {
+        free_identifier(name, |each| self.is_check_name_taken(check.skill_check_id, each))
+    }
+
+    /// For the Skill Checks that came back with a Passage or Response Option.
+    fn free_names(&self, passage_id: u64) {
+        for check in self.live_checks(passage_id) {
+            let name = self.free_name(&check, check.name.clone());
+            if name != check.name {
+                self.ctx.db.skill_check().skill_check_id().update(SkillCheck { name, ..check });
+            }
+        }
+    }
+
+    fn is_check_name_taken(&self, by_other_than: u64, name: &str) -> bool {
+        let passages = self.ctx.db.passage().conversation_id().filter(self.conversation_id);
+        passages
+            .flat_map(|passage| self.live_checks(passage.passage_id))
+            .any(|check| check.skill_check_id != by_other_than && check.name.eq_ignore_ascii_case(name))
+    }
+
+    /// Those that a player could meet.
+    fn live_checks(&self, passage_id: u64) -> Vec<SkillCheck> {
+        if self.passage(passage_id).map_or(true, |passage| passage.deleted.is_some()) {
+            return vec![];
+        }
+        let checks = self.ctx.db.skill_check().passage_id().filter(passage_id);
+        checks
+            .filter(|check| check.deleted.is_none())
+            .filter(|check| {
+                let option = check.passage_option_id.and_then(|id| self.ctx.db.passage_option().passage_option_id().find(id));
+                option.is_none_or(|option| option.deleted.is_none())
+            })
+            .collect()
+    }
+
+    /// One of this Game's, deleted or not, or none.
+    fn check_voice(&self, voice_id: Option<u64>) -> Result<(), String> {
+        let Some(voice_id) = voice_id else { return Ok(()) };
+        find_voice(self.ctx, voice_id)
+            .filter(|voice| voice.game_id == self.game_id)
+            .map(|_| ())
+            .ok_or_else(|| "This Voice isn't in this Game.".to_string())
     }
 
     fn add_text(&self, passage_id: u64, passage_option_id: Option<u64>, update: Vec<u8>) -> Result<(), String> {
@@ -352,7 +530,7 @@ impl Editing<'_> {
 
     fn check_mutations(&self, mutations: &[StateMutation]) -> Result<(), String> {
         if mutations.len() > MAX_EFFECTS {
-            return Err(format!("A Response Option can have up to {MAX_EFFECTS} State Mutations."));
+            return Err(format!("There can be up to {MAX_EFFECTS} State Mutations."));
         }
         for mutation in mutations {
             check_label("id", &mutation.id)?;
@@ -369,7 +547,7 @@ impl Editing<'_> {
 
 fn check_signals(signals: &[Signal]) -> Result<(), String> {
     if signals.len() > MAX_EFFECTS || signals.iter().any(|signal| signal.fields.len() > MAX_EFFECTS) {
-        return Err(format!("A Response Option can have up to {MAX_EFFECTS} Signals, each with as many fields."));
+        return Err(format!("There can be up to {MAX_EFFECTS} Signals, each with as many fields."));
     }
     for signal in signals {
         check_label("id", &signal.id)?;

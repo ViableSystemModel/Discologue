@@ -119,6 +119,11 @@ impl World {
         options.into_iter().find(|option| option.passage_option_id == OPTION).unwrap()
     }
 
+    fn check(&self, scene: &Scene, skill_check_id: u64) -> SkillCheck {
+        let checks = conversation_skill_checks(&self.view(OLA), scene.conversation);
+        checks.into_iter().find(|check| check.skill_check_id == skill_check_id).unwrap()
+    }
+
     /// Ola invites them, and they accept.
     fn join(&self, person: Person, team: u64, access: Access) -> u64 {
         self.act(OLA, |ctx| create_team_invite(ctx, team, access, None)).unwrap();
@@ -172,6 +177,7 @@ impl World {
         assert!(list_my_conversations(&view).iter().all(|listed| listed.conversation_id != scene.conversation));
         assert!(conversation_passages(&view, scene.conversation).is_empty());
         assert!(conversation_passage_options(&view, scene.conversation).is_empty());
+        assert!(conversation_skill_checks(&view, scene.conversation).is_empty());
         assert!(passage_text(&view, scene.passage).is_empty());
         assert!(conversation_editors(&view, scene.conversation).is_empty());
         assert!(conversation_presence(&view, scene.conversation).is_empty());
@@ -200,6 +206,13 @@ fn passage(passage_id: u64, change: PassageChange) -> Edit {
 
 fn option(change: ResponseOptionChange) -> Edit {
     Edit::ResponseOption(ResponseOptionEdit { passage_option_id: OPTION, change })
+}
+
+/// The id of a Skill Check on that Response Option.
+const CHECK: u64 = 601;
+
+fn check(skill_check_id: u64, change: SkillCheckChange) -> Edit {
+    Edit::SkillCheck(SkillCheckEdit { skill_check_id, change })
 }
 
 fn text(scene: &Scene, update: u8) -> Vec<Edit> {
@@ -240,6 +253,7 @@ fn a_new_game_comes_with_a_team_its_owner_can_write_in() {
 fn a_stranger_is_shut_out() {
     let (world, scene) = World::new();
     world.edit(OLA, &scene, text(&scene, 1)).unwrap();
+    world.edit(OLA, &scene, vec![check(CHECK, SkillCheckChange::Create(OPTION))]).unwrap();
     world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 0, 0))).unwrap();
     world.assert_shut_out(STRANGER, &scene);
     assert!(world.games(STRANGER).is_empty());
@@ -286,12 +300,14 @@ fn readers_see_everything_live_but_change_nothing() {
     let (world, scene) = World::new();
     world.join(ANA, scene.team, Read);
     world.edit(OLA, &scene, text(&scene, 7)).unwrap();
+    world.edit(OLA, &scene, vec![check(CHECK, SkillCheckChange::Create(OPTION))]).unwrap();
     world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 2, 4))).unwrap();
 
     let view = world.view(ANA);
     assert_eq!(world.access(ANA, scene.conversation), Some(Read));
     assert_eq!(conversation_passages(&view, scene.conversation).len(), 1);
     assert_eq!(conversation_passage_options(&view, scene.conversation).len(), 1);
+    assert_eq!(conversation_skill_checks(&view, scene.conversation).len(), 1);
     assert_eq!(passage_text(&view, scene.passage)[0].update, vec![7]);
     assert_eq!(conversation_presence(&view, scene.conversation).len(), 1);
 
@@ -517,7 +533,6 @@ fn every_kind_of_edit_is_kept() {
         Edit::SetEntryPoint(SECOND),
         passage(SECOND, PassageChange::Title("At the pier".into())),
         passage(SECOND, PassageChange::Voice(Some(voice))),
-        passage(SECOND, PassageChange::SkillCheck(Some("Empathy".into()))),
         passage(SECOND, PassageChange::Position(Position { x: 1.5, y: -2.0 })),
         option(ResponseOptionChange::Place(2.5)),
         option(ResponseOptionChange::Target(Some(SECOND))),
@@ -526,6 +541,13 @@ fn every_kind_of_edit_is_kept() {
         option(ResponseOptionChange::Mutations(mutations.clone())),
         option(ResponseOptionChange::Signals(signals.clone())),
         option(ResponseOptionChange::Text(vec![9])),
+        check(CHECK, SkillCheckChange::Create(OPTION)),
+        check(CHECK, SkillCheckChange::Name("sway_the_captain".into())),
+        check(CHECK, SkillCheckChange::Skill(Some(voice))),
+        check(CHECK, SkillCheckChange::Difficulty(12.5)),
+        check(CHECK, SkillCheckChange::SuccessMutations(mutations.clone())),
+        check(CHECK, SkillCheckChange::FailureSignals(signals.clone())),
+        check(CHECK, SkillCheckChange::FailureTarget(Some(scene.passage))),
     ];
     // Twice, as when the connection broke before the editor heard that they'd arrived.
     for _ in 0..2 {
@@ -536,11 +558,16 @@ fn every_kind_of_edit_is_kept() {
         let second = world.passage(&scene, SECOND);
         assert_eq!((second.title.as_str(), second.voice_id), ("At the pier", Some(voice)));
         assert_eq!((second.position_x, second.position_y), (1.5, -2.0));
-        assert_eq!(second.skill_check.as_deref(), Some("Empathy"));
         let option = world.option(&scene);
         assert_eq!((option.place, option.target_passage_id), (2.5, Some(SECOND)));
         assert_eq!((option.tone_tag.as_deref(), option.condition), (Some("Calm"), Some(condition.clone())));
         assert_eq!((option.mutations, option.signals), (mutations.clone(), signals.clone()));
+        let check = world.check(&scene, CHECK);
+        assert_eq!((check.passage_id, check.passage_option_id), (scene.passage, Some(OPTION)));
+        assert_eq!((check.name.as_str(), check.skill, check.difficulty), ("sway_the_captain", Some(voice), 12.5));
+        assert_eq!((check.success_mutations, check.success_signals), (mutations.clone(), vec![]));
+        assert_eq!((check.failure_mutations, check.failure_signals), (vec![], signals.clone()));
+        assert_eq!((check.failure_target, check.deleted), (Some(scene.passage), None));
         let text = passage_text(&world.view(OLA), scene.passage).remove(0);
         assert_eq!((text.passage_option_id, text.update), (Some(OPTION), vec![9]));
     }
@@ -581,6 +608,7 @@ fn edits_only_reach_the_conversation_they_are_for() {
     let voice = world.add_voice(&foreign, "Someone else");
     let variable = world.add_variable(&foreign, StateVariableOwner::Game, "weather");
 
+    world.edit(OLA, &scene, vec![check(CHECK, SkillCheckChange::Create(OPTION))]).unwrap();
     let mutation = |state_variable_id| {
         vec![StateMutation { id: "m".into(), state_variable_id: Some(state_variable_id), change: StateChange::Toggle }]
     };
@@ -594,6 +622,10 @@ fn edits_only_reach_the_conversation_they_are_for() {
         option(ResponseOptionChange::Mutations(mutation(variable))),
         option(ResponseOptionChange::Condition(Some(Condition { parts: vec![compare(None, Some(variable))] }))),
         passage(scene.passage, PassageChange::Voice(Some(voice))),
+        check(CHECK, SkillCheckChange::Skill(Some(voice))),
+        check(CHECK, SkillCheckChange::FailureTarget(Some(other.passage))),
+        check(CHECK, SkillCheckChange::SuccessMutations(mutation(theirs))),
+        check(CHECK, SkillCheckChange::FailureMutations(mutation(variable))),
     ] {
         assert!(world.edit(OLA, &scene, vec![edit.clone()]).is_err(), "accepted {edit:?}");
     }
@@ -601,12 +633,16 @@ fn edits_only_reach_the_conversation_they_are_for() {
     for change in [ResponseOptionChange::Delete, ResponseOptionChange::Create(other.passage)] {
         assert!(world.edit(OLA, &other, vec![option(change)]).is_err());
     }
+    for (id, change) in [(CHECK, SkillCheckChange::Delete), (602, SkillCheckChange::Create(OPTION))] {
+        assert!(world.edit(OLA, &other, vec![check(id, change)]).is_err());
+    }
 }
 
 #[test]
 fn what_makes_no_sense_or_is_too_much_is_refused() {
     let (world, scene) = World::new();
     let long = "é".repeat(201);
+    world.edit(OLA, &scene, vec![check(CHECK, SkillCheckChange::Create(OPTION))]).unwrap();
     let condition = |parts| option(ResponseOptionChange::Condition(Some(Condition { parts })));
     for edit in [
         Edit::Rename("  ".into()),
@@ -621,6 +657,10 @@ fn what_makes_no_sense_or_is_too_much_is_refused() {
         condition(vec![compare(None, None), compare(Some(0), None)]),
         condition(vec![compare(Some(0), None)]),
         condition(vec![compare(None, None); 101]),
+        check(CHECK, SkillCheckChange::Name("".into())),
+        check(CHECK, SkillCheckChange::Name("sway him".into())),
+        check(CHECK, SkillCheckChange::Name("a".repeat(65))),
+        check(CHECK, SkillCheckChange::Difficulty(f64::NAN)),
     ] {
         assert!(world.edit(OLA, &scene, vec![edit.clone()]).is_err(), "accepted {edit:?}");
     }
@@ -662,6 +702,90 @@ fn a_deleted_passage_keeps_everything_for_when_it_is_restored() {
     assert_eq!(passage_text(&world.view(OLA), SECOND)[0].update, vec![2]);
 }
 
+/// The names of those that aren't deleted.
+fn check_names(world: &World, scene: &Scene) -> Vec<String> {
+    let mut checks = conversation_skill_checks(&world.view(OLA), scene.conversation);
+    checks.retain(|check| check.deleted.is_none());
+    checks.sort_by_key(|check| check.skill_check_id);
+    checks.into_iter().map(|check| check.name).collect()
+}
+
+fn option_on(passage_option_id: u64, passage_id: u64) -> Edit {
+    let change = ResponseOptionChange::Create(passage_id);
+    Edit::ResponseOption(ResponseOptionEdit { passage_option_id, change })
+}
+
+#[test]
+fn a_response_option_has_one_skill_check_at_most() {
+    let (world, scene) = World::new();
+    let is_there = |id| world.check(&scene, id).deleted.is_none();
+    let edit = |id, change| world.edit(OLA, &scene, vec![check(id, change)]).unwrap();
+
+    // As when two people add one at the same time.
+    edit(CHECK, SkillCheckChange::Create(OPTION));
+    edit(602, SkillCheckChange::Create(OPTION));
+    assert_eq!((is_there(CHECK), is_there(602)), (false, true));
+
+    edit(CHECK, SkillCheckChange::Restore);
+    assert_eq!((is_there(CHECK), is_there(602)), (true, false));
+    // One that arrives twice doesn't bring back what was replaced since.
+    edit(602, SkillCheckChange::Create(OPTION));
+    assert_eq!((is_there(CHECK), is_there(602)), (true, false));
+}
+
+#[test]
+fn a_skill_checks_name_is_unique_within_its_conversation() {
+    let (world, scene) = World::new();
+    add_second(&world, &scene);
+    let named = |id, name: &str| check(id, SkillCheckChange::Name(name.into()));
+    let edits = vec![
+        option_on(503, scene.passage),
+        option_on(504, SECOND),
+        check(CHECK, SkillCheckChange::Create(OPTION)),
+        check(602, SkillCheckChange::Create(503)),
+        check(603, SkillCheckChange::Create(504)),
+    ];
+    world.edit(OLA, &scene, edits).unwrap();
+    assert_eq!(check_names(&world, &scene), ["check", "check2", "check3"]);
+
+    // Whoever is second gets another, instead of losing what they did. Sending it again keeps it.
+    for _ in 0..2 {
+        world.edit(OLA, &scene, vec![named(CHECK, "Sway"), named(602, "sway")]).unwrap();
+        assert_eq!(check_names(&world, &scene), ["Sway", "sway2", "check3"]);
+    }
+
+    let other = world.add_conversation(OLA, scene.team, "Relay Room");
+    let theirs = [option_on(505, other.passage), check(604, SkillCheckChange::Create(505)), named(604, "Sway")];
+    world.edit(OLA, &other, theirs.to_vec()).unwrap();
+    assert_eq!(check_names(&world, &other), ["Sway"]);
+}
+
+#[test]
+fn a_restored_skill_check_makes_do_with_a_name_that_is_free() {
+    let (world, scene) = World::new();
+    add_second(&world, &scene);
+    let named = |id, name: &str| check(id, SkillCheckChange::Name(name.into()));
+    let edits = vec![
+        option_on(503, scene.passage),
+        option_on(504, SECOND),
+        check(CHECK, SkillCheckChange::Create(503)),
+        check(602, SkillCheckChange::Create(504)),
+    ];
+    world.edit(OLA, &scene, edits).unwrap();
+
+    let the_option = |change| Edit::ResponseOption(ResponseOptionEdit { passage_option_id: 504, change });
+    for (delete, restore) in [
+        (check(602, SkillCheckChange::Delete), check(602, SkillCheckChange::Restore)),
+        (the_option(ResponseOptionChange::Delete), the_option(ResponseOptionChange::Restore)),
+        (passage(SECOND, PassageChange::Delete), passage(SECOND, PassageChange::Restore)),
+    ] {
+        world.edit(OLA, &scene, vec![named(CHECK, "other"), named(602, "sway"), delete, named(CHECK, "sway")]).unwrap();
+        assert_eq!(world.check(&scene, CHECK).name, "sway");
+        world.edit(OLA, &scene, vec![restore]).unwrap();
+        assert_eq!(check_names(&world, &scene), ["sway", "sway2"]);
+    }
+}
+
 #[test]
 fn only_people_who_changed_something_are_named() {
     let (world, scene) = World::new();
@@ -671,7 +795,7 @@ fn only_people_who_changed_something_are_named() {
     let (ola, ana) = (world.user_id(OLA, scene.team), world.join(ANA, scene.team, Write));
     world.join(BEN, scene.team, Write);
     assert_eq!(names(&world), vec![ola]);
-    world.edit(ANA, &scene, vec![option(ResponseOptionChange::Delete)]).unwrap();
+    world.edit(ANA, &scene, vec![check(CHECK, SkillCheckChange::Create(OPTION))]).unwrap();
     assert_eq!(names(&world), vec![ola, ana]);
 
     // They stay named once they've left.

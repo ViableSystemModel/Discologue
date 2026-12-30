@@ -22,6 +22,7 @@ pub mod conversation_passages_table;
 pub mod conversation_presence_table;
 pub mod conversation_presence_type;
 pub mod conversation_share_type;
+pub mod conversation_skill_checks_table;
 pub mod conversation_state_variables_table;
 pub mod conversation_type;
 pub mod conversation_voice_type;
@@ -75,6 +76,9 @@ pub mod share_conversation_reducer;
 pub mod shared_team_type;
 pub mod signal_field_type;
 pub mod signal_type;
+pub mod skill_check_change_type;
+pub mod skill_check_edit_type;
+pub mod skill_check_type;
 pub mod state_change_type;
 pub mod state_mutation_type;
 pub mod state_value_type;
@@ -112,6 +116,7 @@ pub use conversation_passages_table::*;
 pub use conversation_presence_table::*;
 pub use conversation_presence_type::ConversationPresence;
 pub use conversation_share_type::ConversationShare;
+pub use conversation_skill_checks_table::*;
 pub use conversation_state_variables_table::*;
 pub use conversation_type::Conversation;
 pub use conversation_voice_type::ConversationVoice;
@@ -165,6 +170,9 @@ pub use share_conversation_reducer::share_conversation;
 pub use shared_team_type::SharedTeam;
 pub use signal_field_type::SignalField;
 pub use signal_type::Signal;
+pub use skill_check_change_type::SkillCheckChange;
+pub use skill_check_edit_type::SkillCheckEdit;
+pub use skill_check_type::SkillCheck;
 pub use state_change_type::StateChange;
 pub use state_mutation_type::StateMutation;
 pub use state_value_type::StateValue;
@@ -510,6 +518,7 @@ pub struct DbUpdate {
     conversation_passage_options: __sdk::TableUpdate<PassageOption>,
     conversation_passages: __sdk::TableUpdate<Passage>,
     conversation_presence: __sdk::TableUpdate<ConversationPresence>,
+    conversation_skill_checks: __sdk::TableUpdate<SkillCheck>,
     conversation_state_variables: __sdk::TableUpdate<StateVariable>,
     conversation_voices: __sdk::TableUpdate<ConversationVoice>,
     list_my_conversations: __sdk::TableUpdate<MyConversation>,
@@ -538,6 +547,9 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 ),
                 "conversation_presence" => db_update.conversation_presence.append(
                     conversation_presence_table::parse_table_update(table_update)?,
+                ),
+                "conversation_skill_checks" => db_update.conversation_skill_checks.append(
+                    conversation_skill_checks_table::parse_table_update(table_update)?,
                 ),
                 "conversation_state_variables" => db_update.conversation_state_variables.append(
                     conversation_state_variables_table::parse_table_update(table_update)?,
@@ -606,6 +618,10 @@ impl __sdk::DbUpdate for DbUpdate {
             "conversation_presence",
             &self.conversation_presence,
         );
+        diff.conversation_skill_checks = cache.apply_diff_to_table::<SkillCheck>(
+            "conversation_skill_checks",
+            &self.conversation_skill_checks,
+        );
         diff.conversation_state_variables = cache.apply_diff_to_table::<StateVariable>(
             "conversation_state_variables",
             &self.conversation_state_variables,
@@ -652,6 +668,9 @@ impl __sdk::DbUpdate for DbUpdate {
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_presence" => db_update
                     .conversation_presence
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "conversation_skill_checks" => db_update
+                    .conversation_skill_checks
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_state_variables" => db_update
                     .conversation_state_variables
@@ -705,6 +724,9 @@ impl __sdk::DbUpdate for DbUpdate {
                 "conversation_presence" => db_update
                     .conversation_presence
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "conversation_skill_checks" => db_update
+                    .conversation_skill_checks
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "conversation_state_variables" => db_update
                     .conversation_state_variables
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
@@ -751,6 +773,7 @@ pub struct AppliedDiff<'r> {
     conversation_passage_options: __sdk::TableAppliedDiff<'r, PassageOption>,
     conversation_passages: __sdk::TableAppliedDiff<'r, Passage>,
     conversation_presence: __sdk::TableAppliedDiff<'r, ConversationPresence>,
+    conversation_skill_checks: __sdk::TableAppliedDiff<'r, SkillCheck>,
     conversation_state_variables: __sdk::TableAppliedDiff<'r, StateVariable>,
     conversation_voices: __sdk::TableAppliedDiff<'r, ConversationVoice>,
     list_my_conversations: __sdk::TableAppliedDiff<'r, MyConversation>,
@@ -791,6 +814,11 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         callbacks.invoke_table_row_callbacks::<ConversationPresence>(
             "conversation_presence",
             &self.conversation_presence,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<SkillCheck>(
+            "conversation_skill_checks",
+            &self.conversation_skill_checks,
             event,
         );
         callbacks.invoke_table_row_callbacks::<StateVariable>(
@@ -1558,6 +1586,7 @@ impl __sdk::SpacetimeModule for RemoteModule {
         conversation_passage_options_table::register_table(client_cache);
         conversation_passages_table::register_table(client_cache);
         conversation_presence_table::register_table(client_cache);
+        conversation_skill_checks_table::register_table(client_cache);
         conversation_state_variables_table::register_table(client_cache);
         conversation_voices_table::register_table(client_cache);
         list_my_conversations_table::register_table(client_cache);
