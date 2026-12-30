@@ -506,3 +506,42 @@ test("Conditions and State Mutations about Checks are written together, also whe
   await settled();
   for (const { page } of [kims, lous]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
+
+test("only what the server refuses is lost when two people get in each other's way", async () => {
+  const mia = await signIn("Mia");
+  const { teamId, conversationId } = await startGame(mia);
+  const ned = await signIn("Ned");
+  await joinTeam(mia, teamId, ned);
+  const [mias, neds] = [openEditor(mia, conversationId), openEditor(ned, conversationId)];
+  for (const editor of [mias, neds]) await waitFor(() => expect(editor.access()).toBe("Write"));
+  const [first, pier] = [mias.passages()[0].id, newStoredId()];
+  mias.change((scene) => ({ ...scene, nodes: [...scene.nodes, { id: pier, title: "Pier", voiceId: null, text: "", position: { x: 9, y: 9 }, options: [] }] }));
+  await waitFor(() => expect(neds.passages()).toHaveLength(2));
+  await waitFor(() => expect(mias.open().saving).toBe("saved"));
+
+  // One deletes a Passage while the other makes it the Entry Point. Whoever is second can't.
+  mias.setPassage(first, { title: "By Mia" });
+  mias.setText(first, "Fog.");
+  mias.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => node.id !== pier) }));
+  neds.setPassage(first, { position: { x: 5, y: 5 } });
+  neds.setPassage(first, { options: [{ id: newStoredId(), text: "By Ned", targetId: null, mutations: [], signals: [] }] });
+  neds.change((scene) => ({ ...scene, startNodeId: pier }));
+  await waitFor(() => {
+    expect(mias.page.notes.length + neds.page.notes.length).toBe(1);
+    for (const editor of [mias, neds]) expect(editor.open().saving).toBe("saved");
+    expect(mias.passages()).toEqual(neds.passages());
+  });
+  expect([...mias.page.notes, ...neds.page.notes][0]).toMatch(/^This couldn't be saved: .*Entry Point/);
+  expect(mias.passages().find(({ id }) => id === first)).toMatchObject({
+    title: "By Mia", text: "Fog.", position: { x: 5, y: 5 }, options: [{ text: "By Ned" }],
+  });
+
+  // Whoever was refused can still undo the rest.
+  const [refused, other] = mias.page.notes.length > 0 ? [mias, neds] : [neds, mias];
+  while (refused.open().canUndo) {
+    refused.undo();
+    await waitFor(() => expect(refused.open().saving).toBe("saved"));
+  }
+  expect(refused.page.notes).toHaveLength(1);
+  await waitFor(() => expect(other.passages()).toEqual(refused.passages()));
+});

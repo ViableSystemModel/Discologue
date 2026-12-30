@@ -25,7 +25,7 @@ export type Store = {
    * twice does no harm. Anything else that goes wrong is a defect, which the session reports.
    */
   save: (edits: ReadonlyArray<Edit>, texts: ReadonlyArray<TextUpdate>) => Effect.Effect<void, Interrupted | Refused>;
-  /** Every update the server has to the texts, for starting over. */
+  /** Every update the server has to the texts, for going back to them. */
   texts: () => Iterable<TextUpdate>;
 };
 
@@ -54,6 +54,13 @@ const BURST_MS = 1000;
 const OFFLINE_GRACE_MS = 10_000;
 const MAX_STEPS = 100;
 
+/** After this many, the rest is refused too. By then something is wrong that no smaller part would avoid. */
+const MAX_REFUSALS = 50;
+
+type Item = Edit | TextUpdate;
+const isText = (item: Item): item is TextUpdate => "update" in item;
+const isEdit = (item: Item): item is Edit => !isText(item);
+
 type Change = Cell & { before: unknown; after: unknown };
 /** One thing the person did. */
 type Step =
@@ -70,7 +77,9 @@ type Step =
 export function createEditingSession(initial: Content, store: Store, on: EditingHandlers) {
   let server = initial;
   let unsent: Edit[] = [];
-  let sending: { edits: Edit[]; texts: TextUpdate[] } | undefined;
+  let sending: Item[] | undefined;
+  /** Whether a bug got in the way of what's being sent. */
+  let hasBroken = false;
   let past: Step[] = [];
   let future: Step[] = [];
   /** By Check: the name the person gave it, where the server put a number after it. */
@@ -105,7 +114,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   const texts = createTexts(changed);
   const readScene = createSceneReader();
   let shown: { content: Content; scene: Scene } | undefined;
-  const contentNow = () => applyEdits(server, [...(sending?.edits ?? []), ...unsent]);
+  const contentNow = () => applyEdits(server, [...(sending ?? []).filter(isEdit), ...unsent]);
   const current = () => {
     if (!shown) {
       const content = contentNow();
@@ -123,42 +132,80 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     stopTypingPause();
     if (sending || !connected || closed) return;
     if (allSaved()) return tellSettled();
-    const batch = { edits: unsent, texts: texts.takeUnsent() };
-    sending = batch;
+    sending = [...unsent, ...texts.takeUnsent()];
     unsent = [];
-    const save = store.save(batch.edits, batch.texts).pipe(
+    hasBroken = false;
+    const refusals: Refused[] = [];
+    runtime.runFork(Effect.match(saveAllowed(sending, refusals), {
+      onSuccess: () => {
+        sending = undefined;
+        if (refusals.length > 0) noteRefused(refusals);
+        changed();
+        // What was typed meanwhile waits for its own pause.
+        if (!typingPause) send();
+      },
+      onFailure: () => {
+        const left = sending ?? [];
+        sending = undefined;
+        unsent = [...left.filter(isEdit), ...unsent];
+        texts.putBack(left.filter(isText));
+        if (refusals.length > 0) noteRefused(refusals);
+        changed();
+        // The connection may be back already. If the session hasn't heard that it broke, this
+        // tries again until it has.
+        sendSoon(true);
+      },
+    }));
+  };
+
+  const saveItems = (items: Item[]) =>
+    Effect.suspend(() => store.save(items.filter(isEdit), items.filter(isText))).pipe(
       // To the person, a bug looks the same as a refusal.
       Effect.catchDefect((defect) => {
-        report(defect);
+        // The smaller parts of a save most likely break the same way.
+        if (!hasBroken) report(defect);
+        hasBroken = true;
         return Effect.fail(new Refused(defect instanceof Error ? defect.message : String(defect), { cause: defect }));
       }),
       // A save can't be taken back, so closing the session only stops what comes after it. If it
       // breaks, that's still reported.
       Effect.uninterruptible,
     );
-    runtime.runFork(Effect.match(save, {
-      onSuccess: () => {
-        sending = undefined;
-        changed();
-        // What was typed meanwhile waits for its own pause.
-        if (!typingPause) send();
-      },
-      onFailure: (error) => {
-        sending = undefined;
-        changed();
-        if (error._tag === "Interrupted") {
-          unsent = [...batch.edits, ...unsent];
-          texts.putBack(batch.texts);
-          // The connection may be back already. If the session hasn't heard that it broke, this
-          // tries again until it has.
-          sendSoon(true);
-        } else {
-          startOver();
-          on.note(`This couldn't be saved: ${error.message}`);
-          tellSettled();
+
+  /**
+   * Saves what the server allows. It refuses all of a save when it refuses a part, so what's
+   * refused is then saved in halves. What builds on something refused is refused as well.
+   */
+  const saveAllowed: (items: Item[], refusals: Refused[]) => Effect.Effect<void, Interrupted> = Effect.fnUntraced(
+    function* (items, refusals) {
+      const refused = yield* saveItems(items).pipe(
+        Effect.as(undefined),
+        Effect.catchTag("Refused", (error) => Effect.succeed(error)),
+      );
+      if (refused && items.length > 1 && mayWrite && refusals.length < MAX_REFUSALS) {
+        const half = Math.ceil(items.length / 2);
+        yield* saveAllowed(items.slice(0, half), refusals);
+        yield* saveAllowed(items.slice(half), refusals);
+        return;
+      }
+      sending = sending?.filter((item) => !items.includes(item));
+      if (refused) {
+        // Without Write, there's no use in asking for what still waits.
+        const lost = mayWrite ? items : [...items, ...unsent, ...texts.takeUnsent()];
+        if (!mayWrite) unsent = [];
+        for (const item of lost) {
+          refusals.push(refused);
+          if (isText(item)) dropText(item);
+          else dropEdit(item);
         }
-      },
-    }));
+      }
+      changed();
+    },
+  );
+
+  const noteRefused = (refusals: Refused[]) => {
+    const others = refusals.length > 1 ? " Some of your other changes couldn't be saved either." : "";
+    on.note(`This couldn't be saved: ${refusals[0].message}${others}`);
   };
 
   const tellSettled = () => {
@@ -170,15 +217,41 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     typingPause = undefined;
   };
 
-  /** Back to what the server has. Anything after a refused edit may have built on it. */
-  const startOver = () => {
-    stopTypingPause();
-    unsent = [];
-    past = [];
-    future = [];
-    texts.clear();
-    for (const { of, id, update } of store.texts()) texts.receive(of, id, update);
-    changed();
+  /** Takes a refused edit out of what can be undone, along with the steps that led up to it. */
+  const dropEdit = (edit: Edit) => {
+    const id = edit.of === "conversation" ? undefined : edit.id;
+    const isAbout = (part: { of: string; id?: string }) => part.of === edit.of && part.id === id;
+    const now = readCell(contentNow(), edit);
+    /** `end` is how a cell is when the last of these steps is the next to take. */
+    const without = (steps: Step[], end: "before" | "after") => {
+      let isReached = false;
+      return steps.toReversed().flatMap((step): Step[] => {
+        if (step.kind === "text") return edit.field === "created" && isAbout(step) ? [] : [step];
+        if (step.kind === "created") {
+          const isLost = edit.field === "created" || (edit.field === "deleted" && now === (end === "after"));
+          const created = step.created.filter((part) => !isLost || !isAbout(part));
+          return created.length > 0 ? [{ ...step, created }] : [];
+        }
+        const changes = step.changes.filter((change) => {
+          if (edit.field === "created") return !isAbout(change);
+          if (isReached || !sameCell(change, edit)) return true;
+          isReached = same(change[end], now);
+          return isReached;
+        });
+        return changes.length > 0 ? [{ ...step, changes }] : [];
+      }).reverse();
+    };
+    past = without(past, "after");
+    future = without(future, "before");
+  };
+
+  /** Back to what the server has of it. All that was typed after what's refused builds on it. */
+  const dropText = ({ of, id }: TextUpdate) => {
+    texts.forget(of, id);
+    for (const row of store.texts()) if (row.of === of && row.id === id) texts.receive(of, id, row.update);
+    const isElsewhere = (step: Step) => step.kind !== "text" || step.of !== of || step.id !== id;
+    past = past.filter(isElsewhere);
+    future = future.filter(isElsewhere);
   };
 
   const sendSoon = (typing: boolean) => {
@@ -233,7 +306,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   /** What came of the names in what's being saved. */
   const noticeNumbers = (content: Content) => {
     if (!sending) return;
-    const { edits } = sending;
+    const edits = sending.filter(isEdit);
     const expected = applyEdits(server, edits).checks;
     for (const [id, { name, changedBy }] of content.checks) {
       const asked = expected.get(id)?.name;

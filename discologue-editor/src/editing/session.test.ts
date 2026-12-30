@@ -32,8 +32,8 @@ function createServer() {
     /** Set to let saves happen, but have everyone hear of them only when this is done. */
     news: undefined as Promise<void> | undefined,
     content: () => content,
-    /** Set to make every save fail. `after` is when it did arrive, but nobody heard. */
-    failure: undefined as { with: Error; after?: boolean } | undefined,
+    /** Set to make every save fail, or the `from`th on. `after` is when it did arrive, but nobody heard. */
+    failure: undefined as { with: Error; after?: boolean; from?: number } | undefined,
     join: (userId: string, changed = () => {}) => {
       const notes: string[] = [];
       const store = {
@@ -41,8 +41,10 @@ function createServer() {
           server.sent++;
           // Even the fastest answer takes a moment.
           yield* Effect.promise(async () => server.hold);
-          const { failure } = server;
+          const failure = server.sent >= (server.failure?.from ?? 0) ? server.failure : undefined;
           if (failure && !failure.after) yield* fail(failure.with);
+          const refusal = whyRefused(content, edits, updates);
+          if (refusal) yield* fail(new Refused(refusal));
           saves.push({ edits, texts: updates });
           const before = content.checks;
           content = applyEdits(content, edits);
@@ -101,6 +103,24 @@ function createServer() {
     },
   };
   return server;
+}
+
+/** The first thing that the server would refuse. It has more reasons, but these are what two people run into. */
+function whyRefused(content: Content, edits: ReadonlyArray<Edit>, texts: ReadonlyArray<TextUpdate>): string | undefined {
+  for (const edit of edits) {
+    if (edit.of === "conversation") {
+      const passage = content.passages.get(edit.value);
+      if (edit.field === "entryPoint" && (!passage || passage.deleted)) return "A deleted Passage can't be the Entry Point.";
+    } else {
+      if (edit.field !== "created" && !recordsOf(content, edit.of).has(edit.id)) return `There's no ${edit.of} ${edit.id}.`;
+      if (edit.field === "deleted" && edit.value && content.entryPoint === edit.id) return "This Passage is the Entry Point.";
+      if (edit.field === "voiceId" && edit.value === "elsewhere") return "This Voice isn't in this Game.";
+      if (edit.field === "created" && edit.of === "option" && edit.id.startsWith("full")) return "A Passage can have up to 50 Response Options.";
+    }
+    content = applyEdits(content, [edit]);
+  }
+  const lost = texts.find(({ of, id }) => !recordsOf(content, of).has(id));
+  return lost && `There's no ${lost.of} ${lost.id}.`;
 }
 
 const fail = (error: Error) =>
@@ -210,7 +230,7 @@ describe("saving", () => {
     await pause();
     expect(ola.passage("1")).toMatchObject({ title: "P1", text: "Kept" });
     expect(ola.ids()).toEqual(["1", "2", "3"]);
-    expect(ola.notes).toEqual(["This couldn't be saved: You can read this Conversation, but not change it."]);
+    expect(ola.notes).toEqual(["This couldn't be saved: You can read this Conversation, but not change it. Some of your other changes couldn't be saved either."]);
     expect(ola.status()).toMatchObject({ saving: "saved", canUndo: false });
   });
 
@@ -291,6 +311,115 @@ describe("a lost connection", () => {
   });
 });
 
+describe("something the server refuses", () => {
+  const other = "Some of your other changes couldn't be saved either.";
+
+  it("is all that's lost, and what came before can still be undone", async () => {
+    ola.setPassage("2", { title: "Before" });
+    await pause();
+    // At the same moment, before either hears of the other.
+    ola.setConnected(false);
+    ola.setPassage("1", { title: "Typed", text: "Typed" });
+    ola.remove("3");
+    ola.setPassage("2", { position: { x: 7, y: 7 }, text: "Also typed" });
+    ana.change((scene) => ({ ...scene, startNodeId: "3" }));
+    await pause();
+    ola.setConnected(true);
+    await pause();
+    expect(ana.passage("1")).toMatchObject({ title: "Typed", text: "Typed" });
+    expect(ana.passage("2")).toMatchObject({ title: "Before", position: { x: 7, y: 7 }, text: "Also typed" });
+    expect(ola.ids()).toEqual(["1", "2", "3"]);
+    expect(ola.notes).toEqual(["This couldn't be saved: This Passage is the Entry Point."]);
+
+    for (let i = 0; i < 10; i++) ola.undo();
+    expect(ola.status().canUndo).toBe(false);
+    await pause();
+    expect(ana.passage("1")).toMatchObject({ title: "P1", text: "" });
+    expect(ana.passage("2")).toMatchObject({ title: "P2", position: { x: 100, y: 0 }, text: "" });
+    expect(ola.notes).toHaveLength(1);
+    for (let i = 0; i < 10; i++) ola.redo();
+    await pause();
+    expect(ana.passage("2")).toMatchObject({ title: "Before", text: "Also typed" });
+  });
+
+  it("takes along what builds on it, and says so", async () => {
+    const full = option("full1", { text: "One too many", targetId: "2" });
+    ola.setPassage("1", { options: [...ola.passage("1").options, full], title: "Kept" });
+    ola.setPassage("1", { options: ola.passage("1").options.map((each) => (each.id === "full1" ? { ...each, text: "Even more" } : each)) });
+    await pause();
+    expect(ana.passage("1")).toMatchObject({ title: "Kept" });
+    expect(ola.options()).toEqual(["11", "12", "13"]);
+    expect(ola.notes).toEqual([`This couldn't be saved: A Passage can have up to 50 Response Options. ${other}`]);
+    ola.undo();
+    expect(ola.passage("1").title).toBe("P1");
+    expect(ola.status().canUndo).toBe(false);
+    ola.redo();
+    await pause();
+    expect([ana.passage("1").title, ola.notes.length]).toEqual(["Kept", 1]);
+  });
+
+  it("goes back only as far as what's saved", async () => {
+    for (const voiceId of ["7", "8", "elsewhere"]) {
+      ola.setPassage("1", { voiceId });
+      if (voiceId === "7") await pause();
+      if (voiceId === "7") ola.setConnected(false);
+    }
+    ola.setConnected(true);
+    await pause();
+    // 8 was never sent, as the other took its place.
+    expect(ola.passage("1").voiceId).toBe("7");
+    ola.undo();
+    await pause();
+    expect([ana.passage("1").voiceId, ola.status().canUndo, ola.notes.length]).toEqual([null, false, 1]);
+  });
+
+  it("can be the undoing of something, which then can't be redone", async () => {
+    ola.setPassage("2", { title: "Before" });
+    ola.add({ id: "4" });
+    await pause();
+    ola.setConnected(false);
+    ola.undo();
+    ana.change((scene) => ({ ...scene, startNodeId: "4" }));
+    await pause();
+    ola.setConnected(true);
+    await pause();
+    expect(ola.ids()).toEqual(["1", "2", "3", "4"]);
+    expect(ola.status()).toMatchObject({ canRedo: false, canUndo: true });
+    ola.undo();
+    await pause();
+    expect(ana.passage("2").title).toBe("P2");
+  });
+
+  it("doesn't keep the rest from being saved when the connection is lost halfway", async () => {
+    ola.setConnected(false);
+    ola.setPassage("1", { voiceId: "elsewhere" });
+    ola.setPassage("2", { title: "Typed", text: "Typed" });
+    server.failure = { with: new Interrupted(), from: 3 };
+    ola.setConnected(true); // All of it is refused, then the Voice, and then the connection is gone.
+    await vi.advanceTimersByTimeAsync(0);
+    ola.setConnected(false);
+    await pause();
+    expect(ola.status().saving).toBe("reconnecting");
+    server.failure = undefined;
+    ola.setConnected(true);
+    await pause();
+    expect(ana.passage("2")).toMatchObject({ title: "Typed", text: "Typed" });
+    expect(ola.passage("1").voiceId).toBe(null);
+    expect(ola.notes).toEqual(["This couldn't be saved: This Voice isn't in this Game."]);
+  });
+
+  it("ends when it's everything", async () => {
+    server.failure = { with: new Refused("No.") };
+    ola.change((scene) => ({ ...scene, nodes: scene.nodes.concat(Array.from({ length: 100 }, (_, i): PassageNode =>
+      ({ id: `9${i}`, title: `New ${i}`, voiceId: null, text: "Fog", position: { x: 0, y: 0 }, options: [] }))) }));
+    await pause();
+    expect(server.sent).toBeLessThan(150);
+    expect(ola.ids()).toEqual(["1", "2", "3"]);
+    expect(ola.status()).toMatchObject({ saving: "saved", canUndo: false });
+    expect(ola.notes).toEqual([`This couldn't be saved: No. ${other}`]);
+  });
+});
+
 describe("while a save is under way", () => {
   /** Keeps saves waiting, and gives what lets go of them. */
   const hold = () => {
@@ -333,24 +462,32 @@ describe("while a save is under way", () => {
     expect([server.sent, ana.passage("1").text, ola.status().saving]).toEqual([6, "Fog.", "saved"]);
   });
 
-  it("drops what waits when it's refused, and goes on", async () => {
+  it("still saves what waits when the rest is refused", async () => {
     const answer = hold();
-    ola.setPassage("1", { voiceId: "7" });
+    ola.setPassage("1", { voiceId: "elsewhere" });
     ola.setPassage("1", { title: "Waiting" });
     ola.setPassage("1", { text: "Waiting" });
     const flushed = vi.fn();
     void ola.flush().then(flushed);
+    await answer();
+    await pause();
+    expect(ana.passage("1")).toMatchObject({ title: "Waiting", text: "Waiting", voiceId: null });
+    expect(ola.notes).toEqual(["This couldn't be saved: This Voice isn't in this Game."]);
+    expect(flushed).toHaveBeenCalled();
+    expect(server.sent).toBe(2);
+  });
+
+  it("drops what waits when Write is gone, and asks only once", async () => {
+    const answer = hold();
+    ola.setPassage("1", { voiceId: "7" });
+    ola.setPassage("1", { title: "Waiting", text: "Waiting" });
+    ola.setMayWrite(false);
     server.failure = { with: new Refused("No.") };
     await answer();
+    await pause();
     expect(ola.passage("1")).toMatchObject({ title: "P1", text: "", voiceId: null });
-    expect(ola.notes).toEqual(["This couldn't be saved: No."]);
-    expect(flushed).toHaveBeenCalled();
-    server.failure = undefined;
-    await pause();
-    expect(server.sent).toBe(1);
-    ola.setPassage("1", { title: "After" });
-    await pause();
-    expect(ana.passage("1").title).toBe("After");
+    expect(ola.notes).toEqual(["This couldn't be saved: No. Some of your other changes couldn't be saved either."]);
+    expect([server.sent, ola.status().saving]).toEqual([1, "saved"]);
   });
 
   it("sends it all again when the connection is lost, with what was typed since", async () => {

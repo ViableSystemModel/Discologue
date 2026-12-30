@@ -159,13 +159,13 @@ it("applies each text's updates in the order they were made, however they're hel
   expect(texts()).toEqual([["harbor", "wait"]]);
   expect(appliedOf(rows)).toEqual(inOrder(rows));
 
-  // Refused, so it starts over from every row it holds.
+  // Refused, so it goes back to the rows it holds of that text, and only that one.
   connection.reducers.editConversation = async () => { throw new Error("No."); };
-  // A move, which is saved at once.
-  session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, position: { x: 1, y: 1 } })) }));
+  // With a move, which is saved at once.
+  session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, text: "harbor!", position: { x: 1, y: 1 } })) }));
   await settle();
   expect(texts()).toEqual([["harbor", "wait"]]);
-  expect(appliedOf(rows)).toEqual(inOrder(rows));
+  expect(appliedOf(rows)).toEqual(inOrder(rows.filter((row) => row.passageOptionId === undefined)));
 
   // A Passage that shows up later brings all of its text at once.
   const later = typing("fog", 11n, undefined, 2n);
