@@ -12,6 +12,8 @@ This builds the plugin and copies it to `addons/discologue` in the project. For 
 
 After an update, the plugin may say that a file is from an older version. Pull again, or export the Conversation again.
 
+The first version had `passage.skill_check`. That's gone: use [`passage.checks`](#what-led-to-a-passage), which says how each Check went. Godot only notices a script that still reads the old one when it runs.
+
 ## Getting the Conversations
 
 The plugin adds a panel called Discologue to the Godot editor:
@@ -33,7 +35,7 @@ A Pull gets the Conversations you have Access to. It leaves any other `.disco` f
 
 A single Conversation that was exported from Discologue works too, as a `.disco` file in the same folder. It has its own copy of what it shares, without portraits.
 
-A finished game doesn't connect to Discologue. It contains these files unless its export settings leave out resources that no scene uses.
+A finished game doesn't connect to Discologue. It contains these files unless its export settings leave out resources that no scene uses. The plugin is left out then too, and the game can't start. If you export selected scenes or resources only, add `addons/discologue/*.gdextension, discologue/*` to the filter for exporting other files.
 
 ## Playing one
 
@@ -131,7 +133,7 @@ Nobody chooses a Passive Check. The game gets `check_attempted` for it when the 
 
 What's asked stays asked, whatever changes meanwhile. State Mutations and Signals of an outcome apply before anything else is attempted.
 
-Failure can lead round to a Passage that already failed or was passed over. The Conversation ends then, as it could go on forever otherwise. Between one Passage that arrives and the next, each one fails at most once. The editor points out such loops.
+Failure can lead round to a Passage that already failed, or whose Check is still locked. The Conversation ends then, as it could go on forever otherwise. Between one Passage that arrives and the next, each one fails at most once. The editor points out such loops.
 
 ### What led to a Passage
 
@@ -201,7 +203,7 @@ No signal says that a lock changed, whether Once Only, a State Mutation or the g
 
 ## Saved games
 
-`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Check, which ones are locked, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, also those that the game starts when it hears `ended`, puts the values back at their defaults, forgets the results, and unlocks every Check. What was said so far isn't part of it: an interface that shows it has to save it.
+`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Check, which ones are locked, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, also those that the game starts when it hears `ended`, puts the values back at their defaults, forgets the results, and unlocks every Check. If the game starts the same Conversation again whenever it ends, that second run stops without `ended`, as it would go on forever otherwise. An interface that stays open until then can close when `run.has_ended()`. What was said so far isn't part of it: an interface that shows it has to save it.
 
 Saved games keep working when the Conversations change. A Check that's new in an update of the game isn't locked in them, even if the game had locked all others like it. When that matters, lock them again after `load_data`. Saved games from older versions of the plugin can be loaded too. In those from before there were Check Locks, nothing is locked.
 
