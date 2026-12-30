@@ -64,13 +64,14 @@ function RuleRow(props: {
   };
 
   return (
-    <div class="flex items-center gap-1">
+    // On a narrow screen, names would be cut off without a line of their own.
+    <div class="flex items-center justify-end gap-1 max-[720px]:flex-wrap">
       <ReferenceSelect
         known={props.known}
         value={picked()}
         onPickVariable={pickVariable}
         onPickCheck={({ id }) => props.onUpdate({ ...(check() ?? createCheckRule(id)), checkId: id })}
-        class="min-w-0 flex-1 rounded-[2px] border border-psyche-400/30 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
+        class="min-w-0 flex-1 max-[720px]:basis-full rounded-[2px] border border-psyche-400/30 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
       />
 
       <Show when={compare()}>{(rule) => <Comparison rule={rule()} known={props.known} onUpdate={props.onUpdate} />}</Show>
@@ -80,7 +81,7 @@ function RuleRow(props: {
             aria-label="Latest result"
             value={rule().result}
             onChange={(e) => props.onUpdate({ ...rule(), result: e.currentTarget.value as CheckOutcome })}
-            class="rounded-[2px] border border-bone-300/20 bg-ink-950 px-1.5 py-1 font-mono text-sm text-psyche-400 outline-none focus:border-psyche-400"
+            class="max-[720px]:flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-1.5 py-1 font-mono text-sm text-psyche-400 outline-none focus:border-psyche-400"
           >
             <For each={CHECK_OUTCOMES}>
               {(result) => <option value={result} selected={rule().result === result}>{CHECK_OUTCOME_LABELS[result]}</option>}
@@ -150,7 +151,7 @@ function Comparison(props: { rule: CompareExpr; known: References; onUpdate: (ne
                   props.onUpdate({ ...props.rule, value: val });
                 }}
                 placeholder="value"
-                class="w-24 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
+                class="w-24 max-[720px]:flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
                 style={{
                   "border-color": typeMeta()?.border,
                 }}
