@@ -3,13 +3,15 @@ import {
   type ConversationGraph,
   type Outcome,
   type PassageNode,
+  type References,
   type ResponseOption,
   type SkillCheck,
   type StateMutation,
   type StateValue,
   type StateVariable,
   type Voice,
-  buildVariableMap,
+  buildReferences,
+  checksOf,
   evaluateCondition,
   getAllowedMutationOps,
   isValueValid,
@@ -17,6 +19,7 @@ import {
   skillOf,
   usable,
 } from "../domain/schema";
+import { same } from "../editing/content";
 
 /**
  * How a Conversation plays, for the playtest. The game has to do the same, so the rules only work
@@ -24,7 +27,8 @@ import {
  */
 
 /** Everything the rules need to know about a Conversation. */
-export type Script = Pick<ConversationGraph, "startNodeId" | "nodes" | "voices" | "stateVariables">;
+export type Script = Pick<ConversationGraph, "startNodeId" | "nodes" | "voices" | "stateVariables">
+  & Partial<Pick<ConversationGraph, "deletedChecks">>;
 
 /** Values by State Variable id. */
 export type Values = Readonly<Record<string, StateValue>>;
@@ -61,11 +65,13 @@ export type Visit = Detours & {
 
 /** What happened on the way without anyone being asked. Only for telling the writer. */
 type Detours = {
-  /** The names of unfinished Skill Checks that kept their Passage from being shown. */
-  skipped?: ReadonlyArray<string>;
+  /** The Skill Checks that kept their Passage from being shown without being attempted. */
+  skipped?: ReadonlyArray<Skipped>;
   /** It ended because failure led round again. */
   wentRound?: boolean;
 };
+
+export type Skipped = { name: string; why: "unfinished" | "locked" };
 
 export type EmittedSignal = {
   /** Counts up. */
@@ -115,6 +121,11 @@ export type State = {
   /** Only of State Variables that aren't at their default. May hold some that no longer fit. */
   values: Values;
   results: Results;
+  /**
+   * The ids of the Skill Checks with a Check Lock. Like results, they stay when someone deletes the
+   * Skill Check, who may restore it.
+   */
+  locked: ReadonlyArray<string>;
 };
 
 export type Moment = State & {
@@ -131,7 +142,7 @@ export type Playthrough = Moment & {
 const MAX_SIGNALS = 80;
 
 /** A new playthrough. */
-export const BEGINNING: Playthrough = { at: { kind: "start" }, values: {}, results: {}, signals: [], path: [] };
+export const BEGINNING: Playthrough = { at: { kind: "start" }, values: {}, results: {}, locked: [], signals: [], path: [] };
 
 /** The Conversation again in the same playthrough, as when the player comes back to it. */
 export function startAgain(play: Playthrough, script: Script): Playthrough {
@@ -157,18 +168,26 @@ export function setValue(play: Playthrough, script: Script, variableId: string, 
   return withState(play, script, { ...play, values: { ...play.values, [variableId]: value } });
 }
 
-/** Puts every value back at its default and forgets the results, without going anywhere. */
-export const resetValues = (play: Playthrough, script: Script): Playthrough => withState(play, script, { values: {}, results: {} });
+/** Gives a Skill Check a Check Lock, or takes it away. */
+export const setLocked = (play: Playthrough, script: Script, checkId: string, locked: boolean): Playthrough =>
+  withState(play, script, { ...play, locked: withLock(play.locked, checkId, locked) });
+
+const withLock = (locks: State["locked"], checkId: string, locked: boolean) => {
+  const others = locks.filter((id) => id !== checkId);
+  return locked ? [...others, checkId] : others;
+};
+
+/** Puts every value back at its default, and forgets the results and Check Locks, without going anywhere. */
+export const resetValues = (play: Playthrough, script: Script): Playthrough =>
+  withState(play, script, { values: {}, results: {}, locked: [] });
 
 /** What's asked already stays asked, and a Passage that arrived stays so, whatever the values are now. */
-function withState(play: Playthrough, script: Script, { values, results }: State): Playthrough {
-  const before = settledIn(play, script);
-  const at = settle(before, script, { values, results });
-  const followsEntryPoint = play.at.kind === "start" && !waitsFor(before) && !waitsFor(at);
-  return { ...play, at: followsEntryPoint ? play.at : at, values, results };
+function withState(play: Playthrough, script: Script, { values, results, locked }: State): Playthrough {
+  const next = { ...play, values, results, locked };
+  const at = settle(settledIn(play, script), script, next);
+  // For as long as it still begins the same way, it can follow the Entry Point.
+  return play.at.kind === "start" && same(settledIn(next, script), at) ? next : { ...next, at };
 }
-
-const waitsFor = (at: Spot) => at.kind === "passage" && at.asks !== undefined;
 
 /** Going back doesn't bring them back either. */
 export const clearSignals = (play: Playthrough): Playthrough => ({
@@ -191,6 +210,8 @@ export type Choice = {
   option: ResponseOption;
   /** Whether it can be chosen, and why not. */
   availability: ConditionEvalResult;
+  /** Set when a Check Lock is all that's in the way. */
+  lockedCheck?: SkillCheck;
   /** The player doesn't see it at all. One that's neither available nor hidden is shown as locked. */
   hidden: boolean;
 };
@@ -216,48 +237,54 @@ export type Look = {
   choices: ReadonlyArray<Choice>;
   /** Only while waiting. */
   asked?: Asked;
-  /** Of every State Variable that isn't deleted. */
-  values: Values;
-} & Detours;
+} & State & Detours;
 
-/** How a playthrough stands, given how the Conversation is now. */
+/** How a playthrough stands, given how the Conversation is now. It has a value for every State Variable that isn't deleted. */
 export function look(play: Playthrough, script: Script): Look {
   const at = settledIn(play, script);
-  const values = currentValues(play.values, script.stateVariables);
+  const { results, locked } = play;
+  const state: State = { values: currentValues(play.values, script.stateVariables), results, locked };
   const { skipped, wentRound } = at;
-  if (at.kind === "end") return { standing: "ended", passageId: null, choices: [], values, skipped, wentRound };
+  if (at.kind === "end") return { standing: "ended", passageId: null, choices: [], ...state, skipped, wentRound };
 
   const passage = passageIn(script, at.id);
-  if (!passage) return { standing: "missing", passageId: at.id, choices: [], values, skipped };
+  if (!passage) return { standing: "missing", passageId: at.id, choices: [], ...state, skipped };
 
   const asked = askedAt(at, passage, script);
   if (asked) {
     const shown = at.arrived ? at.id : at.before;
-    return { standing: "waiting", passageId: shown ?? null, passage: passageIn(script, shown), choices: [], asked, values, skipped };
+    return { standing: "waiting", passageId: shown ?? null, passage: passageIn(script, shown), choices: [], asked, ...state, skipped };
   }
 
-  const variables = buildVariableMap(script);
+  const known = buildReferences(script);
   const choices = passage.options.map((option): Choice => {
-    const availability = availabilityOf(option, at, script, values, variables);
-    return { option, availability, hidden: !availability.passed && option.hideWhenUnmet === true };
+    const { lockedCheck, ...availability } = availabilityOf(option, at, script, state, known);
+    return { option, availability, lockedCheck, hidden: !availability.passed && option.hideWhenUnmet === true };
   });
   const open = choices.some(({ availability }) => availability.passed);
-  return { standing: choices.length === 0 ? "ended" : open ? "open" : "stuck", passageId: at.id, passage, choices, values, skipped };
+  return { standing: choices.length === 0 ? "ended" : open ? "open" : "stuck", passageId: at.id, passage, choices, ...state, skipped };
 }
 
 function availabilityOf(
   { condition, check }: ResponseOption,
   { tried }: Visit,
   script: Script,
-  values: Values,
-  variables: ReturnType<typeof buildVariableMap>,
-): ConditionEvalResult {
-  const met = evaluateCondition(condition, values, variables);
+  state: State,
+  known: References,
+): ConditionEvalResult & Pick<Choice, "lockedCheck"> {
+  const met = evaluateCondition(condition, state, known);
   if (!met.passed || !check) return met;
   if (!skillOf(check, script.voices)) return { passed: false, reason: "its Skill Check has no skill" };
-  if (check.passive && resultIn(tried, check) !== true) return { passed: false, reason: "its Skill Check failed" };
-  return met;
+  // One that succeeded and got locked since doesn't take back what it made available.
+  const result = check.passive ? resultIn(tried, check) : undefined;
+  if (result === false) return { passed: false, reason: "its Skill Check failed" };
+  const isLocked = result === undefined && (check.passive || state.locked.includes(check.id));
+  return isLocked ? { passed: false, reason: "its Skill Check is locked", lockedCheck: check } : met;
 }
+
+/** Why a Skill Check can't be attempted, if it can't. */
+const obstacleTo = (check: SkillCheck, script: Script, { locked }: State): Skipped["why"] | undefined =>
+  !skillOf(check, script.voices) ? "unfinished" : locked.includes(check.id) ? "locked" : undefined;
 
 const passageIn = (script: Script, id: string | undefined) => script.nodes.find((node) => node.id === id);
 
@@ -270,6 +297,9 @@ const settledIn = (play: Playthrough, script: Script) => settle(play.at, script,
 /**
  * Goes on for as long as that doesn't take the game: until a Skill Check needs a result, or the
  * Passage arrives. What was asked already stays asked.
+ *
+ * A Skill Check that's unfinished or has a Check Lock isn't attempted. A Passage's own then goes the
+ * way of failure.
  *
  * On the way from one Passage to the next, each one's own Skill Check fails at most once. Coming back
  * to it ends the Conversation, as it would otherwise go round and round.
@@ -288,11 +318,11 @@ function settle(at: Spot, script: Script, state: State): Exclude<Spot, { kind: "
       const { check } = passage;
       const result = resultIn(visit.ledHere, check);
       if (result === false) return { kind: "end", skipped: visit.skipped, wentRound: true };
-      if (result === undefined && skillOf(check, script.voices)) return { ...visit, asks: { checkId: check.id, chosen: false } };
-      // Unfinished, which goes the way of failure.
       if (result === undefined) {
+        const why = obstacleTo(check, script, state);
+        if (!why) return { ...visit, asks: { checkId: check.id, chosen: false } };
         passedOver.add(passage.id);
-        const skipped = [...visit.skipped ?? [], check.name];
+        const skipped = [...visit.skipped ?? [], { name: check.name, why }];
         const wentRound = check.failureTargetId != null && passedOver.has(check.failureTargetId);
         if (check.failureTargetId == null || wentRound) return { kind: "end", skipped, wentRound };
         visit = { ...visit, id: check.failureTargetId, skipped };
@@ -300,11 +330,11 @@ function settle(at: Spot, script: Script, state: State): Exclude<Spot, { kind: "
       }
     }
 
-    const current = currentValues(state.values, script.stateVariables);
-    const variables = buildVariableMap(script);
+    const current = { ...state, values: currentValues(state.values, script.stateVariables) };
+    const known = buildReferences(script);
     const due = passage.options.find(({ condition, check }) =>
-      check?.passive && skillOf(check, script.voices) && resultIn(visit.tried, check) === undefined
-      && evaluateCondition(condition, current, variables).passed);
+      check?.passive && !obstacleTo(check, script, state) && resultIn(visit.tried, check) === undefined
+      && evaluateCondition(condition, current, known).passed);
     if (due?.check) return { ...visit, asks: { checkId: due.check.id, chosen: false } };
     return { ...visit, arrived: true, before: undefined };
   }
@@ -313,7 +343,7 @@ function settle(at: Spot, script: Script, state: State): Exclude<Spot, { kind: "
 /**
  * Undefined when it doesn't wait, and when there's nothing to ask for anymore because someone deleted
  * the Skill Check or its skill, or made it Active or Passive. It then goes on without it, and what was
- * chosen can be chosen again.
+ * chosen can be chosen again. A Check Lock comes too late for it.
  */
 function askedAt({ asks, arrived }: Visit, passage: PassageNode, script: Script): Asked | undefined {
   if (!asks) return undefined;
@@ -369,8 +399,12 @@ export function answer(play: Playthrough, script: Script, checkId: string, succe
 
   const { check, skill, passage, option } = asked;
   const from = option ? option.text : passage.title;
-  // Before anything it does or leads to, as Conditions can use it.
-  const state = { ...play, results: { ...play.results, [checkId]: succeeded } };
+  // Before what follows from it, as Conditions can use the result, and State Mutations can unlock it again.
+  const state = {
+    ...play,
+    results: { ...play.results, [checkId]: succeeded },
+    locked: check.onceOnly ? withLock(play.locked, checkId, true) : play.locked,
+  };
   return take(play, state, script, succeeded ? check.success : check.failure, from, afterResult(at, asked, succeeded), now, {
     checkId,
     succeeded,
@@ -395,7 +429,7 @@ function afterResult(at: Visit, { check, option }: Asked, succeeded: boolean): S
 }
 
 /** Leaves for another Passage, whatever was going on. */
-function leadingTo(from: Spot, targetId: string | null | undefined, ledHere: ReadonlyArray<CheckResult>, skipped?: ReadonlyArray<string>): Spot {
+function leadingTo(from: Spot, targetId: string | null | undefined, ledHere: ReadonlyArray<CheckResult>, skipped?: ReadonlyArray<Skipped>): Spot {
   if (targetId == null) return { kind: "end", skipped };
   const before = from.kind !== "passage" ? undefined : from.arrived ? from.id : from.before;
   return { kind: "passage", id: targetId, before, ledHere, tried: [], skipped };
@@ -421,12 +455,12 @@ function take(
     time: now,
     from,
   }));
-  const values = { ...state.values, ...mutate(currentValues(state.values, script.stateVariables), mutations, script.stateVariables) };
-  const { results } = state;
+  const { values, results, locked } = mutate(state, mutations, script);
   return {
-    at: settle(to, script, { values, results }),
+    at: settle(to, script, { values, results, locked }),
     values,
     results,
+    locked,
     signals: [...emitted.toReversed(), ...play.signals].slice(0, MAX_SIGNALS),
     path: [...path, { ...beat, emitted, before }],
   };
@@ -440,17 +474,23 @@ const currentValues = (values: Values, variables: ReadonlyArray<StateVariable>):
   }));
 
 /**
- * Only what changes. A State Mutation that can't be applied changes nothing, and doesn't keep the
- * others from being applied. The validator points it out.
+ * A State Mutation that can't be applied changes nothing, and doesn't keep the others from being
+ * applied. The validator points it out.
  */
-function mutate(values: Values, mutations: ReadonlyArray<StateMutation>, variables: ReadonlyArray<StateVariable>): Values {
-  const changed: Record<string, StateValue> = {};
-  for (const { variableId, op, value } of mutations) {
-    const variable = usable(variables).find((each) => each.id === variableId);
+function mutate({ values, results, locked }: State, mutations: ReadonlyArray<StateMutation>, script: Script): State {
+  const variables = usable(script.stateVariables);
+  for (const mutation of mutations) {
+    if ("checkId" in mutation) {
+      const { checkId, op } = mutation;
+      if (checksOf(script.nodes).some(({ id }) => id === checkId)) locked = withLock(locked, checkId, op === "lock");
+      continue;
+    }
+    const { variableId, op, value } = mutation;
+    const variable = variables.find((each) => each.id === variableId);
     if (!variable || !getAllowedMutationOps(variable.type).includes(op)) continue;
-    const current = changed[variable.id] ?? values[variable.id];
+    const current = currentValues(values, [variable])[variable.id];
     const next = op === "toggle" ? !current : op === "increment" && typeof value === "number" ? Number(current) + value : value;
-    if (isValueValid(next, variable)) changed[variable.id] = next;
+    if (isValueValid(next, variable)) values = { ...values, [variable.id]: next };
   }
-  return changed;
+  return { values, results, locked };
 }

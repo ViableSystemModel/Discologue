@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PassageNode, ResponseOption } from "./schema";
+import type { ConditionExpr, PassageNode, ResponseOption } from "./schema";
 import { checkNames, copyContents, freeName, nameInCode, newCheck, relink } from "./skill-checks";
 
 const option = (text: string, change: Partial<ResponseOption> = {}): ResponseOption =>
@@ -47,6 +47,27 @@ it("leads a copy back to itself where the original led back to itself", () => {
   const copy = copyContents({ ...passage([again, option("On", { targetId: "z" })]), check: own }, "b", []);
   expect(copy.check).toMatchObject({ passive: true, failureTargetId: "b" });
   expect(copy.options.map(({ targetId, check }) => [targetId, check?.failureTargetId])).toEqual([["b", "b"], ["z", undefined]]);
+});
+
+it("refers to the copied Skill Checks in a copy where the original referred to its own", () => {
+  const went = (checkId: string): ConditionExpr => ({ kind: "check", checkId, result: "failed" });
+  const group = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logic: "and", negate: false, rules });
+  const lock = (checkId: string) => ({ id: checkId, checkId, op: "lock" as const });
+  const about = (...ids: string[]) => ({ mutations: [...ids.map(lock), { id: "m", variableId: "own", op: "set" as const, value: 1 }], signals: [] });
+  const own = { ...newCheck(passage([]), undefined, []), id: "own", failure: about("go", "elsewhere") };
+  const go = option("Go", {
+    condition: group(went("own"), group(went("go"), went("elsewhere"))),
+    ...about("own", "go"),
+    check: { ...newCheck(passage([]), option("Go"), []), id: "go", success: about("go") },
+  });
+  const copy = copyContents({ ...passage([go, option("Stay")]), check: own }, "b", []);
+  const [copiedOwn, copiedGo] = [copy.check!.id, copy.options[0].check!.id];
+  expect(new Set(["own", "go", copiedOwn, copiedGo]).size).toBe(4);
+  expect(copy.check!.failure.mutations).toMatchObject([{ checkId: copiedGo }, { checkId: "elsewhere" }, { variableId: "own" }]);
+  expect(copy.options[0].condition).toEqual(group(went(copiedOwn), group(went(copiedGo), went("elsewhere"))));
+  expect(copy.options[0].mutations.slice(0, 2)).toMatchObject([{ checkId: copiedOwn }, { checkId: copiedGo }]);
+  expect(copy.options[0].check!.success.mutations[0]).toMatchObject({ checkId: copiedGo });
+  expect(copy.options[1].condition).toBeUndefined();
 });
 
 it("links either outcome", () => {

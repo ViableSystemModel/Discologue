@@ -1,4 +1,5 @@
 import type {
+  CheckOutcome,
   CompareExpr,
   CompareOp,
   ConditionExpr,
@@ -91,6 +92,13 @@ const COMPARE_OPS: Record<Stored.CompareOperator["tag"], CompareOp> = {
 };
 const STORED_COMPARE_OPS = invert(COMPARE_OPS);
 
+const CHECK_OUTCOMES: Record<Stored.SkillCheckResult["tag"], CheckOutcome> = {
+  NotAttempted: "notAttempted",
+  Succeeded: "succeeded",
+  Failed: "failed",
+};
+const STORED_CHECK_OUTCOMES = invert(CHECK_OUTCOMES);
+
 export function storeCondition(condition: ConditionExpr): Stored.Condition {
   const parts: Stored.ConditionPart[] = [];
   const add = (expr: ConditionExpr, within: number | undefined) => {
@@ -103,9 +111,13 @@ export function storeCondition(condition: ConditionExpr): Stored.Condition {
 }
 
 function storeRule(expr: ConditionExpr): Stored.ConditionRule {
-  return expr.kind === "group"
-    ? { tag: "Group", value: { logic: { tag: expr.logic === "or" ? "Or" : "And" }, negated: expr.negate } }
-    : {
+  switch (expr.kind) {
+    case "group":
+      return { tag: "Group", value: { logic: { tag: expr.logic === "or" ? "Or" : "And" }, negated: expr.negate } };
+    case "check":
+      return { tag: "SkillCheck", value: { skillCheckId: BigInt(expr.checkId), result: { tag: STORED_CHECK_OUTCOMES[expr.result] } } };
+    case "compare":
+      return {
         tag: "Comparison",
         value: {
           stateVariableId: storeId(expr.variableId),
@@ -113,6 +125,7 @@ function storeRule(expr: ConditionExpr): Stored.ConditionRule {
           value: storeValue(expr.value),
         },
       };
+  }
 }
 
 /** An unfinished rule. It keeps a Response Option unavailable, and is pointed out to the writer. */
@@ -141,6 +154,9 @@ function readRule(rule: Stored.ConditionRule, keepRules: (rules: ConditionExpr[]
       value: rule.value.value.value,
     };
   }
+  if (rule.tag === "SkillCheck") {
+    return { kind: "check", checkId: String(rule.value.skillCheckId), result: CHECK_OUTCOMES[rule.value.result.tag] };
+  }
   const rules: ConditionExpr[] = [];
   keepRules(rules);
   const logic = rule.value.logic.tag === "Or" ? "or" : "and";
@@ -150,6 +166,10 @@ function readRule(rule: Stored.ConditionRule, keepRules: (rules: ConditionExpr[]
 // ---- What a Response Option does ----
 
 export function storeMutation(mutation: StateMutation): Stored.StateMutation {
+  if ("checkId" in mutation) {
+    const change: Stored.StateChange = { tag: mutation.op === "lock" ? "Lock" : "Unlock", value: BigInt(mutation.checkId) };
+    return { id: mutation.id, stateVariableId: undefined, change };
+  }
   const change = (): Stored.StateChange => {
     switch (mutation.op) {
       case "set": return { tag: "Set", value: storeValue(mutation.value) };
@@ -166,6 +186,8 @@ export function readMutation(mutation: Stored.StateMutation): StateMutation {
     case "Set": return { ...base, op: "set", value: mutation.change.value.value };
     case "Increment": return { ...base, op: "increment", value: mutation.change.value };
     case "Toggle": return { ...base, op: "toggle", value: true };
+    case "Lock": return { id: mutation.id, checkId: String(mutation.change.value), op: "lock" };
+    case "Unlock": return { id: mutation.id, checkId: String(mutation.change.value), op: "unlock" };
   }
 }
 
@@ -216,6 +238,7 @@ export function readCheck(row: Stored.SkillCheck): CheckRecord {
       : { of: "option", id: String(row.passageOptionId) },
     name: row.name,
     passive: row.passive || undefined,
+    onceOnly: row.onceOnly || undefined,
     skillId: readId(row.skill),
     difficulty: row.difficulty,
     failureTargetId: readFailureTarget(row.failureTarget),
@@ -310,6 +333,7 @@ function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.SkillCheckCha
       return { tag: "Create", value: { tag: edit.value.of === "passage" ? "Passage" : "ResponseOption", value: BigInt(edit.value.id) } };
     case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
     case "passive": return { tag: "Passive", value: edit.value ?? false };
+    case "onceOnly": return { tag: "OnceOnly", value: edit.value ?? false };
     case "name": return { tag: "Name", value: edit.value };
     case "skillId": return { tag: "Skill", value: storeId(edit.value) };
     case "difficulty": return { tag: "Difficulty", value: edit.value };

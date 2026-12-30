@@ -1,4 +1,6 @@
-import { type PassageNode, type ResponseOption, type SkillCheck, newStoredId } from "./schema";
+import {
+  type ConditionExpr, type Outcome, type PassageNode, type ResponseOption, type SkillCheck, type StateMutation, checksOf, newStoredId,
+} from "./schema";
 
 /** How long the server lets a name be. */
 export const MAX_CHECK_NAME_LENGTH = 64;
@@ -8,7 +10,7 @@ const WORDS = 4;
 
 /** The names of a Conversation's Skill Checks, which no other in it can have. */
 export const checkNames = (nodes: ReadonlyArray<PassageNode>, exceptId?: string): string[] =>
-  nodes.flatMap((node) => [node, ...node.options]).flatMap(({ check }) => (check && check.id !== exceptId ? [check.name] : []));
+  checksOf(nodes).filter(({ id }) => id !== exceptId).map(({ name }) => name);
 
 /** This one, or with a number after it when it's taken. The server does the same when two people are at it. */
 export function freeName(name: string, taken: ReadonlyArray<string>): string {
@@ -56,21 +58,44 @@ export function newCheck(passage: PassageNode, option: ResponseOption | undefine
 
 /**
  * The Skill Check and the Response Options for a copy of their Passage, with ids of their own, and
- * names too. What led back to the Passage leads back to the copy.
+ * names too. What led back to the Passage leads back to the copy, and what referred to one of its own
+ * Skill Checks refers to the copied one.
  */
 export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Pick<PassageNode, "check" | "options"> {
   const names = [...taken];
+  /** The ids of the copies, by those of the originals. */
+  const copies = new Map<string, string>();
   const copied = <Id extends string | null | undefined>(targetId: Id) => (targetId === passage.id ? copyId : targetId);
   const copyCheck = (check: SkillCheck | undefined): SkillCheck | undefined => {
     if (!check) return undefined;
-    const name = freeName(check.name, names);
+    const [id, name] = [newStoredId(), freeName(check.name, names)];
     names.push(name);
-    return { ...check, id: newStoredId(), name, failureTargetId: copied(check.failureTargetId) };
+    copies.set(check.id, id);
+    return { ...check, id, name, failureTargetId: copied(check.failureTargetId) };
   };
   const { check, options } = structuredClone({ check: passage.check, options: passage.options });
-  return {
+  const copy = {
     check: copyCheck(check),
     options: options.map((option) => ({ ...option, id: newStoredId(), targetId: copied(option.targetId), check: copyCheck(option.check) })),
+  };
+
+  // Once every copy has its id.
+  const inMutation = (mutation: StateMutation): StateMutation =>
+    "checkId" in mutation ? { ...mutation, checkId: copies.get(mutation.checkId) ?? mutation.checkId } : mutation;
+  const inRule = (rule: ConditionExpr): ConditionExpr =>
+    rule.kind === "group" ? { ...rule, rules: rule.rules.map(inRule) }
+    : rule.kind === "check" ? { ...rule, checkId: copies.get(rule.checkId) ?? rule.checkId }
+    : rule;
+  const inOutcome = <Kind extends Outcome>(outcome: Kind): Kind => ({ ...outcome, mutations: outcome.mutations.map(inMutation) });
+  const inCheck = (check: SkillCheck | undefined) =>
+    check && { ...check, success: inOutcome(check.success), failure: inOutcome(check.failure) };
+  return {
+    check: inCheck(copy.check),
+    options: copy.options.map((option) => ({
+      ...inOutcome(option),
+      condition: option.condition && inRule(option.condition),
+      check: inCheck(option.check),
+    })),
   };
 }
 

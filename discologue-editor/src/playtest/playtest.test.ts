@@ -85,7 +85,7 @@ describe("the playtest", () => {
     const again = runtime.play((playtest) => playtest.startAgain(script));
     expect(again).toMatchObject({ path: [], values: { 1: 3 } });
     expect(again.signals).toHaveLength(2);
-    expect(runtime.play((playtest) => playtest.restart)).toEqual({ at: { kind: "start" }, path: [], signals: [], values: {}, results: {} });
+    expect(runtime.play((playtest) => playtest.restart)).toEqual({ at: { kind: "start" }, path: [], signals: [], values: {}, results: {}, locked: [] });
   });
 
   it("keeps only the latest Signals", () => {
@@ -196,7 +196,7 @@ describe("the playtest", () => {
       const waiting = Result.getOrThrow(attempt("on", guarded));
       expect(look(waiting, change("b", { check: undefined }))).toMatchObject({ standing: "open", passageId: "b" });
       const unfinished = change("b", { check: passive("enter", { skillId: null }) });
-      expect(look(waiting, unfinished)).toMatchObject({ standing: "ended", passageId: "c", skipped: ["enter"] });
+      expect(look(waiting, unfinished)).toMatchObject({ standing: "ended", passageId: "c", skipped: [{ name: "enter", why: "unfinished" }] });
     });
 
     it("only waits for one that was chosen while it's Active, and for others while they're Passive", () => {
@@ -243,16 +243,80 @@ describe("the playtest", () => {
       const unfinished = passive("blank", { skillId: null, failureTargetId: "b" });
       const passing = { ...guarded, nodes: [{ ...passage("d"), check: unfinished }, ...guarded.nodes] };
       runtime.play((playtest) => playtest.startAt(passing, "d"));
-      expect(look(answer("enter", false, passing), passing)).toMatchObject({ passageId: "c", skipped: ["blank"] });
+      expect(look(answer("enter", false, passing), passing)).toMatchObject({ passageId: "c", skipped: [{ name: "blank", why: "unfinished" }] });
       const ending = { ...passing, nodes: passing.nodes.map((node) => (node.id === "b" ? { ...node, check: passive("enter", { failureTargetId: null }) } : node)) };
       runtime.play((playtest) => playtest.startAt(ending, "d"));
-      expect(look(answer("enter", false, ending), ending)).toMatchObject({ standing: "ended", skipped: ["blank"] });
+      expect(look(answer("enter", false, ending), ending)).toMatchObject({ standing: "ended", skipped: [{ name: "blank", why: "unfinished" }] });
     });
 
     it("says why it ended when failure leads round", () => {
       const round = change("b", { check: passive("enter", { failureTargetId: "b" }) });
       runtime.play((playtest) => playtest.startAt(round, "b"));
       expect(look(answer("enter", false, round), round)).toMatchObject({ standing: "ended", passageId: null, wentRound: true });
+    });
+  });
+
+  describe("with Check Locks", () => {
+    const nothing = { mutations: [], signals: [] };
+    const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
+      ({ id, name: id, skillId: "7", difficulty: 3, success: nothing, failure: nothing, failureTargetId: "b", ...change });
+    const guarded: Script = {
+      ...script,
+      nodes: [
+        { ...passage("a", [option("try", "b", { check: check("sway") }), option("on", "b")]), check: check("enter", { passive: true }) },
+        passage("b", [option("back", "a")]),
+      ],
+    };
+    const setLocked = (checkId: string, locked: boolean, on = guarded) => runtime.play((playtest) => playtest.setLocked(on, checkId, locked));
+    const answer = (checkId: string, succeeded: boolean) =>
+      Result.getOrThrow(runtime.tryPlay((playtest) => playtest.answer(guarded, checkId, succeeded)));
+
+    it("says which are in the way, and why", () => {
+      runtime.play((playtest) => playtest.startAt(guarded, "a"));
+      answer("enter", true);
+      const play = setLocked("sway", true);
+      expect(look(play, guarded)).toMatchObject({
+        locked: ["sway"],
+        choices: [{ availability: { passed: false, reason: "its Skill Check is locked" }, lockedCheck: { id: "sway" } }, { availability: { passed: true } }],
+      });
+      expect(look(play, guarded).choices[1].lockedCheck).toBeUndefined();
+      expect(Result.getFailure(attempt("try", guarded))).toMatchObject({ value: { _tag: "OptionUnavailable", reason: "its Skill Check is locked" } });
+      // Unlocking wouldn't help.
+      const unfinished = { ...guarded, voices: [] };
+      expect(look(play, unfinished).choices[0]).toMatchObject({ availability: { reason: "its Skill Check has no skill" }, lockedCheck: undefined });
+
+      setLocked("enter", true);
+      const passed = runtime.play((playtest) => playtest.startAt(guarded, "a"));
+      expect(look(passed, guarded)).toMatchObject({ passageId: "b", skipped: [{ name: "enter", why: "locked" }] });
+    });
+
+    it("takes them back with a choice, and forgets them with the values", () => {
+      runtime.play((playtest) => playtest.startAt(guarded, "a"));
+      const once = { ...guarded, nodes: [passage("a", [option("try", "b", { check: check("sway", { onceOnly: true }) })]), guarded.nodes[1]] };
+      runtime.play((playtest) => playtest.startAt(once, "a"));
+      const before = Result.getOrThrow(attempt("try", once));
+      const after = Result.getOrThrow(runtime.tryPlay((playtest) => playtest.answer(once, "sway", false)));
+      expect([before.locked, after.locked, back().locked]).toEqual([[], ["sway"], []]);
+
+      setLocked("sway", true);
+      expect(runtime.play((playtest) => playtest.startAgain(once)).locked).toEqual(["sway"]);
+      expect(runtime.play((playtest) => playtest.resetValues(once)).locked).toEqual([]);
+      setLocked("sway", true);
+      expect(runtime.play((playtest) => playtest.restart).locked).toEqual([]);
+    });
+
+    it("stays where it is when what led there is unlocked, but follows the Entry Point until then", () => {
+      const waiting = runtime.play((playtest) => playtest.restart);
+      expect(look(waiting, guarded).asked?.check.id).toBe("enter");
+      // What's asked stays asked.
+      expect(look(setLocked("enter", true), guarded).asked?.check.id).toBe("enter");
+
+      const passed = runtime.play((playtest) => playtest.startAgain(guarded));
+      expect(look(passed, guarded).passageId).toBe("b");
+      const elsewhere = { ...guarded, startNodeId: "c", nodes: [...guarded.nodes, passage("c")] };
+      expect(look(setLocked("sway", true), elsewhere).passageId).toBe("c");
+      const stays = setLocked("enter", false);
+      expect([look(stays, guarded).passageId, look(stays, elsewhere).passageId]).toEqual(["b", "b"]);
     });
   });
 

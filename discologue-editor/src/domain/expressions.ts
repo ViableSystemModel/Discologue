@@ -32,6 +32,21 @@ export type KnownVariable = StateVariable & { readonly label: string };
 /** By id, and including deleted ones. */
 export type VariableMap = ReadonlyMap<string, KnownVariable>;
 
+/** A Skill Check of the Conversation, as far as it matters to what refers to it. */
+export type KnownCheck = {
+  readonly id: string;
+  readonly name: string;
+  /** Missing while it has no skill. */
+  readonly skillName?: string;
+  readonly deleted?: boolean;
+};
+
+/** What Conditions and State Mutations can refer to, by id, and including what was deleted. */
+export type References = {
+  readonly variables: VariableMap;
+  readonly checks: ReadonlyMap<string, KnownCheck>;
+};
+
 export const CompareOpSchema = Schema.Literals(["eq", "neq", "lt", "lte", "gt", "gte", "contains"]);
 export type CompareOp = typeof CompareOpSchema.Type;
 
@@ -47,6 +62,17 @@ export const CompareExprSchema = Schema.Struct({
 });
 export type CompareExpr = typeof CompareExprSchema.Type;
 
+export const CheckOutcomeSchema = Schema.Literals(["notAttempted", "succeeded", "failed"]);
+export type CheckOutcome = typeof CheckOutcomeSchema.Type;
+
+/** How a Skill Check of the same Conversation went the last time. */
+export const CheckExprSchema = Schema.Struct({
+  kind: Schema.Literal("check"),
+  checkId: Schema.String,
+  result: CheckOutcomeSchema,
+});
+export type CheckExpr = typeof CheckExprSchema.Type;
+
 export interface GroupExpr {
   readonly kind: "group";
   readonly logic: ConditionLogic;
@@ -54,11 +80,12 @@ export interface GroupExpr {
   readonly rules: ReadonlyArray<ConditionExpr>;
 }
 
-export type ConditionExpr = CompareExpr | GroupExpr;
+export type ConditionExpr = CompareExpr | CheckExpr | GroupExpr;
 
 export const ConditionExprSchema: Schema.Codec<ConditionExpr> = Schema.suspend(() =>
   Schema.Union([
     CompareExprSchema,
+    CheckExprSchema,
     Schema.Struct({
       kind: Schema.Literal("group"),
       logic: ConditionLogicSchema,
@@ -76,6 +103,12 @@ export const COMPARE_OP_LABELS: Record<CompareOp, string> = {
   gt: ">",
   gte: ">=",
   contains: "contains",
+};
+
+export const CHECK_OUTCOME_LABELS: Record<CheckOutcome, string> = {
+  notAttempted: "not attempted",
+  succeeded: "succeeded",
+  failed: "failed",
 };
 
 export function getAllowedCompareOps(type: StateVariableType): ReadonlyArray<CompareOp> {
@@ -144,6 +177,8 @@ export function createCompareRule(variable: StateVariable | undefined): CompareE
   };
 }
 
+export const createCheckRule = (checkId: string): CheckExpr => ({ kind: "check", checkId, result: "succeeded" });
+
 export function createGroupRule(logic: ConditionLogic, rules: ReadonlyArray<ConditionExpr>): GroupExpr {
   return { kind: "group", logic, negate: false, rules };
 }
@@ -160,19 +195,27 @@ export function variableLabel(variableId: string | null, variables: VariableMap)
   return variable.deleted ? `${variable.label} (deleted)` : variable.label;
 }
 
+/** The same for a Skill Check. */
+export function checkLabel(checkId: string, checks: References["checks"]): string {
+  const check = checks.get(checkId);
+  if (!check) return "missing Skill Check";
+  return check.deleted ? `${check.name} (deleted)` : check.name;
+}
+
 /**
  * Renders a ConditionExpr into a concise, human-readable boolean expression
  * suitable for node chips, playtest badges, and tooltips.
  */
-export function formatCondition(expr: ConditionExpr | undefined, variables: VariableMap): string {
+export function formatCondition(expr: ConditionExpr | undefined, known: References): string {
   if (!expr) return "";
   if (expr.kind === "compare") {
-    return `${variableLabel(expr.variableId, variables)} ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)}`;
+    return `${variableLabel(expr.variableId, known.variables)} ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)}`;
   }
+  if (expr.kind === "check") return `${checkLabel(expr.checkId, known.checks)} ${CHECK_OUTCOME_LABELS[expr.result]}`;
   if (expr.rules.length === 0) return expr.negate ? "false" : "true";
   const joiner = expr.logic === "and" ? " AND " : " OR ";
   const inner = expr.rules.map((r) => {
-    const text = formatCondition(r, variables);
+    const text = formatCondition(r, known);
     return r.kind === "group" && !r.negate && r.rules.length > 1 ? `(${text})` : text;
   }).join(joiner);
   return expr.negate ? `NOT (${inner})` : inner;
@@ -183,29 +226,37 @@ export interface ConditionEvalResult {
   readonly reason: string;
 }
 
-/**
- * Evaluates a Condition against the current values of the State Variables, by id. One that can't
- * be worked out never passes, not even when negated.
- */
+/** What a Condition is about, by the ids of State Variables and Skill Checks. */
+export type Facts = {
+  readonly values: Readonly<Record<string, StateValue>>;
+  /** Whether each Skill Check that was attempted succeeded the last time. */
+  readonly results: Readonly<Record<string, boolean>>;
+};
+
+/** Evaluates a Condition. One that can't be worked out never passes, not even when negated. */
 export function evaluateCondition(
   expr: ConditionExpr | undefined,
-  state: Readonly<Record<string, StateValue>>,
-  variables: VariableMap
+  facts: Facts,
+  known: References
 ): ConditionEvalResult {
   if (!expr) return { passed: true, reason: "always visible" };
-  const [obstacle] = findObstacles(expr, variables);
-  return obstacle ? { passed: false, reason: obstacle } : evaluate(expr, state, variables);
+  const [obstacle] = findObstacles(expr, known);
+  return obstacle ? { passed: false, reason: obstacle } : evaluate(expr, facts, known);
 }
 
 /** Only for a Condition without obstacles. */
-function evaluate(
-  expr: ConditionExpr,
-  state: Readonly<Record<string, StateValue>>,
-  variables: VariableMap
-): ConditionEvalResult {
+function evaluate(expr: ConditionExpr, facts: Facts, known: References): ConditionEvalResult {
+  if (expr.kind === "check") {
+    const result = outcomeOf(facts.results[expr.checkId]);
+    const { name } = known.checks.get(expr.checkId)!;
+    return {
+      passed: result === expr.result,
+      reason: `${name} ${result === "notAttempted" ? "wasn't attempted" : result} (need ${CHECK_OUTCOME_LABELS[expr.result]})`,
+    };
+  }
   if (expr.kind === "compare") {
-    const variable = variables.get(expr.variableId!)!;
-    const actual = state[variable.id] ?? variable.defaultValue;
+    const variable = known.variables.get(expr.variableId!)!;
+    const actual = facts.values[variable.id] ?? variable.defaultValue;
     return {
       passed: compare(actual, expr.op, expr.value),
       reason: `${variable.label} is ${formatLiteral(actual)} (need ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)})`,
@@ -216,7 +267,7 @@ function evaluate(
     return { passed: !expr.negate, reason: expr.negate ? "negated empty group" : "empty group" };
   }
 
-  const results = expr.rules.map((r) => evaluate(r, state, variables));
+  const results = expr.rules.map((r) => evaluate(r, facts, known));
   const rawPassed =
     expr.logic === "and"
       ? results.every((r) => r.passed)
@@ -225,13 +276,17 @@ function evaluate(
 
   const failingReasons = results.filter((r) => !r.passed).map((r) => r.reason);
   const reason = passed
-    ? formatCondition(expr, variables)
+    ? formatCondition(expr, known)
     : expr.negate
-      ? `NOT condition matched (${formatCondition({ ...expr, negate: false }, variables)})`
+      ? `NOT condition matched (${formatCondition({ ...expr, negate: false }, known)})`
       : failingReasons.join(expr.logic === "and" ? " & " : " | ");
 
   return { passed, reason };
 }
+
+/** Given whether a Skill Check succeeded the last time. */
+export const outcomeOf = (succeeded: boolean | undefined): CheckOutcome =>
+  succeeded === undefined ? "notAttempted" : succeeded ? "succeeded" : "failed";
 
 function compare(actual: StateValue, op: CompareOp, expected: StateValue): boolean {
   const [a, b] = [foldCase(actual), foldCase(expected)];
@@ -250,10 +305,15 @@ function compare(actual: StateValue, op: CompareOp, expected: StateValue): boole
 const foldCase = (value: StateValue) => (typeof value === "string" ? value.toLowerCase() : value);
 
 /** What keeps a Condition from being worked out at all. */
-function findObstacles(expr: ConditionExpr, variables: VariableMap): string[] {
-  if (expr.kind === "group") return expr.rules.flatMap((rule) => findObstacles(rule, variables));
+function findObstacles(expr: ConditionExpr, known: References): string[] {
+  if (expr.kind === "group") return expr.rules.flatMap((rule) => findObstacles(rule, known));
+  if (expr.kind === "check") {
+    const check = known.checks.get(expr.checkId);
+    if (!check) return ["Condition uses a Skill Check that doesn't exist."];
+    return check.deleted ? [`Condition uses the deleted Skill Check "${check.name}".`] : [];
+  }
   if (expr.variableId === null) return ["Condition rule is missing a State Variable."];
-  const variable = variables.get(expr.variableId);
+  const variable = known.variables.get(expr.variableId);
   if (!variable) return ["Condition uses a State Variable that doesn't exist."];
   if (variable.deleted) return [`Condition uses the deleted State Variable "${variable.label}".`];
   if (!getAllowedCompareOps(variable.type).includes(expr.op)) {
@@ -266,13 +326,14 @@ function findObstacles(expr: ConditionExpr, variables: VariableMap): string[] {
 }
 
 /** Everything someone should fix in a Condition. */
-export function validateCondition(expr: ConditionExpr, variables: VariableMap): string[] {
-  return [...findObstacles(expr, variables), ...findRemovedEnumValues(expr, variables)];
+export function validateCondition(expr: ConditionExpr, known: References): string[] {
+  return [...findObstacles(expr, known), ...findRemovedEnumValues(expr, known.variables)];
 }
 
 /** These can still be worked out: a State Variable never has a value that was removed from it. */
 function findRemovedEnumValues(expr: ConditionExpr, variables: VariableMap): string[] {
   if (expr.kind === "group") return expr.rules.flatMap((rule) => findRemovedEnumValues(rule, variables));
+  if (expr.kind === "check") return [];
   const variable = expr.variableId === null ? undefined : variables.get(expr.variableId);
   if (variable?.type !== "enum" || variable.deleted || isValueValid(expr.value, variable)) return [];
   return [`"${variable.label}" can no longer be ${formatLiteral(expr.value)}, which a Condition compares it to.`];
@@ -282,5 +343,5 @@ function findRemovedEnumValues(expr: ConditionExpr, variables: VariableMap): str
 export function conditionVariableIds(expr: ConditionExpr | undefined): string[] {
   if (!expr) return [];
   if (expr.kind === "group") return expr.rules.flatMap(conditionVariableIds);
-  return expr.variableId === null ? [] : [expr.variableId];
+  return expr.kind === "check" || expr.variableId === null ? [] : [expr.variableId];
 }

@@ -29,6 +29,8 @@ describe("what the server stores", () => {
         group("or", false),
         compare("3", "neq", "last"),
       ),
+      ...(["notAttempted", "succeeded", "failed"] as const).map((result): ConditionExpr =>
+        group("or", true, compare("1", "eq", 1), { kind: "check", checkId: "9223372036854775807", result })),
     ];
     for (const condition of conditions) {
       expect(readCondition(send(Stored.Condition, storeCondition(condition)))).toEqual(condition);
@@ -57,6 +59,8 @@ describe("what the server stores", () => {
       { id: "c", variableId: "3", op: "increment", value: -2.5 },
       { id: "d", variableId: "4", op: "toggle", value: true },
       { id: "e", variableId: null, op: "set", value: 0 },
+      { id: "f", checkId: "9223372036854775807", op: "lock" },
+      { id: "g", checkId: "5", op: "unlock" },
     ];
     for (const mutation of mutations) {
       expect(readMutation(send(Stored.StateMutation, storeMutation(mutation)))).toEqual(mutation);
@@ -99,6 +103,8 @@ describe("what the server stores", () => {
       [{ of: "check", id, field: "created", value: { of: "passage", id: "3" } }, check({ tag: "Create", value: { tag: "Passage", value: 3n } })],
       [{ of: "check", id, field: "passive", value: true }, check({ tag: "Passive", value: true })],
       [{ of: "check", id, field: "passive", value: undefined }, check({ tag: "Passive", value: false })],
+      [{ of: "check", id, field: "onceOnly", value: true }, check({ tag: "OnceOnly", value: true })],
+      [{ of: "check", id, field: "onceOnly", value: undefined }, check({ tag: "OnceOnly", value: false })],
       [{ of: "check", id, field: "deleted", value: true }, check({ tag: "Delete" })],
       [{ of: "check", id, field: "deleted", value: false }, check({ tag: "Restore" })],
       [{ of: "check", id, field: "name", value: "sway" }, check({ tag: "Name", value: "sway" })],
