@@ -35,6 +35,8 @@ export type PointerInput = {
   button: number;
   at: Point;
   held: Held;
+  /** For a finger, the closest link dot in reach, as it can't aim at one of a few pixels. */
+  nearDot?: Target;
 };
 export type Held = { mod: boolean; shift: boolean; alt: boolean };
 
@@ -57,6 +59,7 @@ type Press<Meaning> = {
   from: Point;
   at: Point;
   on: Target;
+  nearDot?: Target;
   held: Modifier[];
   /** Spent when a long press did something, so letting go does nothing more. */
   phase: "pressed" | "long" | "dragging" | "spent";
@@ -99,7 +102,10 @@ export function createHands<Meaning extends string>(
     if (!press) return;
     clearTimeout(longPress);
     press.phase = "dragging";
-    press.action = find(press.held, what, press.on.on);
+    // Only for pulling, so that tapping the edge of a Passage still selects it.
+    const pulled = what === "TouchDrag" && press.nearDot ? find(press.held, what, "dot") : undefined;
+    if (pulled) press.on = press.nearDot!;
+    press.action = pulled ?? find(press.held, what, press.on.on);
     tellDrag("start");
     tellDrag("move");
   };
@@ -148,7 +154,7 @@ export function createHands<Meaning extends string>(
       if (space) space.used = true;
       press = {
         id: pointer.id, touch: pointer.touch, button: pointer.button, from: pointer.at, at: pointer.at, on,
-        held: heldNow(pointer.held), phase: "pressed",
+        nearDot: pointer.nearDot, held: heldNow(pointer.held), phase: "pressed",
       };
       if (!pointer.touch) return;
       clearTimeout(longPress);

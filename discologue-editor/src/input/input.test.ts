@@ -195,3 +195,21 @@ describe("with fingers", () => {
     expect(done()).toEqual(["selectCard"]);
   });
 });
+
+it("pulls a link from the dot that a finger landed next to, and leaves tapping there alone", () => {
+  const nearDot: Target = { on: "dot", cardId: "a", optionId: "o", failure: true };
+  const { down, move, up, seen, done } = setup();
+  const land = () => down({ id: 1, touch: true, button: 0, at: { x: 0, y: 0 }, held: NONE, nearDot }, card);
+  land();
+  up(1, { x: 0, y: 0 });
+  expect(done()).toEqual(["selectCard"]);
+  land();
+  move(1, { x: 50, y: 0 });
+  expect(seen[0]).toMatchObject(["drawLink", { on: nearDot }]);
+  up(1, { x: 50, y: 0 });
+
+  const other = setup({ ...DEFAULT_BINDINGS, drawLink: ["Drag@dot"] });
+  other.down({ id: 1, touch: true, button: 0, at: { x: 0, y: 0 }, held: NONE, nearDot }, card);
+  other.move(1, { x: 50, y: 0 });
+  expect(other.seen[0]).toMatchObject(["moveCards", { on: card }]);
+});
