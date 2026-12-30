@@ -132,6 +132,8 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
             let check = checks.remove(&(passage.passage_id, None));
             Ok(convert::passage(passage, text, own, check))
         });
+        let passages = passages.collect::<Result<_, String>>();
+        let passages = passages.map_err(|error| format!("Can't read the Conversation \"{}\". {error}", conversation.name))?;
         let own_variables = variables.values().filter(|each| each.belongs_to == StateVariableOwner::Conversation(id));
         pulled.push(Conversation {
             id: id.to_string(),
@@ -140,7 +142,7 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
             start_node_id: conversation.entry_point.to_string(),
             state_variables: own_variables.cloned().map(convert::variable).collect(),
             voices: vec![],
-            passages: passages.collect::<Result<_, String>>()?,
+            passages,
         });
     }
     pulled.sort_by_key(|conversation| conversation.identifier.to_lowercase());
