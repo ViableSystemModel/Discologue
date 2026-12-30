@@ -1,5 +1,5 @@
 import { createMemo, For, Show } from "solid-js";
-import { EyeOff, Filter, FolderPlus, Lock, Plus, Trash2, X } from "@lucide/solid";
+import { Filter, FolderPlus, Plus, Trash2, X } from "@lucide/solid";
 import {
   type CompareExpr,
   type CompareOp,
@@ -17,23 +17,13 @@ import {
   getAllowedCompareOps,
   usable,
 } from "~/domain/schema";
-import { ChoiceBar } from "./ChoiceBar";
 import { StateVariableSelect } from "./StateVariableSelect";
 
 interface ConditionBuilderProps {
   condition: ConditionExpr | undefined;
   variables: VariableMap;
   onChange: (next: ConditionExpr | undefined) => void;
-  /** Whether players don't see the Response Option at all while its Condition isn't met. */
-  hides: boolean;
-  onHidesChange: (hides: boolean) => void;
 }
-
-/** What players see of a Response Option that's unavailable, by whether it's hidden. */
-export const WHEN_UNAVAILABLE = [
-  { value: false, label: "Locked", icon: Lock, meaning: "Players see it, but can’t choose it." },
-  { value: true, label: "Hidden", icon: EyeOff, meaning: "Players don’t know it’s there." },
-];
 
 interface GroupEditorProps {
   group: GroupExpr;
@@ -381,16 +371,6 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
               title={formatCondition(props.condition, props.variables)}
             >
               IF {formatCondition(props.condition, props.variables)}
-            </div>
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-              <span class="font-mono text-sm text-bone-400">Otherwise</span>
-              <ChoiceBar
-                label="When the Condition isn’t met"
-                choices={WHEN_UNAVAILABLE}
-                value={props.hides}
-                onChange={props.onHidesChange}
-                tone="psyche"
-              />
             </div>
           </>
         )}

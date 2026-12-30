@@ -6,7 +6,6 @@ import {
 } from "~/domain/schema";
 import { MAX_CHECK_NAME_LENGTH, checkNames, freeName, nameInCode, newCheck } from "~/domain/skill-checks";
 import { ChoiceBar } from "./ChoiceBar";
-import { WHEN_UNAVAILABLE } from "./ConditionBuilder";
 import { MutationEditor } from "./MutationEditor";
 import { PassageSelect } from "./PassageSelect";
 import { PresenceField } from "./PresenceField";
@@ -63,16 +62,7 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
           {link("Passage that failure leads to", () => check()?.failureTargetId, (failureTargetId) => change({ failureTargetId }))}
         </Match>
         <Match when={failure}>
-          <PresenceField place={props.placeOf(`${prefix}/hide`)} presence={props.presence} onPlace={props.onPlace}>
-            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-              <ChoiceBar
-                label="When the Skill Check fails"
-                choices={WHEN_UNAVAILABLE}
-                value={props.option?.hideWhenUnmet ?? false}
-                onChange={(hides) => props.onOptionChange?.({ hideWhenUnmet: hides || undefined })}
-              />
-            </div>
-          </PresenceField>
+          <p class="text-sm text-bone-400">Players can’t choose the option, which is {props.option?.hideWhenUnmet ? "Hidden" : "Locked"}.</p>
         </Match>
         <Match when={!props.option}>
           <p class="text-sm text-bone-400">Shows this Passage.</p>

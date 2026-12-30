@@ -60,10 +60,12 @@ it("says what a Passive Skill Check decides, and what became of it", () => {
     ), document.body);
     flush();
     const text = document.body.textContent!;
+    const [jump] = document.querySelector<HTMLSelectElement>("#playtest-jump")!.selectedOptions;
     stop();
-    return text;
+    return `${text} Jump: ${jump.text}.`;
   };
   expect(shown()).toContain("Passive Skill Check");
+  expect(shown()).toContain("Jump: Not there yet.");
   expect(shown()).toContain("Decides whether “Gate” is shown.");
   expect(shown()).toContain("this Skill Check is unfinished: blank");
   expect(shown(["enter", true])).toContain("Decides whether “Go” can be chosen in “Gate”.");

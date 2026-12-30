@@ -431,7 +431,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
             }}
             class="min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-900 px-2 py-1 max-[720px]:min-h-10 font-mono text-sm text-bone-200 outline-none"
           >
-            <option value="" selected={!currentNode()} hidden />
+            <option value="" selected={!currentNode()} hidden>{props.now.asked ? "Not there yet" : ""}</option>
             <For each={props.graph.nodes} keyed={(node) => node.id}>
               {(node) => <option value={node().id} selected={node().id === currentNode()?.id}>{node().title}</option>}
             </For>

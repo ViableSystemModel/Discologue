@@ -119,13 +119,12 @@ it("becomes Passive and Active again without losing anything", () => {
   // Neither outcome leads anywhere, and what players see when it fails is up to the writer.
   expect(find("[aria-label='Passage that success leads to']")).toBeNull();
   expect(find("[aria-label='Passage that failure leads to']")).toBeNull();
-  press("Hidden");
-  expect(option().hideWhenUnmet).toBe(true);
+  expect(text()).toContain("Players can’t choose the option, which is Locked.");
+  setOption({ ...option(), hideWhenUnmet: true });
+  flush();
+  expect(text()).toContain("which is Hidden.");
   press("Active");
   expect(option()).toEqual({ ...active, hideWhenUnmet: true, check: { ...active.check, passive: undefined } });
-  press("Passive");
-  press("Locked");
-  expect(option().hideWhenUnmet).toBeUndefined();
 });
 
 it("asks where failure leads on a Passage, until someone chooses", () => {
