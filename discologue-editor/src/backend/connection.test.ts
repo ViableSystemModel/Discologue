@@ -44,6 +44,25 @@ const open = {
   workspace: () => connectWorkspace(target, { data: nothing, error: nothing }),
 };
 
+it.each([
+  ["a broken line", () => Socket.last.onclose({ code: 1006, reason: "" }), "The connection was lost. Reconnecting…"],
+  ["something it can't read", () => Socket.last.onmessage({ data: UNREADABLE.buffer }), "The connection was lost (Invalid server message). Reload the page to go on."],
+])("tells pages outside of a conversation about %s", async (_what, happen, message) => {
+  const error = vi.fn();
+  close = connectWorkspace(target, { data: nothing, error }).close;
+  await settle();
+  Socket.last.onopen();
+  Socket.last.onmessage({ data: HELLO.buffer });
+  await settle();
+  expect(error).not.toHaveBeenCalled();
+  happen();
+  await settle();
+  expect(error.mock.calls).toEqual([[message]]);
+  close();
+  await settle();
+  expect(error).toHaveBeenCalledTimes(1);
+});
+
 describe.each(["conversation", "workspace"] as const)("the connection of a %s", (kind) => {
   const connect = async (...messages: Uint8Array<ArrayBuffer>[]) => {
     close = open[kind]().close;

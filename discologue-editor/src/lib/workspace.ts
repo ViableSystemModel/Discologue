@@ -7,7 +7,7 @@ import { useAccount } from "./account";
 
 /** The signed-in person's Games, Teams and Conversations, kept live while the page is open. */
 export function useWorkspace() {
-  const { account, profile } = useAccount();
+  const { account, profile, freshToken } = useAccount();
   const [data, setData] = createSignal<Workspace>(EMPTY_WORKSPACE);
   const [ready, setReady] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -27,13 +27,16 @@ export function useWorkspace() {
     setData(EMPTY_WORKSPACE);
     setError(current.status === "failed" ? "Could not confirm your sign-in. Reload the page to try again." : "");
     if (current.status !== "signed-in") return;
-    session = connectWorkspace({ ...server, token: current.token, profile: latestProfile }, {
+    session = connectWorkspace({ ...server, token: current.token, freshToken, profile: latestProfile }, {
       data: (next) => {
         setData(next);
         setReady(true);
         setError("");
       },
-      error: setError,
+      error: (message) => {
+        setError(message);
+        setReady(false);
+      },
     });
   });
 
@@ -45,6 +48,7 @@ export function useWorkspace() {
     conversations: () => data().conversations,
     members: () => data().members,
     invites: () => data().invites,
+    /** Connected, and up to date. What was there stays while reconnecting. */
     ready,
     error,
     /** Asks the server to change something. Rejects with its reason if it refuses. */

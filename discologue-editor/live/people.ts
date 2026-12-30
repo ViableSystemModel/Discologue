@@ -24,15 +24,15 @@ export function tokenFor(person: string) {
 }
 
 /** Someone with the workspace pages open. */
-export async function signIn(displayName: string) {
+export async function signIn(displayName: string, uri = server.uri) {
   const person = { token: tokenFor(displayName.toLowerCase()), profile: { displayName } };
-  const view = { data: EMPTY_WORKSPACE as Workspace, ready: false, errors: [] as string[] };
-  const session = connectWorkspace({ ...server, ...person }, {
-    data: (data) => Object.assign(view, { data, ready: true }),
-    error: (message) => view.errors.push(message),
+  const view = { data: EMPTY_WORKSPACE as Workspace, ready: false, problem: "" };
+  const session = connectWorkspace({ ...server, uri, ...person }, {
+    data: (data) => Object.assign(view, { data, ready: true, problem: "" }),
+    error: (message) => (view.problem = message),
   });
   closers.push(session.close);
-  await waitFor(() => expect(view).toMatchObject({ ready: true, errors: [] }));
+  await waitFor(() => expect(view).toMatchObject({ ready: true, problem: "" }));
   return { ...person, view, ask: session.reducers };
 }
 

@@ -7,7 +7,7 @@ import type {
   MyTeamInvite,
   MyTeamMember,
 } from "../spacetime_bindings/types";
-import { reportConnection } from "./connection";
+import { lostForGood, RECONNECT, reportConnection } from "./connection";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
@@ -29,18 +29,30 @@ export type WorkspaceSession = {
 };
 
 export function connectWorkspace(
-  target: Server & { token: string; profile: Profile },
-  on: { data: (workspace: Workspace) => void; error: (message: string) => void },
+  target: Server & {
+    token: string;
+    /** For reconnecting later, when the first one has expired. */
+    freshToken?: () => Promise<string>;
+    profile: Profile;
+  },
+  on: {
+    data: (workspace: Workspace) => void;
+    /** Nothing can be changed, and what's shown may be outdated, until there's data again. */
+    error: (message: string) => void;
+  },
 ): WorkspaceSession {
   let closed = false;
   let emitting = false;
   let profile = target.profile;
   let connected = false;
+  let watching = false;
 
   const connection = DbConnection.builder()
     .withUri(target.uri)
     .withDatabaseName(target.database)
     .withToken(target.token)
+    .withAutomaticReconnect(RECONNECT)
+    .withTokenProvider(target.freshToken ?? (async () => target.token))
     .onConnect(guard((conn) => {
       connected = true;
       sendProfile(conn, profile);
@@ -69,11 +81,13 @@ export function connectWorkspace(
       };
       conn
         .subscriptionBuilder()
+        // Again after each reconnect, once everything is up to date.
         .onApplied(guard(() => {
-          for (const view of views) {
+          for (const view of watching ? [] : views) {
             view.onInsert(emit);
             view.onDelete(emit);
           }
+          watching = true;
           emit();
         }))
         .onError(guard((ctx) => {
@@ -88,10 +102,20 @@ export function connectWorkspace(
           "SELECT * FROM list_my_team_invites",
         ]);
     }))
-    .onDisconnect(guard((_ctx, error) => { if (!closed) reportConnection(error); }))
-    .onConnectError(guard((_ctx, error) => {
+    .onAutomaticReconnect(guard((conn) => {
+      connected = true;
+      sendProfile(conn, profile);
+    }))
+    .onDisconnect(guard((_ctx, error, nextAttempt) => {
+      if (closed) return;
+      connected = false;
       reportConnection(error);
-      on.error(`SpacetimeDB connection failed: ${error.message}`);
+      on.error(nextAttempt === undefined ? lostForGood(error) : "The connection was lost. Reconnecting…");
+    }))
+    .onConnectError(guard((_ctx, error, nextAttempt) => {
+      reportConnection(error);
+      if (closed || nextAttempt !== undefined) return;
+      on.error(watching ? lostForGood(error) : `SpacetimeDB connection failed: ${error.message}`);
     }))
     .build();
 

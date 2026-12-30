@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { Show as ClerkShow } from "clerk-solidjs";
 import { ArrowUpRight, FolderPlus, Gamepad2, MessageSquarePlus, Users } from "@lucide/solid";
 import { PageShell } from "~/components/PageShell";
+import { ErrorNote } from "~/components/StatusNote";
 import {
   formatRelativeTime,
   readRecentConversations,
@@ -43,6 +44,8 @@ export default function LandingPage() {
       title="Recent conversations"
       subtitle="Jump back into scenes you’ve opened recently, or browse their game and team."
     >
+      <ErrorNote message={workspace.error()} />
+
       <div class="flex flex-wrap gap-2">
         <a
           href="/games/new"
