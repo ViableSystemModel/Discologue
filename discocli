@@ -84,9 +84,10 @@ function cmd-spacetime-push-cloud {
     source ./discologue-server/.env.cloud
     set +a
   fi
+  # Everything but deleting data, which it still asks about.
   spacetime publish discologue \
     --server maincloud \
-    -y \
+    --yes=remote,migrate,break-clients,skip-login \
     --module-path ./discologue-server \
     $@
 }
