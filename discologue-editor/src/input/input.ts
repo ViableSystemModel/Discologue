@@ -131,10 +131,12 @@ export function createHands<Meaning extends string>(
     tell(double ?? find(held, single, on.on), { phase: "once", at, on });
   };
 
+  const isDragging = () => press?.phase === "dragging" && press.action !== undefined;
+
   /** Stops what's being dragged, and says whether anything was. */
   const cancel = (): boolean => {
     clearTimeout(longPress);
-    const dragging = press?.phase === "dragging" && press.action !== undefined;
+    const dragging = isDragging();
     if (dragging) tellDrag("cancel");
     if (press) Object.assign(press, { phase: "spent", action: undefined });
     return dragging;
@@ -249,6 +251,7 @@ export function createHands<Meaning extends string>(
 
     /** Whether Space is held, for showing that dragging does something else. */
     spaceHeld: () => space !== undefined,
+    isDragging,
     cancel,
     /** The window lost sight of what's held. */
     reset: (): void => {
@@ -265,10 +268,17 @@ export function createHands<Meaning extends string>(
 /** Turns keys, pointers and scrolling into actions, without knowing what the actions mean. */
 export function createInput(bindings: Bindings, perform: (action: Action, moment: Performed) => void) {
   let find = createLookup(bindings);
-  return {
-    ...createHands<Action>((...input) => find(...input), (action, moment) => {
+  /** A drag can be cancelled whatever else is held, as that may be for the drag. */
+  const cancels = (what: string, where?: Where) =>
+    hands.isDragging() && find([], what, where) === "cancel" ? "cancel" : undefined;
+  const hands: ReturnType<typeof createHands<Action>> = createHands<Action>(
+    (held, what, where) => find(held, what, where) ?? cancels(what, where),
+    (action, moment) => {
       if (!moment.again || infoOf(action).repeats) perform(action, moment);
-    }),
+    },
+  );
+  return {
+    ...hands,
     /** From now on, inputs do what these say. */
     rebind: (next: Bindings): void => { find = createLookup(next); },
   };
