@@ -13,6 +13,7 @@ import {
   UserEditEvent,
   StateMutation,
   Signal,
+  FailureTarget,
 } from "./types";
 
 
@@ -22,6 +23,7 @@ export default __t.row({
   passageOptionId: __t.option(__t.u64()).name("passage_option_id"),
   name: __t.string(),
   skill: __t.option(__t.u64()),
+  passive: __t.bool(),
   difficulty: __t.f64(),
   get successMutations() {
     return __t.array(StateMutation).name("success_mutations");
@@ -35,7 +37,9 @@ export default __t.row({
   get failureSignals() {
     return __t.array(Signal).name("failure_signals");
   },
-  failureTarget: __t.option(__t.u64()).name("failure_target"),
+  get failureTarget() {
+    return FailureTarget.name("failure_target");
+  },
   get created() {
     return UserEditEvent;
   },

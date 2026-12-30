@@ -4,7 +4,7 @@ use super::access::{NO_ACCESS, Writing, game_of, write_conversation};
 use super::passage::{Passage, passage};
 use super::passage_option::{Condition, ConditionRule, PassageOption, Signal, StateChange, StateMutation, passage_option};
 use super::scene::{Conversation, conversation};
-use super::skill_check::{SkillCheck, skill_check};
+use super::skill_check::{FailureTarget, SkillCheck, SkillCheckOwner, skill_check};
 use super::text::{PassageTextUpdate, passage_text_update};
 use crate::identifier::{checked_identifier, free_identifier, identifier_from};
 use crate::state_variable::{StateValue, StateVariableOwner, find_state_variable};
@@ -90,9 +90,9 @@ pub struct SkillCheckEdit {
 
 #[derive(SpacetimeType, Clone, Debug)]
 pub enum SkillCheckChange {
-    /// An unfinished one on this Response Option, under an id that the editor made up. Replaces any
-    /// that's there.
-    Create(u64),
+    /// An unfinished one, under an id that the editor made up. Replaces any that's there. It's Passive
+    /// on a Passage, and Active on a Response Option.
+    Create(SkillCheckOwner),
     Delete,
     /// Replaces any that's there now.
     Restore,
@@ -104,7 +104,9 @@ pub enum SkillCheckChange {
     SuccessSignals(Vec<Signal>),
     FailureMutations(Vec<StateMutation>),
     FailureSignals(Vec<Signal>),
-    FailureTarget(Option<u64>),
+    FailureTarget(FailureTarget),
+    /// Whether it's attempted without anyone choosing it. A Passage's own always is.
+    Passive(bool),
 }
 
 /// The only way to change what's in a Conversation. Makes all of the edits, or none if any is
@@ -339,8 +341,8 @@ impl Editing<'_> {
     }
 
     fn change_check(&self, skill_check_id: u64, change: SkillCheckChange) -> Result<(), String> {
-        if let SkillCheckChange::Create(passage_option_id) = change {
-            return self.create_check(skill_check_id, passage_option_id);
+        if let SkillCheckChange::Create(owner) = change {
+            return self.create_check(skill_check_id, owner);
         }
         let mut check = self.check(skill_check_id)?;
         match change {
@@ -382,33 +384,43 @@ impl Editing<'_> {
                 check.failure_signals = signals;
             }
             SkillCheckChange::FailureTarget(target) => {
-                if let Some(target) = target {
+                if let FailureTarget::Passage(target) = target {
                     self.passage(target)?;
                 }
                 check.failure_target = target;
+            }
+            SkillCheckChange::Passive(passive) => {
+                if !passive && check.passage_option_id.is_none() {
+                    return Err("A Passage's own Skill Check is always Passive.".into());
+                }
+                check.passive = passive;
             }
         }
         self.ctx.db.skill_check().skill_check_id().update(SkillCheck { updated: Some(self.now.clone()), ..check });
         Ok(())
     }
 
-    fn create_check(&self, skill_check_id: u64, passage_option_id: u64) -> Result<(), String> {
-        let option = self.option(passage_option_id)?;
+    fn create_check(&self, skill_check_id: u64, owner: SkillCheckOwner) -> Result<(), String> {
+        let (passage_id, passage_option_id) = match owner {
+            SkillCheckOwner::Passage(id) => (self.passage(id)?.passage_id, None),
+            SkillCheckOwner::ResponseOption(id) => (self.option(id)?.passage_id, Some(id)),
+        };
         if self.ctx.db.skill_check().skill_check_id().find(skill_check_id).is_some() {
             return self.check(skill_check_id).map(|_| ());
         }
         let check = SkillCheck {
             skill_check_id,
-            passage_id: option.passage_id,
-            passage_option_id: Some(passage_option_id),
+            passage_id,
+            passage_option_id,
             name: identifier_from("", "check", |each| self.is_check_name_taken(skill_check_id, each)),
             skill: None,
+            passive: passage_option_id.is_none(),
             difficulty: 0.0,
             success_mutations: vec![],
             success_signals: vec![],
             failure_mutations: vec![],
             failure_signals: vec![],
-            failure_target: None,
+            failure_target: if passage_option_id.is_none() { FailureTarget::Unchosen } else { FailureTarget::End },
             created: self.now.clone(),
             updated: None,
             deleted: None,
@@ -419,13 +431,13 @@ impl Editing<'_> {
         Ok(())
     }
 
-    /// Deletes the other Skill Check of the same Response Option, as it can have only one. Refusing
+    /// Deletes the other Skill Check of the same Passage or Response Option, as it can have only one. Refusing
     /// instead would cost whoever was second everything they did since. The editor tells whoever made
     /// the other one.
     fn make_way(&self, check: &SkillCheck) {
         for other in self.ctx.db.skill_check().passage_id().filter(check.passage_id).collect::<Vec<_>>() {
-            let same_option = other.passage_option_id == check.passage_option_id;
-            if same_option && other.skill_check_id != check.skill_check_id && other.deleted.is_none() {
+            let same_owner = other.passage_option_id == check.passage_option_id;
+            if same_owner && other.skill_check_id != check.skill_check_id && other.deleted.is_none() {
                 self.ctx.db.skill_check().skill_check_id().update(SkillCheck {
                     deleted: Some(self.now.clone()),
                     replaced_by: Some(check.skill_check_id),

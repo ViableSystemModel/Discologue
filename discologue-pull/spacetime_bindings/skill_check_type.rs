@@ -4,6 +4,7 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::failure_target_type::FailureTarget;
 use super::signal_type::Signal;
 use super::state_mutation_type::StateMutation;
 use super::user_edit_event_type::UserEditEvent;
@@ -16,12 +17,13 @@ pub struct SkillCheck {
     pub passage_option_id: Option<u64>,
     pub name: String,
     pub skill: Option<u64>,
+    pub passive: bool,
     pub difficulty: f64,
     pub success_mutations: Vec<StateMutation>,
     pub success_signals: Vec<Signal>,
     pub failure_mutations: Vec<StateMutation>,
     pub failure_signals: Vec<Signal>,
-    pub failure_target: Option<u64>,
+    pub failure_target: FailureTarget,
     pub created: UserEditEvent,
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
@@ -41,12 +43,13 @@ pub struct SkillCheckCols {
     pub passage_option_id: __sdk::__query_builder::Col<SkillCheck, Option<u64>>,
     pub name: __sdk::__query_builder::Col<SkillCheck, String>,
     pub skill: __sdk::__query_builder::Col<SkillCheck, Option<u64>>,
+    pub passive: __sdk::__query_builder::Col<SkillCheck, bool>,
     pub difficulty: __sdk::__query_builder::Col<SkillCheck, f64>,
     pub success_mutations: __sdk::__query_builder::Col<SkillCheck, Vec<StateMutation>>,
     pub success_signals: __sdk::__query_builder::Col<SkillCheck, Vec<Signal>>,
     pub failure_mutations: __sdk::__query_builder::Col<SkillCheck, Vec<StateMutation>>,
     pub failure_signals: __sdk::__query_builder::Col<SkillCheck, Vec<Signal>>,
-    pub failure_target: __sdk::__query_builder::Col<SkillCheck, Option<u64>>,
+    pub failure_target: __sdk::__query_builder::Col<SkillCheck, FailureTarget>,
     pub created: __sdk::__query_builder::Col<SkillCheck, UserEditEvent>,
     pub updated: __sdk::__query_builder::Col<SkillCheck, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<SkillCheck, Option<UserEditEvent>>,
@@ -62,6 +65,7 @@ impl __sdk::__query_builder::HasCols for SkillCheck {
             passage_option_id: __sdk::__query_builder::Col::new(table_name, "passage_option_id"),
             name: __sdk::__query_builder::Col::new(table_name, "name"),
             skill: __sdk::__query_builder::Col::new(table_name, "skill"),
+            passive: __sdk::__query_builder::Col::new(table_name, "passive"),
             difficulty: __sdk::__query_builder::Col::new(table_name, "difficulty"),
             success_mutations: __sdk::__query_builder::Col::new(table_name, "success_mutations"),
             success_signals: __sdk::__query_builder::Col::new(table_name, "success_signals"),
