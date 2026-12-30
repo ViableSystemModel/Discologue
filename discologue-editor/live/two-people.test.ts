@@ -153,9 +153,32 @@ test("Skill Checks are written together, and never two on one Response Option", 
   await settled();
   expect(checksOf(idas).map((each) => each?.name)).toEqual(["sway", "Sway2"]);
 
-  setCheck(maxs, 1, { check: undefined });
-  await waitFor(() => expect(checksOf(idas)[1]).toBeUndefined());
-  for (const { page } of [idas, maxs]) expect(page).toMatchObject({ notes: [], problem: "" });
+  // Whose arrived first is told, and gets it back when the other person undoes theirs.
+  const [first, second] = idas.page.notes.length > 0 ? [idas, maxs] : [maxs, idas];
+  expect(second.page.notes).toEqual([]);
+  expect(first.page.notes).toEqual([expect.stringMatching(/^(Ida|Max) added a Skill Check to “Go” at the same time, which replaced yours/)]);
+  const { id } = checksOf(first)[1]!;
+  second.undo();
+  await waitFor(() => expect(checksOf(first)[1]).toBeDefined());
+  await settled();
+  expect(checksOf(first)[1]).toMatchObject({ name: "Sway2", difficulty: 10 });
+  expect(checksOf(first)[1]!.id).not.toBe(id);
+  first.undo();
+  await waitFor(() => expect(checksOf(second)[1]).toBeUndefined());
+
+  // The server numbers one of these names, which stays that person's own.
+  setCheck(idas, 1, { check: check({ name: "other" }) });
+  await settled();
+  setCheck(idas, 1, { check: { ...checksOf(idas)[1]!, name: "same" } });
+  setCheck(maxs, 0, { check: { ...checksOf(maxs)[0]!, name: "same" } });
+  await waitFor(() => expect(checksOf(idas).map((each) => each!.name).sort()).toEqual(["same", "same2"]));
+  await settled();
+  idas.undo();
+  maxs.undo();
+  await waitFor(() => expect(checksOf(idas).map((each) => each!.name)).toEqual(["sway", "other"]));
+  await settled();
+  expect(second.page.notes).toEqual([]);
+  expect(first.page).toMatchObject({ notes: { length: 1 }, problem: "" });
 });
 
 test("Voices and State Variables are shared live, and portraits are checked", async () => {

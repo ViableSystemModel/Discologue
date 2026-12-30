@@ -354,6 +354,7 @@ impl Editing<'_> {
                 self.make_way(&check);
                 check.name = self.free_name(&check, check.name.clone());
                 check.deleted = None;
+                check.replaced_by = None;
             }
             SkillCheckChange::Name(name) => check.name = self.free_name(&check, checked_identifier(&name)?),
             SkillCheckChange::Skill(voice_id) => {
@@ -411,6 +412,7 @@ impl Editing<'_> {
             created: self.now.clone(),
             updated: None,
             deleted: None,
+            replaced_by: None,
         };
         self.make_way(&check);
         self.ctx.db.skill_check().insert(check);
@@ -418,12 +420,17 @@ impl Editing<'_> {
     }
 
     /// Deletes the other Skill Check of the same Response Option, as it can have only one. Refusing
-    /// instead would cost whoever was second everything they did since.
+    /// instead would cost whoever was second everything they did since. The editor tells whoever made
+    /// the other one.
     fn make_way(&self, check: &SkillCheck) {
         for other in self.ctx.db.skill_check().passage_id().filter(check.passage_id).collect::<Vec<_>>() {
             let same_option = other.passage_option_id == check.passage_option_id;
             if same_option && other.skill_check_id != check.skill_check_id && other.deleted.is_none() {
-                self.ctx.db.skill_check().skill_check_id().update(SkillCheck { deleted: Some(self.now.clone()), ..other });
+                self.ctx.db.skill_check().skill_check_id().update(SkillCheck {
+                    deleted: Some(self.now.clone()),
+                    replaced_by: Some(check.skill_check_id),
+                    ..other
+                });
             }
         }
     }

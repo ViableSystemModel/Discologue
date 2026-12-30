@@ -45,4 +45,5 @@ export default __t.row({
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  replacedBy: __t.option(__t.u64()).name("replaced_by"),
 });

@@ -1,5 +1,6 @@
 import { Effect, type Fiber, Layer } from "effect";
 import type { Scene } from "../domain/schema";
+import { isNumbered } from "../domain/skill-checks";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
   type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, checksByOption, createSceneReader,
@@ -72,6 +73,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   let sending: { edits: Edit[]; texts: TextUpdate[] } | undefined;
   let past: Step[] = [];
   let future: Step[] = [];
+  /** By Skill Check: the name the person gave it, where the server put a number after it. */
+  const numbered = new Map<string, { asked: string; got: string }>();
 
   let mayWrite = false;
   let connected = true;
@@ -221,13 +224,51 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     }
   };
 
+  /** The server puts a number after a name that's taken. It's still the one the person gave. */
+  const askedName = (id: string, name: string) => {
+    const known = numbered.get(id);
+    return known?.got === name ? known.asked : name;
+  };
+
+  /** What came of the names in what's being saved. */
+  const noticeNumbers = (content: Content) => {
+    if (!sending) return;
+    const expected = applyEdits(server, sending.edits).checks;
+    for (const [id, { name, changedBy }] of content.checks) {
+      const asked = expected.get(id)?.name;
+      const isOwn = changedBy !== undefined && on.nameOf(changedBy) === undefined;
+      if (asked !== undefined && isOwn && isNumbered(name, asked)) numbered.set(id, { asked: askedName(id, asked), got: name });
+    }
+  };
+
+  const isIn = (id: string) => (step: Step) =>
+    step.kind === "changes" ? step.changes.some((change) => change.of === "check" && change.id === id)
+    : step.kind === "created" && step.created.some((created) => created.of === "check" && created.id === id);
+
+  /** Says so when someone else's Skill Check took the place of one that the person worked on. */
+  const noticeReplaced = (content: Content) => {
+    for (const [id, { replacedBy, changedBy, optionId }] of content.checks) {
+      if (!replacedBy || replacedBy === server.checks.get(id)?.replacedBy || !past.concat(future).some(isIn(id))) continue;
+      const who = changedBy === undefined ? undefined : on.nameOf(changedBy);
+      if (who === undefined) continue;
+      const text = texts.read("option", optionId).trim();
+      on.note(`${who} added a Skill Check to ${text ? `“${text}”` : "the same Response Option"} at the same time, which replaced yours. It comes back if they undo that.`);
+    }
+  };
+
   /** Everything in a Passage, Response Option or Skill Check that someone could have changed. */
   const snapshot = (content: Content, of: Part, id: string): unknown => {
     const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<PassageRecord & OptionRecord & CheckRecord>) => rest;
-    if (of === "check") return strip(content.checks.get(id) ?? {});
+    const checkAs = (checkId: string, check: CheckRecord) => ({ ...strip(check), name: askedName(checkId, check.name) });
+    if (of === "check") {
+      const check = content.checks.get(id);
+      return check && checkAs(id, check);
+    }
     const checks = checksByOption(content);
-    const optionAs = (option: OptionRecord & { id: string }) =>
-      ({ ...strip(option), text: texts.read("option", option.id), check: strip(checks.get(option.id) ?? {}) });
+    const optionAs = (option: OptionRecord & { id: string }) => {
+      const check = checks.get(option.id);
+      return { ...strip(option), text: texts.read("option", option.id), check: check && checkAs(check.id, check) };
+    };
     if (of === "option") {
       const option = content.options.get(id);
       return option && optionAs({ id, ...option });
@@ -266,7 +307,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       const { of, id, field } = change;
       const content = contentNow();
       const what = FIELD_NAMES[field];
-      const now = readCell(content, change);
+      const stored = readCell(content, change);
+      const now = of === "check" && field === "name" && !same(stored, from) ? askedName(id!, stored as string) : stored;
       if (field === "deleted") {
         if (now === to) continue;
         if (of === "option" && isGone(content, "passage", content.options.get(id!)!.passageId)) {
@@ -307,6 +349,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         if (reason) skipped.push(reason);
         return !reason && !!recordsOf(content, of).get(id)?.deleted;
       }
+      const taker = of === "check" ? content.checks.get(id)?.replacedBy : undefined;
+      if (taker) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has replaced that Skill Check.`);
       if (isGone(content, of, id)) return false;
       const what = { passage: "Passage", option: "Response Option", check: "Skill Check" }[of];
       if (content.entryPoint === id) skipped.push("That Passage is the Entry Point now.");
@@ -314,7 +358,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       else return true;
       return false;
     });
-    queue(done.map(({ of, id }): Edit => ({ of, id, field: "deleted", value: back })));
+    for (const { of, id } of done) {
+      queue([{ of, id, field: "deleted", value: back }]);
+      if (of !== "check" || !back) continue;
+      // Someone else added one at the same time, which only made way for this.
+      const [replaced] = [...content.checks].find(([, check]) => check.replacedBy === id) ?? [];
+      if (replaced) queue([{ of, id: replaced, field: "deleted", value: false }]);
+    }
     return done.length > 0 ? { kind: "created", created: done } : undefined;
   };
 
@@ -429,6 +479,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
 
     /** Everything the server has now, apart from texts. */
     receive: (content: Content) => {
+      noticeNumbers(content);
+      noticeReplaced(content);
       server = content;
       changed();
     },

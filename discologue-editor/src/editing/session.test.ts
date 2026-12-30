@@ -1,6 +1,7 @@
 import { Cause, Effect, Layer, Logger } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PassageNode, ResponseOption, Scene, SkillCheck } from "../domain/schema";
+import { freeName } from "../domain/skill-checks";
 import { alsoLogTo, startRuntime } from "../errors/errors";
 import { type Content, type Edit, applyEdits, placesFor, recordsOf } from "./content";
 import { type EditingSession, Interrupted, Refused, createEditingSession } from "./session";
@@ -41,7 +42,17 @@ function createServer() {
           const { failure } = server;
           if (failure && !failure.after) yield* fail(failure.with);
           saves.push({ edits, texts: updates });
+          const before = content.checks;
           content = applyEdits(content, edits);
+          const checks = new Map(content.checks);
+          for (const [id, check] of checks) {
+            // As the server does, which also says who replaced one.
+            const taken = [...checks].filter(([other, { deleted }]) => other !== id && !deleted).map(([, { name }]) => name);
+            const isNamed = edits.some((edit) => edit.of === "check" && edit.id === id && (edit.field === "name" || edit.field === "deleted"));
+            if (isNamed && !check.deleted) checks.set(id, { ...check, name: freeName(check.name, taken) });
+            if (check.replacedBy !== before.get(id)?.replacedBy) checks.set(id, { ...check, changedBy: userId });
+          }
+          content = { ...content, checks };
           for (const edit of edits) {
             if (edit.of === "conversation") continue;
             const records = recordsOf(content, edit.of) as Map<string, object>;
@@ -738,6 +749,7 @@ describe("Skill Checks", () => {
     ana.setOption("11", { check: check("92") });
     await pause();
     expect(checkOf(ola)?.id).toBe(checkOf(ana)?.id);
+    ola.notes.length = 0;
 
     ola.setOption("11", { check: undefined });
     await pause();
@@ -747,6 +759,89 @@ describe("Skill Checks", () => {
     await pause();
     expect(ola.notes).toEqual(["Nothing was undone. There's another Skill Check now."]);
     expect(checkOf(ana)?.id).toBe("93");
+  });
+
+  it("that make way for another one come back, and nobody loses theirs without being told", async () => {
+    ola.setOption("11", { text: "Talk him round", check: check("91", { difficulty: 3 }) });
+    ana.setOption("11", { check: check("92") });
+    await pause();
+    // Hers arrived last.
+    expect([checkOf(ola)?.id, checkOf(ana)?.id]).toEqual(["92", "92"]);
+    expect(ola.notes).toEqual([
+      "Ana added a Skill Check to “Talk him round” at the same time, which replaced yours. It comes back if they undo that.",
+    ]);
+    expect(ana.notes).toEqual([]);
+
+    setCheck(ana, { skillId: "7" });
+    await pause();
+    ana.undo();
+    ana.undo();
+    await pause();
+    expect(checkOf(ola)).toEqual(check("91", { difficulty: 3 }));
+    expect(checkOf(ana)).toEqual(checkOf(ola));
+
+    // It doesn't make way a second time, now that Ana can see it.
+    ana.redo();
+    expect(ana.notes).toEqual(["Nothing was redone. There's another Skill Check now."]);
+    expect(checkOf(ana)?.id).toBe("91");
+  });
+
+  it("say who replaced them when someone tries to undo adding them", async () => {
+    ola.setOption("11", { check: check("91") });
+    ana.setOption("11", { check: check("92") });
+    await pause();
+    ola.undo();
+    expect(ola.notes.at(-1)).toBe("Nothing was undone. Ana has replaced that Skill Check.");
+    expect(checkOf(ola)?.id).toBe("92");
+  });
+
+  it("that someone removed on purpose stay away when what came after is undone", async () => {
+    ola.setOption("11", { check: check("91") });
+    await pause();
+    ana.setOption("11", { check: undefined });
+    await pause();
+    ana.setOption("11", { check: check("92") });
+    await pause();
+    ana.undo();
+    await pause();
+    expect(checkOf(ola)).toBeUndefined();
+    expect(ola.notes).toEqual([]);
+  });
+
+  it("can be undone when the server had to number their name", async () => {
+    ola.setOption("11", { check: check("91", { name: "sway" }) });
+    ana.setOption("12", { check: check("92", { name: "sway" }) });
+    await pause();
+    expect(checkOf(ola, "12")?.name).toBe("sway2");
+    ana.setOption("12", { check: { ...checkOf(ana, "12")!, name: "charm" } });
+    setCheck(ola, { name: "charm" });
+    await pause();
+    expect([checkOf(ana)?.name, checkOf(ana, "12")?.name]).toEqual(["charm2", "charm"]);
+
+    ola.undo();
+    await pause();
+    expect(checkOf(ola)?.name).toBe("sway");
+    ola.redo();
+    await pause();
+    expect(checkOf(ola)?.name).toBe("charm2");
+    for (const who of [ola, ola, ana, ana]) {
+      who.undo();
+      await pause();
+    }
+    expect([checkOf(ana), checkOf(ana, "12")]).toEqual([undefined, undefined]);
+    expect([ola.notes, ana.notes]).toEqual([[], []]);
+  });
+
+  it("keep a name that someone else gave them, also one with a number", async () => {
+    ola.setOption("11", { check: check("91") });
+    await pause();
+    setCheck(ola, { name: "door" });
+    await pause();
+    setCheck(ana, { name: "door2" });
+    await pause();
+    ola.undo();
+    expect(checkOf(ola)?.name).toBe("door2");
+    expect(ola.notes).toEqual(["Nothing was undone. Ana has changed this name since."]);
   });
 
   it("aren't taken away again once someone else has worked on them", async () => {

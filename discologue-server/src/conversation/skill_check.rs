@@ -47,6 +47,10 @@ pub struct SkillCheck {
     pub updated: Option<UserEditEvent>,
 
     pub deleted: Option<UserEditEvent>,
+
+    /// The Skill Check that was added to the same Response Option at the same time by someone else,
+    /// if that's why this one is deleted. Whoever undoes adding that one brings this one back.
+    pub replaced_by: Option<u64>,
 }
 
 /// The Skill Checks in all of a Conversation's Passages. Includes deleted ones, since they can be

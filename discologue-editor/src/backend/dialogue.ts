@@ -221,6 +221,7 @@ export function readCheck(row: Stored.SkillCheck): CheckRecord {
     successSignals: row.successSignals.map(readSignal),
     failureMutations: row.failureMutations.map(readMutation),
     failureSignals: row.failureSignals.map(readSignal),
+    replacedBy: row.replacedBy === undefined ? undefined : String(row.replacedBy),
     ...readKept(row),
   };
 }

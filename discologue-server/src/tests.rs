@@ -719,18 +719,27 @@ fn option_on(passage_option_id: u64, passage_id: u64) -> Edit {
 fn a_response_option_has_one_skill_check_at_most() {
     let (world, scene) = World::new();
     let is_there = |id| world.check(&scene, id).deleted.is_none();
+    let replaced_by = |id| world.check(&scene, id).replaced_by;
     let edit = |id, change| world.edit(OLA, &scene, vec![check(id, change)]).unwrap();
 
     // As when two people add one at the same time.
     edit(CHECK, SkillCheckChange::Create(OPTION));
-    edit(602, SkillCheckChange::Create(OPTION));
+    world.join(ANA, scene.team, Write);
+    world.edit(ANA, &scene, vec![check(602, SkillCheckChange::Create(OPTION))]).unwrap();
     assert_eq!((is_there(CHECK), is_there(602)), (false, true));
+    assert_eq!((replaced_by(CHECK), replaced_by(602)), (Some(602), None));
+    assert_eq!(world.check(&scene, CHECK).deleted.unwrap().by, world.user_id(ANA, scene.team));
 
     edit(CHECK, SkillCheckChange::Restore);
     assert_eq!((is_there(CHECK), is_there(602)), (true, false));
+    assert_eq!((replaced_by(CHECK), replaced_by(602)), (None, Some(CHECK)));
     // One that arrives twice doesn't bring back what was replaced since.
     edit(602, SkillCheckChange::Create(OPTION));
     assert_eq!((is_there(CHECK), is_there(602)), (true, false));
+
+    // Someone deleted it on purpose.
+    edit(CHECK, SkillCheckChange::Delete);
+    assert_eq!((is_there(CHECK), replaced_by(CHECK)), (false, None));
 }
 
 #[test]

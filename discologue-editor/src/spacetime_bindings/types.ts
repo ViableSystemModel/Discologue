@@ -455,6 +455,7 @@ export const SkillCheck = __t.object("SkillCheck", {
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  replacedBy: __t.option(__t.u64()),
 });
 export type SkillCheck = __Infer<typeof SkillCheck>;
 

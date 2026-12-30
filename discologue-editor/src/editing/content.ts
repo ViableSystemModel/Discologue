@@ -48,7 +48,11 @@ export type PassageRecord = PassageFields & Kept & {
 export type OptionRecord = OptionFields & Kept & { readonly passageId: string };
 
 /** A Response Option has one that isn't deleted at most. */
-export type CheckRecord = CheckFields & Kept & { readonly optionId: string };
+export type CheckRecord = CheckFields & Kept & {
+  readonly optionId: string;
+  /** The one that took its place, when that's why it's deleted. */
+  readonly replacedBy?: string;
+};
 
 type Setting<Of extends string, Fields> = {
   [Field in keyof Fields]-?: { of: Of; id: string; field: Field; value: Fields[Field] };
@@ -110,7 +114,7 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
   /** One Skill Check at most stays on a Response Option, as on the server. */
   const makeWay = (id: string, optionId: string) => {
     for (const [other, check] of checks) {
-      if (other !== id && check.optionId === optionId && !check.deleted) checks.set(other, { ...check, deleted: true });
+      if (other !== id && check.optionId === optionId && !check.deleted) checks.set(other, { ...check, deleted: true, replacedBy: id });
     }
   };
   for (const edit of edits) {
@@ -129,10 +133,16 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
         checks.set(edit.id, { ...EMPTY_CHECK, deleted: false, optionId: edit.value });
       }
     } else {
+      if (edit.of === "check" && edit.field === "deleted" && !edit.value) {
+        const check = checks.get(edit.id);
+        if (!check) continue;
+        makeWay(edit.id, check.optionId);
+        checks.set(edit.id, { ...check, deleted: false, replacedBy: undefined });
+        continue;
+      }
       const records: Map<string, Partial<Kept>> = { passage: passages, option: options, check: checks }[edit.of];
       const record = records.get(edit.id);
       if (!record) continue;
-      if (edit.of === "check" && edit.field === "deleted" && !edit.value) makeWay(edit.id, checks.get(edit.id)!.optionId);
       records.set(edit.id, { ...record, [edit.field]: edit.value });
     }
   }

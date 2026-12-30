@@ -25,6 +25,7 @@ pub struct SkillCheck {
     pub created: UserEditEvent,
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
+    pub replaced_by: Option<u64>,
 }
 
 impl __sdk::InModule for SkillCheck {
@@ -49,6 +50,7 @@ pub struct SkillCheckCols {
     pub created: __sdk::__query_builder::Col<SkillCheck, UserEditEvent>,
     pub updated: __sdk::__query_builder::Col<SkillCheck, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<SkillCheck, Option<UserEditEvent>>,
+    pub replaced_by: __sdk::__query_builder::Col<SkillCheck, Option<u64>>,
 }
 
 impl __sdk::__query_builder::HasCols for SkillCheck {
@@ -69,6 +71,7 @@ impl __sdk::__query_builder::HasCols for SkillCheck {
             created: __sdk::__query_builder::Col::new(table_name, "created"),
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
             deleted: __sdk::__query_builder::Col::new(table_name, "deleted"),
+            replaced_by: __sdk::__query_builder::Col::new(table_name, "replaced_by"),
         }
     }
 }
