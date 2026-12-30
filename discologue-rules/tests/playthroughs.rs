@@ -45,6 +45,8 @@ enum Action {
     Choose,
     Set,
     Answer,
+    Lock,
+    Unlock,
     Reload,
     LoadOld,
 }
@@ -65,6 +67,8 @@ struct Expected {
     values: HashMap<String, Value>,
     #[serde(default)]
     results: HashMap<String, Option<bool>>,
+    #[serde(default)]
+    check_locks: HashMap<String, bool>,
     emits: Option<Vec<Emits>>,
     refused: Option<String>,
 }
@@ -115,7 +119,7 @@ fn plays_every_playthrough() {
             played += 1;
         }
     }
-    assert!(played >= 75, "found only {played}");
+    assert!(played >= 135, "found only {played}");
 }
 
 fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
@@ -149,14 +153,18 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
                 let (check, succeeded) = (step.check.as_ref().unwrap(), step.succeeded.unwrap());
                 take(answer(conversation, &place, check, succeeded, &game, &mut values), &mut place);
             }
+            Action::Lock | Action::Unlock => {
+                values.set_locked(step.check.as_ref().unwrap(), matches!(step.r#do, Action::Lock));
+            }
             Action::Reload => {
                 let set: Vec<_> = values.saved().map(|(id, value)| (id.to_string(), value.clone())).collect();
                 let results: Vec<_> = values.saved_results().map(|(id, succeeded)| (id.to_string(), succeeded)).collect();
-                values = Values::restore(set, results);
+                let locked: Vec<_> = values.saved_locks().map(str::to_string).collect();
+                values = Values::restore(set, results, locked);
             }
             Action::LoadOld => {
                 let set: Vec<_> = values.saved().map(|(id, value)| (id.to_string(), value.clone())).collect();
-                values = Values::restore(set, []);
+                values = Values::restore(set, [], []);
                 place = Place::Passage(Visit { passage_id: step.passage.clone().unwrap(), arrived: true, ..Visit::default() });
             }
             Action::Set => {
@@ -219,6 +227,9 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
         }
         for (id, expected) in &expect.results {
             assert_eq!(&values.result(id), expected, "{label}: {id}");
+        }
+        for (id, expected) in &expect.check_locks {
+            assert_eq!(&values.is_locked(id), expected, "{label}: lock of {id}");
         }
         if let Some(expected) = &expect.emits {
             let actual: Vec<Emits> = emitted

@@ -1,0 +1,1063 @@
+{
+  "scene": {
+    "schemaVersion": 5,
+    "id": "check-locks",
+    "title": "Check Locks",
+    "identifier": "check_locks",
+    "subtitle": "",
+    "startNodeId": "gate",
+    "stateVariables": [{"id": "courage", "name": "courage", "type": "number", "scope": "global", "defaultValue": 0}],
+    "voices": [
+      {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
+      {"id": "perception", "name": "Perception", "identifier": "perception", "color": "#e6bb62"}
+    ],
+    "nodes": [
+      {
+        "id": "gate",
+        "title": "gate",
+        "voiceId": "narrator",
+        "text": "This is gate.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "force",
+            "text": "force",
+            "targetId": "inside",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "force-check",
+              "name": "force",
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {
+                "mutations": [{"id": "force-m", "variableId": "courage", "op": "increment", "value": 1}],
+                "signals": [{"id": "broke-s", "name": "broke", "fields": []}]
+              },
+              "failure": {
+                "mutations": [{"id": "force-m2", "variableId": "courage", "op": "increment", "value": -1}],
+                "signals": [{"id": "tripped-s", "name": "tripped", "fields": []}]
+              },
+              "failureTargetId": "yard"
+            }
+          },
+          {
+            "id": "sneak",
+            "text": "sneak",
+            "targetId": "inside",
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "sneak-check",
+              "name": "sneak",
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "yard"
+            }
+          },
+          {"id": "walk", "text": "walk", "targetId": "yard", "mutations": [], "signals": []},
+          {
+            "id": "bar",
+            "text": "bar",
+            "targetId": "gate",
+            "mutations": [
+              {"id": "force-lock", "checkId": "force-check", "op": "lock"},
+              {"id": "sneak-lock", "checkId": "sneak-check", "op": "lock"},
+              {"id": "bar-m", "variableId": "courage", "op": "set", "value": 7}
+            ],
+            "signals": []
+          },
+          {
+            "id": "free",
+            "text": "free",
+            "targetId": "gate",
+            "mutations": [
+              {"id": "force-unlock", "checkId": "force-check", "op": "unlock"},
+              {"id": "sneak-unlock", "checkId": "sneak-check", "op": "unlock"}
+            ],
+            "signals": []
+          },
+          {
+            "id": "waver",
+            "text": "waver",
+            "targetId": "gate",
+            "mutations": [
+              {"id": "force-lock", "checkId": "force-check", "op": "lock"},
+              {"id": "force-unlock", "checkId": "force-check", "op": "unlock"},
+              {"id": "sneak-unlock", "checkId": "sneak-check", "op": "unlock"},
+              {"id": "sneak-lock", "checkId": "sneak-check", "op": "lock"}
+            ],
+            "signals": []
+          },
+          {
+            "id": "forget",
+            "text": "forget",
+            "targetId": "gate",
+            "mutations": [
+              {"id": "gone-lock", "checkId": "gone-check", "op": "lock"},
+              {"id": "forget-m", "variableId": "courage", "op": "increment", "value": 1},
+              {"id": "gone-unlock", "checkId": "gone-check", "op": "unlock"}
+            ],
+            "signals": []
+          }
+        ]
+      },
+      {
+        "id": "inside",
+        "title": "inside",
+        "voiceId": "narrator",
+        "text": "This is inside.",
+        "position": {"x": 0, "y": 0},
+        "options": [{"id": "out", "text": "out", "targetId": "gate", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "yard",
+        "title": "yard",
+        "voiceId": "narrator",
+        "text": "This is yard.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {"id": "back", "text": "back", "targetId": "gate", "mutations": [], "signals": []},
+          {"id": "look", "text": "look", "targetId": "ruin", "mutations": [], "signals": []},
+          {"id": "listen", "text": "listen", "targetId": "well", "mutations": [], "signals": []},
+          {"id": "circle", "text": "circle", "targetId": "ring-1", "mutations": [], "signals": []},
+          {"id": "stare", "text": "stare", "targetId": "pond", "mutations": [], "signals": []},
+          {
+            "id": "dare",
+            "text": "dare",
+            "targetId": "inside",
+            "mutations": [{"id": "dare-lock", "checkId": "dare-check", "op": "lock"}],
+            "signals": [],
+            "check": {
+              "id": "dare-check",
+              "name": "dare",
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "gate"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ruin",
+        "title": "ruin",
+        "voiceId": "narrator",
+        "text": "This is ruin.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "stone",
+            "text": "stone",
+            "targetId": "yard",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "stone-check",
+              "name": "stone",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": [{"id": "seen-s", "name": "seen", "fields": []}]},
+              "failure": {"mutations": [], "signals": [{"id": "overlooked-s", "name": "overlooked", "fields": []}]}
+            }
+          },
+          {
+            "id": "bone",
+            "text": "bone",
+            "targetId": "yard",
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "bone-check",
+              "name": "bone",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [{"id": "dust-lock", "checkId": "dust-check", "op": "lock"}], "signals": []},
+              "failure": {"mutations": [{"id": "dust-unlock", "checkId": "dust-check", "op": "unlock"}], "signals": []}
+            }
+          },
+          {
+            "id": "dust",
+            "text": "dust",
+            "targetId": "yard",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "dust-check",
+              "name": "dust",
+              "passive": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {"id": "leave", "text": "leave", "targetId": "yard", "mutations": [], "signals": []}
+        ]
+      },
+      {
+        "id": "well",
+        "title": "well",
+        "voiceId": "narrator",
+        "text": "This is well.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "well-check",
+          "name": "well",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": [{"id": "echo-s", "name": "echo", "fields": []}]},
+          "failure": {
+            "mutations": [
+              {"id": "well-m", "variableId": "courage", "op": "increment", "value": 50},
+              {"id": "tunnel-lock", "checkId": "tunnel-check", "op": "lock"}
+            ],
+            "signals": [{"id": "splash-s", "name": "splash", "fields": []}]
+          },
+          "failureTargetId": "tunnel"
+        },
+        "options": [{"id": "up", "text": "up", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "tunnel",
+        "title": "tunnel",
+        "voiceId": "narrator",
+        "text": "This is tunnel.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "tunnel-check",
+          "name": "tunnel",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {
+            "mutations": [{"id": "tunnel-lock", "checkId": "tunnel-check", "op": "lock"}],
+            "signals": [{"id": "dark-s", "name": "dark", "fields": []}]
+          },
+          "failureTargetId": "cave"
+        },
+        "options": [{"id": "crawl", "text": "crawl", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "cave",
+        "title": "cave",
+        "voiceId": "narrator",
+        "text": "This is cave.",
+        "position": {"x": 0, "y": 0},
+        "options": [{"id": "climb", "text": "climb", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "ring-1",
+        "title": "ring-1",
+        "voiceId": "narrator",
+        "text": "This is ring-1.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "ring-1-check",
+          "name": "ring_1",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": "ring-2"
+        },
+        "options": [{"id": "stop-1", "text": "stop-1", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "ring-2",
+        "title": "ring-2",
+        "voiceId": "narrator",
+        "text": "This is ring-2.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "ring-2-check",
+          "name": "ring_2",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": "ring-3"
+        },
+        "options": [{"id": "stop-2", "text": "stop-2", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "ring-3",
+        "title": "ring-3",
+        "voiceId": "narrator",
+        "text": "This is ring-3.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "ring-3-check",
+          "name": "ring_3",
+          "passive": true,
+          "skillId": null,
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": "ring-1"
+        },
+        "options": [{"id": "stop-3", "text": "stop-3", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "pond",
+        "title": "pond",
+        "voiceId": "narrator",
+        "text": "This is pond.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "pond-check",
+          "name": "pond",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": "pond"
+        },
+        "options": [{"id": "turn", "text": "turn", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "cliff",
+        "title": "cliff",
+        "voiceId": "narrator",
+        "text": "This is cliff.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "cliff-check",
+          "name": "cliff",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": null
+        },
+        "options": [{"id": "stay", "text": "stay", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "edge",
+        "title": "edge",
+        "voiceId": "narrator",
+        "text": "This is edge.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "edge-check",
+          "name": "edge",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []}
+        },
+        "options": [{"id": "wait", "text": "wait", "targetId": "yard", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "bridge",
+        "title": "bridge",
+        "voiceId": "narrator",
+        "text": "This is bridge.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "bridge-check",
+          "name": "bridge",
+          "passive": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": "deleted"
+        },
+        "options": [{"id": "cross", "text": "cross", "targetId": "yard", "mutations": [], "signals": []}]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "has nothing locked at first",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "checkLocks": {"force-check": false, "gone-check": false},
+            "available": ["force", "sneak", "walk", "bar", "free", "waver", "forget"]
+          }
+        }
+      ]
+    },
+    {
+      "name": "keeps an Active one from being chosen, locked or hidden as the writer chose",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "lock",
+          "check": "force-check",
+          "expect": {
+            "standing": "open",
+            "passage": "gate",
+            "available": ["sneak", "walk", "bar", "free", "waver", "forget"],
+            "locked": ["force"],
+            "hidden": [],
+            "checkLocks": {"force-check": true, "sneak-check": false},
+            "emits": []
+          }
+        },
+        {
+          "do": "lock",
+          "check": "sneak-check",
+          "expect": {"available": ["walk", "bar", "free", "waver", "forget"], "locked": ["force"], "hidden": ["sneak"]}
+        },
+        {
+          "do": "choose",
+          "option": "force",
+          "expect": {"refused": "unavailable", "standing": "open", "results": {"force-check": null}, "values": {"courage": 0}}
+        },
+        {"do": "choose", "option": "sneak", "expect": {"refused": "unavailable"}},
+        {
+          "do": "unlock",
+          "check": "force-check",
+          "expect": {
+            "available": ["force", "walk", "bar", "free", "waver", "forget"],
+            "locked": [],
+            "hidden": ["sneak"],
+            "checkLocks": {"force-check": false, "sneak-check": true}
+          }
+        },
+        {
+          "do": "choose",
+          "option": "force",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "force-check", "name": "force", "passive": false, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "force-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "passage": "inside",
+            "reachedBy": [{"check": "force-check", "succeeded": true}],
+            "emits": [{"name": "broke", "payload": {}}]
+          }
+        }
+      ]
+    },
+    {
+      "name": "keeps the result there was, and does nothing by itself",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "force"},
+        {
+          "do": "answer",
+          "check": "force-check",
+          "succeeded": false,
+          "expect": {"passage": "yard", "values": {"courage": -1}, "results": {"force-check": false}, "checkLocks": {"force-check": false}}
+        },
+        {"do": "lock", "check": "force-check", "expect": {"passage": "yard", "results": {"force-check": false}}},
+        {"do": "choose", "option": "back", "expect": {"locked": ["force"], "results": {"force-check": false}, "values": {"courage": -1}}},
+        {
+          "do": "unlock",
+          "check": "force-check",
+          "expect": {"available": ["force", "sneak", "walk", "bar", "free", "waver", "forget"], "results": {"force-check": false}}
+        }
+      ]
+    },
+    {
+      "name": "can be locked and unlocked more than once",
+      "steps": [
+        {"do": "start"},
+        {"do": "unlock", "check": "force-check", "expect": {"checkLocks": {"force-check": false}}},
+        {"do": "lock", "check": "force-check"},
+        {"do": "lock", "check": "force-check", "expect": {"checkLocks": {"force-check": true}}},
+        {"do": "unlock", "check": "force-check", "expect": {"checkLocks": {"force-check": false}, "locked": []}}
+      ]
+    },
+    {
+      "name": "still takes an answer it waits for",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "force"},
+        {
+          "do": "lock",
+          "check": "force-check",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "force-check", "name": "force", "passive": false, "skill": "perception", "difficulty": 5},
+            "checkLocks": {"force-check": true}
+          }
+        },
+        {"do": "choose", "option": "walk", "expect": {"refused": "waiting"}},
+        {
+          "do": "answer",
+          "check": "force-check",
+          "succeeded": true,
+          "expect": {
+            "passage": "inside",
+            "reachedBy": [{"check": "force-check", "succeeded": true}],
+            "values": {"courage": 1},
+            "results": {"force-check": true},
+            "emits": [{"name": "broke", "payload": {}}],
+            "checkLocks": {"force-check": true}
+          }
+        },
+        {"do": "choose", "option": "out", "expect": {"locked": ["force"]}}
+      ]
+    },
+    {
+      "name": "is still attempted when choosing it locks it",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {
+          "do": "choose",
+          "option": "dare",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "dare-check", "name": "dare", "passive": false, "skill": "perception", "difficulty": 5},
+            "checkLocks": {"dare-check": true}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "dare-check",
+          "succeeded": false,
+          "expect": {"passage": "gate", "reachedBy": [{"check": "dare-check", "succeeded": false}]}
+        },
+        {"do": "choose", "option": "walk", "expect": {"locked": ["dare"], "checkLocks": {"dare-check": true}}}
+      ]
+    },
+    {
+      "name": "can be locked and unlocked by State Mutations",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "choose",
+          "option": "bar",
+          "expect": {
+            "passage": "gate",
+            "locked": ["force"],
+            "hidden": ["sneak"],
+            "values": {"courage": 7},
+            "checkLocks": {"force-check": true, "sneak-check": true}
+          }
+        },
+        {
+          "do": "choose",
+          "option": "free",
+          "expect": {"locked": [], "hidden": [], "checkLocks": {"force-check": false, "sneak-check": false}}
+        }
+      ]
+    },
+    {
+      "name": "applies State Mutations in order",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "choose",
+          "option": "waver",
+          "expect": {"locked": [], "hidden": ["sneak"], "checkLocks": {"force-check": false, "sneak-check": true}}
+        }
+      ]
+    },
+    {
+      "name": "changes nothing for a deleted one, and still applies the others",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "forget", "expect": {"passage": "gate", "values": {"courage": 1}, "checkLocks": {"gone-check": false}}}
+      ]
+    },
+    {
+      "name": "doesn't attempt the Passive one of a Response Option",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "stone-check"},
+        {
+          "do": "startAt",
+          "passage": "ruin",
+          "expect": {
+            "standing": "waiting",
+            "passage": "gate",
+            "asks": {"check": "bone-check", "name": "bone", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "bone-check",
+          "succeeded": false,
+          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "answer",
+          "check": "dust-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "passage": "ruin",
+            "reachedBy": [],
+            "available": ["dust", "leave"],
+            "locked": ["stone"],
+            "hidden": ["bone"],
+            "results": {"stone-check": null, "bone-check": false, "dust-check": true},
+            "emits": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "attempts it when it's unlocked while its Passage is there",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "stone-check"},
+        {"do": "lock", "check": "bone-check"},
+        {"do": "lock", "check": "dust-check"},
+        {
+          "do": "startAt",
+          "passage": "ruin",
+          "expect": {"standing": "open", "passage": "ruin", "available": ["leave"], "locked": ["stone", "dust"], "hidden": ["bone"]}
+        },
+        {
+          "do": "unlock",
+          "check": "dust-check",
+          "expect": {
+            "standing": "waiting",
+            "passage": "ruin",
+            "asks": {"check": "dust-check", "name": "dust", "passive": true, "skill": "perception", "difficulty": 5},
+            "available": []
+          }
+        },
+        {
+          "do": "answer",
+          "check": "dust-check",
+          "succeeded": false,
+          "expect": {"standing": "open", "available": ["leave"], "locked": ["stone", "dust"]}
+        },
+        {
+          "do": "unlock",
+          "check": "stone-check",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "stone-check", "name": "stone", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "stone-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "available": ["stone", "leave"], "locked": ["dust"], "emits": [{"name": "seen", "payload": {}}]}
+        }
+      ]
+    },
+    {
+      "name": "isn't attempted twice in a visit, whatever happens to its Check Lock",
+      "steps": [
+        {"do": "start"},
+        {"do": "startAt", "passage": "ruin"},
+        {"do": "answer", "check": "stone-check", "succeeded": true},
+        {
+          "do": "answer",
+          "check": "bone-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "available": ["stone", "bone", "leave"], "locked": ["dust"], "checkLocks": {"dust-check": true}}
+        },
+        {"do": "lock", "check": "stone-check", "expect": {"standing": "open", "available": ["stone", "bone", "leave"]}},
+        {"do": "unlock", "check": "stone-check", "expect": {"standing": "open", "available": ["stone", "bone", "leave"]}},
+        {"do": "startAt", "passage": "ruin"},
+        {
+          "do": "answer",
+          "check": "stone-check",
+          "succeeded": false,
+          "expect": {"locked": [], "asks": {"check": "bone-check", "name": "bone", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "answer",
+          "check": "bone-check",
+          "succeeded": false,
+          "expect": {
+            "asks": {"check": "dust-check", "name": "dust", "passive": true, "skill": "perception", "difficulty": 5},
+            "checkLocks": {"dust-check": false}
+          }
+        },
+        {"do": "answer", "check": "dust-check", "succeeded": true, "expect": {"locked": ["stone"]}},
+        {"do": "lock", "check": "stone-check", "expect": {"standing": "open", "locked": ["stone"]}},
+        {"do": "unlock", "check": "stone-check", "expect": {"standing": "open", "locked": ["stone"]}}
+      ]
+    },
+    {
+      "name": "can be locked between two of them",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "startAt",
+          "passage": "ruin",
+          "expect": {"asks": {"check": "stone-check", "name": "stone", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "lock",
+          "check": "bone-check",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "stone-check", "name": "stone", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "stone-check",
+          "succeeded": true,
+          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "unlock",
+          "check": "bone-check",
+          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "answer",
+          "check": "dust-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": "gate",
+            "asks": {"check": "bone-check", "name": "bone", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "bone-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "passage": "ruin", "available": ["stone", "bone", "dust", "leave"], "checkLocks": {"dust-check": true}}
+        }
+      ]
+    },
+    {
+      "name": "goes the way of failure on a Passage, without attempting it",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {"do": "lock", "check": "well-check"},
+        {
+          "do": "choose",
+          "option": "listen",
+          "expect": {
+            "standing": "waiting",
+            "passage": "yard",
+            "asks": {"check": "tunnel-check", "name": "tunnel", "passive": true, "skill": "perception", "difficulty": 5},
+            "results": {"well-check": null},
+            "values": {"courage": 0},
+            "emits": [],
+            "checkLocks": {"tunnel-check": false}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "tunnel-check",
+          "succeeded": true,
+          "expect": {"passage": "tunnel", "reachedBy": [{"check": "tunnel-check", "succeeded": true}]}
+        },
+        {"do": "choose", "option": "crawl"},
+        {"do": "lock", "check": "tunnel-check"},
+        {
+          "do": "choose",
+          "option": "listen",
+          "expect": {
+            "standing": "open",
+            "passage": "cave",
+            "reachedBy": [],
+            "asks": null,
+            "emits": [],
+            "results": {"well-check": null, "tunnel-check": true}
+          }
+        }
+      ]
+    },
+    {
+      "name": "keeps the result of a Passage's own",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {"do": "choose", "option": "listen"},
+        {
+          "do": "answer",
+          "check": "well-check",
+          "succeeded": true,
+          "expect": {"passage": "well", "emits": [{"name": "echo", "payload": {}}]}
+        },
+        {"do": "choose", "option": "up"},
+        {"do": "lock", "check": "well-check"},
+        {"do": "lock", "check": "tunnel-check"},
+        {"do": "choose", "option": "listen", "expect": {"passage": "cave", "results": {"well-check": true}, "emits": []}}
+      ]
+    },
+    {
+      "name": "lets a Passage that arrived stay",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {"do": "choose", "option": "listen"},
+        {"do": "answer", "check": "well-check", "succeeded": true},
+        {
+          "do": "lock",
+          "check": "well-check",
+          "expect": {"standing": "open", "passage": "well", "reachedBy": [{"check": "well-check", "succeeded": true}]}
+        },
+        {
+          "do": "unlock",
+          "check": "well-check",
+          "expect": {"standing": "open", "passage": "well", "reachedBy": [{"check": "well-check", "succeeded": true}]}
+        },
+        {"do": "choose", "option": "up"},
+        {"do": "lock", "check": "well-check"},
+        {"do": "lock", "check": "tunnel-check"},
+        {"do": "choose", "option": "listen", "expect": {"passage": "cave"}},
+        {"do": "unlock", "check": "well-check", "expect": {"passage": "cave", "standing": "open"}},
+        {"do": "unlock", "check": "tunnel-check", "expect": {"passage": "cave", "standing": "open"}}
+      ]
+    },
+    {
+      "name": "takes an answer for a Passage's own that was locked since, and passes over the next",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {
+          "do": "choose",
+          "option": "listen",
+          "expect": {"standing": "waiting", "asks": {"check": "well-check", "name": "well", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "lock",
+          "check": "well-check",
+          "expect": {
+            "standing": "waiting",
+            "passage": "yard",
+            "asks": {"check": "well-check", "name": "well", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "well-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "cave",
+            "reachedBy": [{"check": "well-check", "succeeded": false}],
+            "values": {"courage": 50},
+            "results": {"well-check": false, "tunnel-check": null},
+            "emits": [{"name": "splash", "payload": {}}],
+            "checkLocks": {"well-check": true, "tunnel-check": true}
+          }
+        }
+      ]
+    },
+    {
+      "name": "comes back to a State Mutation that locks the one it belongs to",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "well-check"},
+        {
+          "do": "startAt",
+          "passage": "well",
+          "expect": {"asks": {"check": "tunnel-check", "name": "tunnel", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "answer",
+          "check": "tunnel-check",
+          "succeeded": false,
+          "expect": {
+            "passage": "cave",
+            "reachedBy": [{"check": "tunnel-check", "succeeded": false}],
+            "emits": [{"name": "dark", "payload": {}}],
+            "checkLocks": {"tunnel-check": true}
+          }
+        },
+        {"do": "startAt", "passage": "tunnel", "expect": {"standing": "open", "passage": "cave", "reachedBy": [], "emits": []}}
+      ]
+    },
+    {
+      "name": "ends when locked and unfinished ones lead round",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {"do": "lock", "check": "ring-1-check"},
+        {"do": "lock", "check": "ring-2-check"},
+        {
+          "do": "choose",
+          "option": "circle",
+          "expect": {
+            "standing": "ended",
+            "passage": null,
+            "reachedBy": [],
+            "asks": null,
+            "results": {"ring-1-check": null, "ring-2-check": null, "ring-3-check": null}
+          }
+        }
+      ]
+    },
+    {
+      "name": "ends when a locked one leads to itself",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {"do": "lock", "check": "pond-check"},
+        {"do": "choose", "option": "stare", "expect": {"standing": "ended", "passage": null}}
+      ]
+    },
+    {
+      "name": "ends when one fails and is reached again through a locked one",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {"do": "lock", "check": "ring-2-check"},
+        {
+          "do": "choose",
+          "option": "circle",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "ring-1-check", "name": "ring_1", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "ring-1-check",
+          "succeeded": false,
+          "expect": {"standing": "ended", "passage": null, "results": {"ring-1-check": false, "ring-2-check": null}}
+        }
+      ]
+    },
+    {
+      "name": "asks one that was unlocked on the way round",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "walk"},
+        {"do": "lock", "check": "ring-1-check"},
+        {
+          "do": "choose",
+          "option": "circle",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "ring-2-check", "name": "ring_2", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {"do": "unlock", "check": "ring-1-check"},
+        {
+          "do": "answer",
+          "check": "ring-2-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "waiting",
+            "passage": "yard",
+            "asks": {"check": "ring-1-check", "name": "ring_1", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {"do": "answer", "check": "ring-1-check", "succeeded": false, "expect": {"standing": "ended", "passage": null}}
+      ]
+    },
+    {
+      "name": "ends where failure ends the Conversation, or nobody chose where it leads",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "cliff-check"},
+        {"do": "lock", "check": "edge-check"},
+        {"do": "startAt", "passage": "cliff", "expect": {"standing": "ended", "passage": null, "results": {"cliff-check": null}}},
+        {"do": "startAt", "passage": "edge", "expect": {"standing": "ended", "passage": null}}
+      ]
+    },
+    {
+      "name": "can lead to a deleted Passage",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "bridge-check"},
+        {"do": "startAt", "passage": "bridge", "expect": {"standing": "missing", "passage": "deleted"}}
+      ]
+    },
+    {
+      "name": "leaves an unfinished one as it was",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "ring-3-check"},
+        {"do": "unlock", "check": "ring-3-check"},
+        {
+          "do": "startAt",
+          "passage": "ring-3",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "ring-1-check", "name": "ring_1", "passive": true, "skill": "perception", "difficulty": 5},
+            "results": {"ring-3-check": null},
+            "checkLocks": {"ring-3-check": false}
+          }
+        }
+      ]
+    },
+    {
+      "name": "stays when the Conversation starts again, but not in a new playthrough",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "force-check"},
+        {"do": "startAgain", "expect": {"passage": "gate", "locked": ["force"], "checkLocks": {"force-check": true}}},
+        {"do": "start", "expect": {"passage": "gate", "locked": [], "checkLocks": {"force-check": false}}}
+      ]
+    },
+    {
+      "name": "is in saved games",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "force-check"},
+        {"do": "lock", "check": "stone-check"},
+        {
+          "do": "reload",
+          "expect": {"passage": "gate", "locked": ["force"], "checkLocks": {"force-check": true, "stone-check": true, "sneak-check": false}}
+        },
+        {"do": "unlock", "check": "force-check", "expect": {"locked": []}},
+        {"do": "reload", "expect": {"locked": [], "checkLocks": {"force-check": false, "stone-check": true}}}
+      ]
+    },
+    {
+      "name": "still takes an answer after loading",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "force"},
+        {"do": "lock", "check": "force-check"},
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "force-check", "name": "force", "passive": false, "skill": "perception", "difficulty": 5},
+            "checkLocks": {"force-check": true}
+          }
+        },
+        {"do": "answer", "check": "force-check", "succeeded": true, "expect": {"passage": "inside"}}
+      ]
+    },
+    {
+      "name": "loads a saved game from before there were Check Locks",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "force-check"},
+        {
+          "do": "loadOld",
+          "passage": "gate",
+          "expect": {"standing": "open", "passage": "gate", "locked": [], "checkLocks": {"force-check": false}}
+        }
+      ]
+    },
+    {
+      "name": "keeps the Check Lock of a deleted one",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "gone-check", "expect": {"checkLocks": {"gone-check": true}}},
+        {"do": "choose", "option": "forget", "expect": {"checkLocks": {"gone-check": true}}},
+        {"do": "reload", "expect": {"checkLocks": {"gone-check": true}}}
+      ]
+    }
+  ]
+}

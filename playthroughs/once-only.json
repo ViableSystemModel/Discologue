@@ -1,0 +1,553 @@
+{
+  "scene": {
+    "schemaVersion": 5,
+    "id": "once-only",
+    "title": "Once Only",
+    "identifier": "once_only",
+    "subtitle": "",
+    "startNodeId": "camp",
+    "stateVariables": [{"id": "courage", "name": "courage", "type": "number", "scope": "global", "defaultValue": 0}],
+    "voices": [
+      {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
+      {"id": "perception", "name": "Perception", "identifier": "perception", "color": "#e6bb62"}
+    ],
+    "nodes": [
+      {
+        "id": "camp",
+        "title": "camp",
+        "voiceId": "narrator",
+        "text": "This is camp.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "talk",
+            "text": "talk",
+            "targetId": "tent",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "talk-check",
+              "name": "talk",
+              "onceOnly": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {
+                "mutations": [{"id": "talk-m", "variableId": "courage", "op": "increment", "value": 1}],
+                "signals": [{"id": "liked-s", "name": "liked", "fields": []}]
+              },
+              "failure": {
+                "mutations": [{"id": "talk-m2", "variableId": "courage", "op": "increment", "value": -1}],
+                "signals": [{"id": "disliked-s", "name": "disliked", "fields": []}]
+              },
+              "failureTargetId": "path"
+            }
+          },
+          {
+            "id": "beg",
+            "text": "beg",
+            "targetId": "camp",
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "beg-check",
+              "name": "beg",
+              "onceOnly": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [{"id": "beg-unlock", "checkId": "beg-check", "op": "unlock"}], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "camp"
+            }
+          },
+          {
+            "id": "sing",
+            "text": "sing",
+            "targetId": "camp",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "sing-check",
+              "name": "sing",
+              "onceOnly": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {
+                "mutations": [{"id": "sing-lock", "checkId": "sing-check", "op": "lock"}, {"id": "sing-unlock", "checkId": "sing-check", "op": "unlock"}],
+                "signals": []
+              },
+              "failureTargetId": "camp"
+            }
+          },
+          {
+            "id": "free",
+            "text": "free",
+            "targetId": "camp",
+            "mutations": [
+              {"id": "talk-unlock", "checkId": "talk-check", "op": "unlock"},
+              {"id": "spot-unlock", "checkId": "spot-check", "op": "unlock"},
+              {"id": "tent-unlock", "checkId": "tent-check", "op": "unlock"}
+            ],
+            "signals": []
+          },
+          {"id": "go", "text": "go", "targetId": "path", "mutations": [], "signals": []},
+          {"id": "enter", "text": "enter", "targetId": "tent", "mutations": [], "signals": []}
+        ]
+      },
+      {
+        "id": "path",
+        "title": "path",
+        "voiceId": "narrator",
+        "text": "This is path.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "spot",
+            "text": "spot",
+            "targetId": "camp",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "spot-check",
+              "name": "spot",
+              "passive": true,
+              "onceOnly": true,
+              "skillId": "perception",
+              "difficulty": 5,
+              "success": {
+                "mutations": [{"id": "spot-m", "variableId": "courage", "op": "increment", "value": 10}],
+                "signals": [{"id": "spotted-s", "name": "spotted", "fields": []}]
+              },
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {
+            "id": "faint",
+            "text": "faint",
+            "targetId": "camp",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "faint-check",
+              "name": "faint",
+              "passive": true,
+              "onceOnly": true,
+              "skillId": null,
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []}
+            }
+          },
+          {"id": "return", "text": "return", "targetId": "camp", "mutations": [], "signals": []},
+          {"id": "again", "text": "again", "targetId": "path", "mutations": [], "signals": []}
+        ]
+      },
+      {
+        "id": "tent",
+        "title": "tent",
+        "voiceId": "narrator",
+        "text": "This is tent.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "tent-check",
+          "name": "tent",
+          "passive": true,
+          "onceOnly": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": [{"id": "cosy-s", "name": "cosy", "fields": []}]},
+          "failure": {
+            "mutations": [{"id": "tent-m", "variableId": "courage", "op": "increment", "value": -5}],
+            "signals": [{"id": "torn-s", "name": "torn", "fields": []}]
+          },
+          "failureTargetId": "path"
+        },
+        "options": [{"id": "rest", "text": "rest", "targetId": "camp", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "maze-1",
+        "title": "maze-1",
+        "voiceId": "narrator",
+        "text": "This is maze-1.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "maze-1-check",
+          "name": "maze_1",
+          "passive": true,
+          "onceOnly": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {"mutations": [], "signals": []},
+          "failureTargetId": "maze-2"
+        },
+        "options": [{"id": "exit-1", "text": "exit-1", "targetId": "camp", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "maze-2",
+        "title": "maze-2",
+        "voiceId": "narrator",
+        "text": "This is maze-2.",
+        "position": {"x": 0, "y": 0},
+        "check": {
+          "id": "maze-2-check",
+          "name": "maze_2",
+          "passive": true,
+          "onceOnly": true,
+          "skillId": "perception",
+          "difficulty": 5,
+          "success": {"mutations": [], "signals": []},
+          "failure": {
+            "mutations": [
+              {"id": "maze-1-unlock", "checkId": "maze-1-check", "op": "unlock"},
+              {"id": "maze-2-unlock", "checkId": "maze-2-check", "op": "unlock"}
+            ],
+            "signals": []
+          },
+          "failureTargetId": "maze-1"
+        },
+        "options": [
+          {"id": "exit-2", "text": "exit-2", "targetId": "camp", "mutations": [], "signals": []},
+          {"id": "deeper", "text": "deeper", "targetId": "maze-1", "mutations": [], "signals": []}
+        ]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "locks an Active one that succeeded",
+      "steps": [
+        {"do": "start", "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "checkLocks": {"talk-check": false}}},
+        {"do": "choose", "option": "talk", "expect": {"standing": "waiting", "checkLocks": {"talk-check": false}}},
+        {"do": "lock", "check": "tent-check"},
+        {
+          "do": "answer",
+          "check": "talk-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "values": {"courage": 1},
+            "results": {"talk-check": true},
+            "emits": [{"name": "liked", "payload": {}}],
+            "checkLocks": {"talk-check": true},
+            "asks": {"check": "spot-check", "name": "spot", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {"do": "answer", "check": "spot-check", "succeeded": true},
+        {
+          "do": "choose",
+          "option": "return",
+          "expect": {"passage": "camp", "available": ["beg", "sing", "free", "go", "enter"], "locked": ["talk"], "results": {"talk-check": true}}
+        },
+        {"do": "choose", "option": "talk", "expect": {"refused": "unavailable"}}
+      ]
+    },
+    {
+      "name": "locks an Active one that failed, and unlocking allows one more attempt",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "talk"},
+        {
+          "do": "answer",
+          "check": "talk-check",
+          "succeeded": false,
+          "expect": {
+            "values": {"courage": -1},
+            "results": {"talk-check": false},
+            "emits": [{"name": "disliked", "payload": {}}],
+            "checkLocks": {"talk-check": true}
+          }
+        },
+        {"do": "answer", "check": "spot-check", "succeeded": false},
+        {"do": "choose", "option": "return", "expect": {"locked": ["talk"]}},
+        {
+          "do": "unlock",
+          "check": "talk-check",
+          "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "locked": [], "results": {"talk-check": false}}
+        },
+        {"do": "choose", "option": "talk", "expect": {"standing": "waiting"}},
+        {
+          "do": "answer",
+          "check": "talk-check",
+          "succeeded": true,
+          "expect": {"results": {"talk-check": true}, "checkLocks": {"talk-check": true}}
+        },
+        {"do": "answer", "check": "tent-check", "succeeded": true},
+        {"do": "choose", "option": "rest", "expect": {"locked": ["talk"]}}
+      ]
+    },
+    {
+      "name": "can be unlocked by its own State Mutations",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "beg"},
+        {
+          "do": "answer",
+          "check": "beg-check",
+          "succeeded": false,
+          "expect": {"passage": "camp", "hidden": ["beg"], "checkLocks": {"beg-check": true}}
+        },
+        {"do": "unlock", "check": "beg-check"},
+        {"do": "choose", "option": "beg"},
+        {
+          "do": "answer",
+          "check": "beg-check",
+          "succeeded": true,
+          "expect": {"passage": "camp", "hidden": [], "checkLocks": {"beg-check": false}}
+        },
+        {"do": "choose", "option": "beg"},
+        {"do": "answer", "check": "beg-check", "succeeded": true, "expect": {"checkLocks": {"beg-check": false}}},
+        {"do": "choose", "option": "sing"},
+        {
+          "do": "answer",
+          "check": "sing-check",
+          "succeeded": false,
+          "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "checkLocks": {"sing-check": false}}
+        },
+        {"do": "choose", "option": "sing"},
+        {"do": "answer", "check": "sing-check", "succeeded": true, "expect": {"locked": ["sing"], "checkLocks": {"sing-check": true}}}
+      ]
+    },
+    {
+      "name": "can be unlocked by another Response Option",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "talk"},
+        {"do": "answer", "check": "talk-check", "succeeded": false},
+        {"do": "answer", "check": "spot-check", "succeeded": false},
+        {"do": "choose", "option": "return"},
+        {
+          "do": "choose",
+          "option": "free",
+          "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "checkLocks": {"talk-check": false, "spot-check": false}}
+        }
+      ]
+    },
+    {
+      "name": "is only locked once it was attempted",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "talk"},
+        {
+          "do": "startAt",
+          "passage": "camp",
+          "expect": {
+            "available": ["talk", "beg", "sing", "free", "go", "enter"],
+            "results": {"talk-check": null},
+            "checkLocks": {"talk-check": false}
+          }
+        }
+      ]
+    },
+    {
+      "name": "keeps a Passive one that succeeded for that visit",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "choose",
+          "option": "go",
+          "expect": {"standing": "waiting", "asks": {"check": "spot-check", "name": "spot", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "answer",
+          "check": "spot-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "passage": "path",
+            "available": ["spot", "return", "again"],
+            "locked": ["faint"],
+            "emits": [{"name": "spotted", "payload": {}}],
+            "values": {"courage": 10},
+            "checkLocks": {"spot-check": true, "faint-check": false}
+          }
+        },
+        {
+          "do": "choose",
+          "option": "again",
+          "expect": {
+            "standing": "open",
+            "passage": "path",
+            "available": ["return", "again"],
+            "locked": ["spot", "faint"],
+            "results": {"spot-check": true},
+            "values": {"courage": 10},
+            "emits": []
+          }
+        },
+        {
+          "do": "unlock",
+          "check": "spot-check",
+          "expect": {
+            "standing": "waiting",
+            "passage": "path",
+            "asks": {"check": "spot-check", "name": "spot", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "spot-check",
+          "succeeded": false,
+          "expect": {"standing": "open", "locked": ["spot", "faint"], "checkLocks": {"spot-check": true}}
+        },
+        {"do": "choose", "option": "again", "expect": {"standing": "open", "locked": ["spot", "faint"], "results": {"spot-check": false}}}
+      ]
+    },
+    {
+      "name": "can choose what a Passive one made available",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "go"},
+        {"do": "answer", "check": "spot-check", "succeeded": true},
+        {"do": "choose", "option": "spot", "expect": {"passage": "camp"}},
+        {"do": "choose", "option": "go", "expect": {"standing": "open", "locked": ["spot", "faint"]}}
+      ]
+    },
+    {
+      "name": "shows a Passage once",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "choose",
+          "option": "enter",
+          "expect": {"standing": "waiting", "asks": {"check": "tent-check", "name": "tent", "passive": true, "skill": "perception", "difficulty": 5}}
+        },
+        {
+          "do": "answer",
+          "check": "tent-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "passage": "tent",
+            "reachedBy": [{"check": "tent-check", "succeeded": true}],
+            "emits": [{"name": "cosy", "payload": {}}],
+            "checkLocks": {"tent-check": true}
+          }
+        },
+        {"do": "choose", "option": "rest"},
+        {"do": "lock", "check": "spot-check"},
+        {
+          "do": "choose",
+          "option": "enter",
+          "expect": {"standing": "open", "passage": "path", "reachedBy": [], "values": {"courage": 0}, "results": {"tent-check": true}, "emits": []}
+        },
+        {"do": "choose", "option": "return"},
+        {"do": "choose", "option": "free"},
+        {
+          "do": "choose",
+          "option": "enter",
+          "expect": {"standing": "waiting", "asks": {"check": "tent-check", "name": "tent", "passive": true, "skill": "perception", "difficulty": 5}}
+        }
+      ]
+    },
+    {
+      "name": "fails to show a Passage once",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "spot-check"},
+        {"do": "choose", "option": "enter"},
+        {
+          "do": "answer",
+          "check": "tent-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "path",
+            "reachedBy": [{"check": "tent-check", "succeeded": false}],
+            "values": {"courage": -5},
+            "emits": [{"name": "torn", "payload": {}}],
+            "checkLocks": {"tent-check": true}
+          }
+        },
+        {"do": "choose", "option": "return"},
+        {
+          "do": "choose",
+          "option": "enter",
+          "expect": {"standing": "open", "passage": "path", "reachedBy": [], "values": {"courage": -5}, "emits": []}
+        }
+      ]
+    },
+    {
+      "name": "keeps showing the Passage in a saved game",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "enter"},
+        {"do": "answer", "check": "tent-check", "succeeded": true},
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "open",
+            "passage": "tent",
+            "reachedBy": [{"check": "tent-check", "succeeded": true}],
+            "checkLocks": {"tent-check": true}
+          }
+        },
+        {"do": "choose", "option": "rest"},
+        {"do": "lock", "check": "spot-check"},
+        {"do": "choose", "option": "enter", "expect": {"passage": "path"}}
+      ]
+    },
+    {
+      "name": "keeps what a Passive one made available in a saved game",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "go"},
+        {"do": "answer", "check": "spot-check", "succeeded": true},
+        {"do": "reload", "expect": {"standing": "open", "available": ["spot", "return", "again"], "locked": ["faint"]}}
+      ]
+    },
+    {
+      "name": "ends when failure leads round, also when it unlocked them",
+      "steps": [
+        {"do": "start"},
+        {"do": "startAt", "passage": "maze-1"},
+        {
+          "do": "answer",
+          "check": "maze-1-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "maze-2-check", "name": "maze_2", "passive": true, "skill": "perception", "difficulty": 5},
+            "checkLocks": {"maze-1-check": true}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "maze-2-check",
+          "succeeded": false,
+          "expect": {"standing": "ended", "passage": null, "checkLocks": {"maze-1-check": false, "maze-2-check": false}}
+        }
+      ]
+    },
+    {
+      "name": "ends when the second time round is all locked",
+      "steps": [
+        {"do": "start"},
+        {"do": "startAt", "passage": "maze-1"},
+        {"do": "answer", "check": "maze-1-check", "succeeded": false},
+        {
+          "do": "answer",
+          "check": "maze-2-check",
+          "succeeded": true,
+          "expect": {"passage": "maze-2", "reachedBy": [{"check": "maze-1-check", "succeeded": false}, {"check": "maze-2-check", "succeeded": true}]}
+        },
+        {
+          "do": "choose",
+          "option": "deeper",
+          "expect": {"standing": "ended", "passage": null, "reachedBy": [], "results": {"maze-1-check": false, "maze-2-check": true}}
+        }
+      ]
+    },
+    {
+      "name": "isn't forgotten when the Conversation starts again",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "beg"},
+        {"do": "answer", "check": "beg-check", "succeeded": false},
+        {"do": "startAgain", "expect": {"hidden": ["beg"], "checkLocks": {"beg-check": true}}},
+        {"do": "start", "expect": {"hidden": [], "checkLocks": {"beg-check": false}, "results": {"beg-check": null}}}
+      ]
+    }
+  ]
+}

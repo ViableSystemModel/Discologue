@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::{Conversation, Mutation, MutationOp, Passage, ResponseOption, Scope, Signal, SkillCheck, StateVariable, Value, Voice};
+use crate::{Conversation, Mutation, Passage, ResponseOption, Scope, Signal, SkillCheck, StateVariable, Value, Voice};
 
 /// The Voices and State Variables that Conversations share.
 #[derive(Clone, Debug, Default)]
@@ -25,6 +25,11 @@ impl Game {
         self.voices.get(id)
     }
 
+    /// In no particular order, and without deleted ones.
+    pub fn voices(&self) -> impl Iterator<Item = &Voice> {
+        self.voices.values().filter(|voice| !voice.deleted)
+    }
+
     /// None when it was deleted.
     pub fn variable(&self, id: &str) -> Option<&StateVariable> {
         self.variables.get(id).filter(|variable| variable.deleted.is_none())
@@ -42,20 +47,28 @@ impl Game {
     }
 }
 
-/// The values of State Variables in a playthrough, and the latest results of Skill Checks, which all
-/// its Conversations share. Begins with every value at its default.
-#[derive(Clone, Debug, Default)]
+/// The values of State Variables in a playthrough, and the latest results and the Check Locks of Skill
+/// Checks, which all its Conversations share. Begins with every value at its default, and nothing
+/// locked.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Values {
     /// By State Variable id, and only what was set. May hold some that no longer fit.
     set: HashMap<String, Value>,
     /// Whether each succeeded, by Skill Check id. Only of those that were attempted.
     results: HashMap<String, bool>,
+    /// The ids of the Skill Checks with a Check Lock. Like results, they stay when a writer deletes the
+    /// Skill Check, who may restore it.
+    locked: HashSet<String>,
 }
 
 impl Values {
     /// As they were in a saved game. The State Variables may have changed since.
-    pub fn restore(set: impl IntoIterator<Item = (String, Value)>, results: impl IntoIterator<Item = (String, bool)>) -> Self {
-        Values { set: set.into_iter().collect(), results: results.into_iter().collect() }
+    pub fn restore(
+        set: impl IntoIterator<Item = (String, Value)>,
+        results: impl IntoIterator<Item = (String, bool)>,
+        locked: impl IntoIterator<Item = String>,
+    ) -> Self {
+        Values { set: set.into_iter().collect(), results: results.into_iter().collect(), locked: locked.into_iter().collect() }
     }
 
     /// For a saved game. State Variables that aren't among them are at their default.
@@ -68,9 +81,27 @@ impl Values {
         self.results.iter().map(|(id, succeeded)| (id.as_str(), *succeeded))
     }
 
+    /// For a saved game: the ids of the Skill Checks with a Check Lock.
+    pub fn saved_locks(&self) -> impl Iterator<Item = &str> {
+        self.locked.iter().map(String::as_str)
+    }
+
     /// Whether a Skill Check succeeded the last time. None when it was never attempted.
     pub fn result(&self, check_id: &str) -> Option<bool> {
         self.results.get(check_id).copied()
+    }
+
+    /// Whether a Skill Check has a Check Lock, so that it can't be attempted.
+    pub fn is_locked(&self, check_id: &str) -> bool {
+        self.locked.contains(check_id)
+    }
+
+    pub fn set_locked(&mut self, check_id: &str, locked: bool) {
+        if locked {
+            self.locked.insert(check_id.to_string());
+        } else {
+            self.locked.remove(check_id);
+        }
     }
 
     /// One that no longer fits gives way to the default.
@@ -98,12 +129,21 @@ impl Values {
     }
 
     /// One that can't be applied changes nothing. The editor points it out.
-    fn mutate(&mut self, game: &Game, mutation: &Mutation) {
-        let Some(variable) = mutation.variable_id.as_deref().and_then(|id| game.variable(id)) else { return };
-        let next = match (mutation.op, self.current(variable), &mutation.value) {
-            (MutationOp::Set, _, value) => value.clone(),
-            (MutationOp::Increment, Value::Number(current), Value::Number(by)) => Value::Number(current + by),
-            (MutationOp::Toggle, Value::Boolean(current), _) => Value::Boolean(!current),
+    fn mutate(&mut self, conversation: &Conversation, game: &Game, mutation: &Mutation) {
+        let variable_id = match mutation {
+            Mutation::Set { variable_id, .. } | Mutation::Increment { variable_id, .. } | Mutation::Toggle { variable_id } => variable_id,
+            Mutation::Lock { check_id } | Mutation::Unlock { check_id } => {
+                if conversation.skill_check(check_id).is_some() {
+                    self.set_locked(check_id, matches!(mutation, Mutation::Lock { .. }));
+                }
+                return;
+            }
+        };
+        let Some(variable) = variable_id.as_deref().and_then(|id| game.variable(id)) else { return };
+        let next = match (mutation, self.current(variable)) {
+            (Mutation::Set { value, .. }, _) => value.clone(),
+            (Mutation::Increment { value: Value::Number(by), .. }, Value::Number(current)) => Value::Number(current + by),
+            (Mutation::Toggle { .. }, Value::Boolean(current)) => Value::Boolean(!current),
             _ => return,
         };
         let _ = self.set(variable, next);
@@ -190,6 +230,9 @@ fn result_in(results: &[CheckResult], check: &SkillCheck) -> Option<bool> {
 /// Passage arrives. To be done whenever the place or a value changes, as Conditions decide whether a
 /// Passive Skill Check is attempted. What was asked already stays asked.
 ///
+/// A Skill Check that's unfinished or has a Check Lock isn't attempted. A Passage's own then goes the
+/// way of failure.
+///
 /// On the way from one Passage to the next, each one's own Skill Check fails at most once. Coming back
 /// to it ends the Conversation, as it would otherwise go round and round.
 pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &Values) -> Place {
@@ -209,11 +252,10 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
             match result_in(&visit.led_here, check) {
                 Some(true) => {}
                 Some(false) => return Place::End,
-                None if game.skill(check).is_some() => {
+                None if can_attempt(check, game, values) => {
                     visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false });
                     return Place::Passage(visit);
                 }
-                // Unfinished, which goes the way of failure.
                 None => {
                     skipped.push(passage.id.clone());
                     match &check.failure_target_id {
@@ -226,8 +268,8 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
         }
 
         let due = passage.options.iter().find_map(|option| {
-            let check = option.check.as_ref().filter(|check| check.passive && game.skill(check).is_some())?;
-            (is_met(option, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
+            let check = option.check.as_ref().filter(|check| check.passive && can_attempt(check, game, values))?;
+            (is_met(option, conversation, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
         });
         match due {
             Some(check) => visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false }),
@@ -299,7 +341,7 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
         let shown = place.passage_id().and_then(|id| conversation.passage(id));
         return Look { standing: Standing::Waiting, passage: shown, choices: vec![], asked: Some(asked) };
     }
-    let choices: Vec<Choice> = passage.options.iter().map(|option| choice(option, visit, game, values)).collect();
+    let choices: Vec<Choice> = passage.options.iter().map(|option| choice(option, visit, conversation, game, values)).collect();
     let standing = if choices.is_empty() {
         Standing::Ended
     } else if choices.iter().any(|choice| choice.availability == Availability::Available) {
@@ -312,7 +354,7 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
 
 /// None when it doesn't wait, and when the game can't be asked anymore because a writer deleted the
 /// Skill Check or its skill, or made it Active or Passive. It then goes on without it, and what was
-/// chosen can be chosen again.
+/// chosen can be chosen again. A Check Lock comes too late for it.
 fn asked<'a>(passage: &'a Passage, visit: &Visit, game: &'a Game) -> Option<Asked<'a>> {
     let Attempt { check_id, chosen } = visit.asks.as_ref()?;
     let own = passage.check.iter().filter(|_| !visit.arrived).map(|check| (check, None));
@@ -321,15 +363,24 @@ fn asked<'a>(passage: &'a Passage, visit: &Visit, game: &'a Game) -> Option<Aske
     Some(Asked { check, skill: game.skill(check)?, option })
 }
 
-fn is_met(option: &ResponseOption, game: &Game, values: &Values) -> bool {
-    option.condition.as_ref().is_none_or(|condition| condition.is_met(game, values))
+/// Not while it's unfinished, or has a Check Lock.
+fn can_attempt(check: &SkillCheck, game: &Game, values: &Values) -> bool {
+    game.skill(check).is_some() && !values.is_locked(&check.id)
 }
 
-fn choice<'a>(option: &'a ResponseOption, visit: &Visit, game: &Game, values: &Values) -> Choice<'a> {
+fn is_met(option: &ResponseOption, conversation: &Conversation, game: &Game, values: &Values) -> bool {
+    option.condition.as_ref().is_none_or(|condition| condition.is_met(conversation, game, values))
+}
+
+fn choice<'a>(option: &'a ResponseOption, visit: &Visit, conversation: &Conversation, game: &Game, values: &Values) -> Choice<'a> {
     let passive = option.check.as_ref().filter(|check| check.passive);
     let tried = passive.and_then(|check| result_in(&visit.tried, check));
-    let finished = option.check.as_ref().is_none_or(|check| game.skill(check).is_some());
-    let availability = match is_met(option, game, values) && finished && (passive.is_none() || tried == Some(true)) {
+    let allows = option.check.as_ref().is_none_or(|check| match check.passive {
+        // One that succeeded and got locked since doesn't take back what it made available.
+        true => tried == Some(true) && game.skill(check).is_some(),
+        false => can_attempt(check, game, values),
+    });
+    let availability = match is_met(option, conversation, game, values) && allows {
         true => Availability::Available,
         false if option.hide_when_unmet => Availability::Hidden,
         false => Availability::Locked,
@@ -387,7 +438,7 @@ pub fn choose(
         Some(check) => Place::Passage(Visit { asks: Some(Attempt { check_id: check.id.clone(), chosen: true }), ..visit.clone() }),
         None => visit.leading_to(target_id.as_deref(), vec![]),
     };
-    Ok(take(mutations, signals, to, game, values))
+    Ok(take(mutations, signals, to, conversation, game, values))
 }
 
 /// Says how the Skill Check went that the Conversation waits for.
@@ -402,6 +453,10 @@ pub fn answer(
     let asked = look(conversation, place, game, values).asked.filter(|asked| asked.check.id == check_id);
     let (Some(Asked { check, option, .. }), Place::Passage(visit)) = (asked, place) else { return Err(Refusal::Unasked) };
     values.results.insert(check.id.clone(), succeeded);
+    // Before what follows from it, which may unlock it again.
+    if check.once_only {
+        values.set_locked(&check.id, true);
+    }
     let outcome = if succeeded { &check.success } else { &check.failure };
     let with = |results: &[CheckResult]| [results, &[CheckResult { check_id: check.id.clone(), succeeded }]].concat();
     let to = match option {
@@ -413,12 +468,19 @@ pub fn answer(
         None if succeeded => Place::Passage(Visit { led_here: with(&visit.led_here), asks: None, ..visit.clone() }),
         None => visit.leading_to(check.failure_target_id.as_deref(), with(&visit.led_here)),
     };
-    Ok(take(&outcome.mutations, &outcome.signals, to, game, values))
+    Ok(take(&outcome.mutations, &outcome.signals, to, conversation, game, values))
 }
 
-fn take(mutations: &[Mutation], signals: &[Signal], to: Place, game: &Game, values: &mut Values) -> Step {
+fn take(
+    mutations: &[Mutation],
+    signals: &[Signal],
+    to: Place,
+    conversation: &Conversation,
+    game: &Game,
+    values: &mut Values,
+) -> Step {
     for mutation in mutations {
-        values.mutate(game, mutation);
+        values.mutate(conversation, game, mutation);
     }
     Step { emitted: signals.iter().filter_map(emit).collect(), to }
 }

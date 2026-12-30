@@ -7,10 +7,10 @@ mod conversation;
 mod play;
 mod value;
 
-pub use condition::{CompareOp, Condition, Logic};
+pub use condition::{CompareOp, Condition, LatestResult, Logic};
 pub use conversation::{
-    Conversation, Deleted, Mutation, MutationOp, Outcome, Passage, ResponseOption, Scope, SharedDefinitions, Signal, SignalField,
-    SkillCheck, StateVariable, Voice, read_unchanging,
+    Conversation, Deleted, Mutation, Outcome, Passage, ResponseOption, Scope, SharedDefinitions, Signal, SignalField, SkillCheck,
+    StateVariable, Voice, read_unchanging,
 };
 pub use play::{
     Asked, Attempt, Availability, CheckResult, Choice, Emitted, Game, Look, Place, Refusal, Standing, Step, Values, Visit, answer,
