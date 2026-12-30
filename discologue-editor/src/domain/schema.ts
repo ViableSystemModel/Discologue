@@ -166,13 +166,18 @@ export type DeletedPassage = {
 /** One that was deleted, also with its Passage or Response Option. Something may still refer to it. */
 export type DeletedCheck = Pick<Check, "id" | "name">;
 
+/** One of which part can't be read. It counts as repaired once someone edits it. */
+export type DamagedText = { readonly of: "passage" | "option"; readonly id: string };
+export const DAMAGED_TEXT_HINT = "is damaged and can’t be shown. Once someone edits it, it counts as repaired.";
+
 export interface ConversationGraph extends ExportedGraph {
   readonly deletedPassages: ReadonlyArray<DeletedPassage>;
   readonly deletedChecks: ReadonlyArray<DeletedCheck>;
+  readonly damagedTexts: ReadonlyArray<DamagedText>;
 }
 
 /** What the person can change about a Conversation itself, and undo. */
-export type Scene = Pick<ConversationGraph, "title" | "startNodeId" | "nodes" | "deletedPassages" | "deletedChecks">;
+export type Scene = Pick<ConversationGraph, "title" | "startNodeId" | "nodes" | "deletedPassages" | "deletedChecks" | "damagedTexts">;
 
 /** The server refuses longer names, titles, tags and values. */
 export const MAX_LABEL_LENGTH = 200;
@@ -183,7 +188,7 @@ export const MAX_TEXT_LENGTH = 20_000;
 export type Definitions = Pick<ConversationGraph, "voices" | "stateVariables">;
 
 /** Leaves out the rest of the Game's Voices and State Variables, which this Conversation doesn't use. */
-export function conversationForExport({ deletedPassages: _, deletedChecks: __, ...graph }: ConversationGraph): ExportedGraph {
+export function conversationForExport({ deletedPassages: _, deletedChecks: __, damagedTexts: ___, ...graph }: ConversationGraph): ExportedGraph {
   const options = graph.nodes.flatMap((node) => node.options);
   const usedVariables = new Set([
     ...options.flatMap((option) => conditionVariableIds(option.condition)),

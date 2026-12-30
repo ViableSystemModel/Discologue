@@ -109,7 +109,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   const current = () => {
     if (!shown) {
       const content = contentNow();
-      shown = { content, scene: readScene(content, texts.read, on.nameOf) };
+      shown = { content, scene: { ...readScene(content, texts.read, on.nameOf), damagedTexts: texts.damaged() } };
     }
     return shown;
   };

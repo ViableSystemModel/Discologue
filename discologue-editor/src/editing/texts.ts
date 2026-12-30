@@ -1,9 +1,15 @@
 import * as Y from "yjs";
+import type { DamagedText } from "../domain/schema";
+import { report } from "../errors/errors";
 
-export type TextOwner = "passage" | "option";
+export type TextOwner = DamagedText["of"];
 export type TextUpdate = { of: TextOwner; id: string; update: Uint8Array };
 
-type Text = { of: TextOwner; id: string; doc: Y.Doc; text: Y.Text; mine: Y.UndoManager; unsent: Uint8Array[]; shown: string };
+type Text = {
+  of: TextOwner; id: string; doc: Y.Doc; text: Y.Text; mine: Y.UndoManager; unsent: Uint8Array[]; shown: string;
+  /** Whether part of it can't be read, and nobody has edited it since. */
+  damaged: boolean;
+};
 
 /** Typing within this time of the last key is undone together with it. */
 const BURST_MS = 1000;
@@ -16,6 +22,20 @@ const STARTED = Symbol("started");
 /** Whether this place is in the middle of a character that takes two. */
 const isSplit = (text: string, at: number) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(Math.max(at - 1, 0), at + 1));
 
+/** Says why not all of this update could be added. What an error says could have some of the text in it. */
+function apply(doc: Y.Doc, update: Uint8Array): string | undefined {
+  try {
+    const { structs, ds } = Y.decodeUpdate(update);
+    Y.applyUpdate(doc, update, ARRIVED);
+    const isHere = (client: number, end: number) => Y.getState(doc.store, client) >= end;
+    const isWhole = structs.every(({ id, length }) => isHere(id.client, id.clock + length)) &&
+      [...ds.clients].every(([client, deleted]) => deleted.every(({ clock, len }) => isHere(client, clock + len)));
+    return isWhole ? undefined : "an update builds on one that's missing.";
+  } catch {
+    return "an update can't be read.";
+  }
+}
+
 /** The texts of a Conversation. Several people can type in the same one, and all of it is kept. */
 export function createTexts(changed: () => void) {
   const texts = new Map<string, Text>();
@@ -27,7 +47,7 @@ export function createTexts(changed: () => void) {
     const doc = new Y.Doc();
     const text = doc.getText("text");
     const mine = new Y.UndoManager(text, { captureTimeout: BURST_MS, trackedOrigins: new Set([TYPED]) });
-    const opened: Text = { of, id, doc, text, mine, unsent: [], shown: "" };
+    const opened: Text = { of, id, doc, text, mine, unsent: [], shown: "", damaged: false };
     doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin !== ARRIVED) opened.unsent.push(update);
       opened.shown = text.toString();
@@ -35,6 +55,16 @@ export function createTexts(changed: () => void) {
     });
     texts.set(key(of, id), opened);
     return opened;
+  };
+
+  /** What can't be read is left out, so that the rest of the Conversation is still there. */
+  const receive = (of: TextOwner, id: string, update: Uint8Array) => {
+    const text = open(of, id);
+    const problem = apply(text.doc, update);
+    if (problem && !text.damaged) report(new Error(`The text of ${of} ${id} is damaged: ${problem}`));
+    if (text.damaged === !!problem) return;
+    text.damaged = !!problem;
+    changed();
   };
 
   /** Changes only the part that differs, so that others' edits around it survive. */
@@ -64,7 +94,8 @@ export function createTexts(changed: () => void) {
     has: (of: TextOwner, id: string) => texts.has(key(of, id)),
     read: (of: TextOwner, id: string) => texts.get(key(of, id))?.shown ?? "",
     open: (of: TextOwner, id: string) => void open(of, id),
-    receive: (of: TextOwner, id: string, update: Uint8Array) => Y.applyUpdate(open(of, id).doc, update, ARRIVED),
+    receive,
+    damaged: () => [...texts.values()].filter(({ damaged }) => damaged).map(({ of, id }): DamagedText => ({ of, id })),
     /** For something new. Undoing takes away the whole of it, so its first text isn't a step. */
     start: (of: TextOwner, id: string, text: string) => replace(open(of, id), text, STARTED),
     /** Says whether this began something new to undo, and wasn't more of the same burst. */

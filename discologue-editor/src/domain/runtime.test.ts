@@ -19,7 +19,7 @@ describe("checking and exporting", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 5, id: "1", deletedPassages: [], deletedChecks: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 5, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
       { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
       { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
@@ -145,6 +145,15 @@ describe("checking and exporting", () => {
       'error: In "a": Condition uses a Check that doesn\'t exist.',
       'error: State Mutation in "a" uses the deleted Check "charm".',
       'error: State Mutation in "a" uses a Check that doesn\'t exist.',
+    ]);
+  });
+
+  it("points out texts that are damaged", () => {
+    const damagedTexts = [{ of: "passage" as const, id: "a" }, { of: "option" as const, id: "o" }, { of: "option" as const, id: "a" }];
+    const problems = start().validateGraph({ ...graph([passage("a", { options: [checked({})] })]), damagedTexts });
+    expect(problems).toMatchObject([
+      { severity: "error", nodeId: "a", message: expect.stringMatching(/^Part of the text of "a" is damaged/) },
+      { severity: "error", nodeId: "a", optionId: "o", message: expect.stringMatching(/^Part of the text of a Response Option in "a" is damaged/) },
     ]);
   });
 

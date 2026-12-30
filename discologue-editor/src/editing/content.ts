@@ -223,7 +223,7 @@ const compareIds = (a: string, b: string) => a.length - b.length || (a < b ? -1 
 export function createSceneReader() {
   let last = new Map<string, { from: unknown[]; node: PassageNode }>();
 
-  return (content: Content, textOf: (of: "passage" | "option", id: string) => string, nameOf: (userId: string) => string | undefined): Scene => {
+  return (content: Content, textOf: (of: "passage" | "option", id: string) => string, nameOf: (userId: string) => string | undefined): Omit<Scene, "damagedTexts"> => {
     const options = new Map<string, [string, OptionRecord][]>();
     for (const entry of content.options) {
       const [, option] = entry;

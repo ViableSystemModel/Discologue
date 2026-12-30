@@ -23,6 +23,7 @@ import {
   newStoredId,
   usable,
   voiceLabel,
+  DAMAGED_TEXT_HINT,
 } from "~/domain/schema";
 import { type Bindings, isMac, waysTo } from "~/input/bindings";
 import { Portrait } from "./Portrait";
@@ -172,6 +173,12 @@ export function InspectorPanel(props: InspectorPanelProps) {
   /** A field of the open Passage, or of one of its Response Options. */
   const place = (field: string, optionId?: string): Place | undefined =>
     props.node && { subject: "passage", id: props.node.id, field: optionId ? `option/${optionId}/${field}` : field };
+
+  const damagedNote = (of: "passage" | "option", id: () => string) => (
+    <Show when={props.graph.damagedTexts.some((each) => each.of === of && each.id === id())}>
+      <p class="text-sm text-vermilion-400">Part of this text {DAMAGED_TEXT_HINT}</p>
+    </Show>
+  );
 
   /** The open Passage, when someone else has just deleted it. */
   const deletedByOther = createMemo(() =>
@@ -520,6 +527,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 >
                 </Textarea>
               </div>
+              {damagedNote("passage", () => nodeAccessor().id)}
               <div class="flex min-h-7 items-center">
                 <PresenceAvatars people={passagePresence()} />
               </div>
@@ -652,6 +660,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         >
                         </Textarea>
                         </PresenceField>
+                        {damagedNote("option", () => option().id)}
 
                         {/* With an Active Check, this is where success leads */}
                         <Show when={!option().check || option().check!.passive}>
