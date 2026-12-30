@@ -109,7 +109,7 @@ pub enum CheckChange {
     FailureTarget(FailureTarget),
     /// Whether it's attempted without anyone choosing it. A Passage's own always is.
     Passive(bool),
-    /// Whether it gets a Check Lock as soon as it was attempted.
+    /// Whether it can be attempted only once in a playthrough, whatever unlocks it.
     OnceOnly(bool),
 }
 
