@@ -57,7 +57,8 @@ export function MutationEditor(props: MutationEditorProps) {
           };
 
           return (
-            <div class="flex items-center gap-1">
+            // On a narrow screen, names would be cut off without a line of their own.
+            <div class="flex items-center justify-end gap-1 max-[720px]:flex-wrap">
               <ReferenceSelect
                 known={props.known}
                 value={picked()}
@@ -73,7 +74,7 @@ export function MutationEditor(props: MutationEditorProps) {
                   });
                 }}
                 onPickCheck={({ id }) => replace({ id: mut().id, checkId: id, op: lock()?.op ?? "lock" })}
-                class="min-w-0 flex-1 rounded-[2px] border border-intellect-400/25 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
+                class="min-w-0 flex-1 max-[720px]:basis-full rounded-[2px] border border-intellect-400/25 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
               />
 
               <Show when={change()}>{(change) => <ValueChange change={change()} known={props.known} onChange={replace} />}</Show>
@@ -83,7 +84,7 @@ export function MutationEditor(props: MutationEditorProps) {
                     aria-label="What it does to the Skill Check"
                     value={lock().op}
                     onChange={(e) => replace({ ...lock(), op: e.currentTarget.value as LockMutation["op"] })}
-                    class="rounded-[2px] border border-bone-300/15 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-200 outline-none"
+                    class="max-[720px]:flex-1 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-200 outline-none"
                   >
                     <option value="lock" selected={lock().op === "lock"}>lock</option>
                     <option value="unlock" selected={lock().op === "unlock"}>unlock</option>
@@ -164,7 +165,7 @@ function ValueChange(props: { change: VariableMutation; known: References; onCha
                           : raw;
                     update({ value: val });
                   }}
-                  class="w-24 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none"
+                  class="w-24 max-[720px]:flex-1 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none"
                 />
               }
             >
