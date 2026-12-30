@@ -2,11 +2,10 @@ import type { ConversationGraph, Definitions, Scene, StateValue, StateVariableSc
 import { EMPTY_GRAPH } from "../domain/seed";
 import type { Content } from "../editing/content";
 import { type EditingSession, type EditingStatus, Interrupted, createEditingSession } from "../editing/session";
-import type { TextUpdate } from "../editing/texts";
 import { DbConnection } from "../spacetime_bindings";
 import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
 import {
-  readOption, readPassage, readStateVariable, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
+  readOption, readPassage, readStateVariable, readTextUpdates, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
 } from "./dialogue";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
@@ -128,10 +127,6 @@ export function openConversation(
   let place: Place | undefined;
   let lastPlace = "";
 
-  const readTextUpdate = (row: PassageText): TextUpdate => row.passageOptionId === undefined
-    ? { of: "passage", id: String(row.passageId), update: row.update }
-    : { of: "option", id: String(row.passageOptionId), update: row.update };
-
   const readDefinitions = (): Definitions => {
     const voices = [...connection.db.conversationVoices.iter()].map((row) => readVoice(row, target.uri));
     const deletedVoices = new Set(voices.filter((voice) => voice.deleted).map((voice) => voice.id));
@@ -201,15 +196,16 @@ export function openConversation(
       editing.receive(content);
     } else {
       editing = startEditing(content);
-      for (const row of connection.db.passageText.iter()) {
-        const { of, id, update } = readTextUpdate(row);
-        editing.receiveText(of, id, update);
-      }
+      receiveTexts(connection.db.passageText.iter());
     }
     editing.setMayWrite(current.access.tag === "Write");
     if (phase === "open") return; // The editing session says when to look again.
     phase = "open";
     tell();
+  };
+
+  const receiveTexts = (rows: Iterable<PassageText>) => {
+    for (const { of, id, update } of readTextUpdates(rows)) editing?.receiveText(of, id, update);
   };
 
   const startEditing = (content: Content) => createEditingSession(content, {
@@ -221,7 +217,7 @@ export function openConversation(
       // The rows are here by now, but may not have been passed on yet.
       if (syncing && !closed) sync();
     },
-    texts: () => [...connection.db.passageText.iter()].map(readTextUpdate),
+    texts: () => readTextUpdates(connection.db.passageText.iter()),
   }, {
     changed: tell,
     note: (message) => { if (!closed) on.note(message); },
@@ -316,9 +312,17 @@ export function openConversation(
     }
     conn.db.conversationPresence.onInsert(emitPresence);
     conn.db.conversationPresence.onDelete(emitPresence);
+    // One message can bring many, which the SDK announces one at a time.
+    let arrived: PassageText[] = [];
     conn.db.passageText.onInsert((_ctx, row) => {
-      const { of, id, update } = readTextUpdate(row);
-      editing?.receiveText(of, id, update);
+      // Without a session yet, it reads them all when it starts.
+      if (!editing || arrived.push(row) > 1) return;
+      queueMicrotask(() => {
+        const rows = arrived;
+        // First, so that one that can't be read doesn't hold up those after it.
+        arrived = [];
+        receiveTexts(rows);
+      });
     });
   };
 
