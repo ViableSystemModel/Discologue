@@ -91,7 +91,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
       case "ended": return {
         title: "End of conversation",
         text: props.now.wentRound
-          ? "Failure led round to a Skill Check that had failed already, which ends it."
+          ? "The way of failure led round to a Passage that was already passed over, which ends it."
           : "The State tab shows what it changed and which Signals it emitted.",
       };
       case "stuck": return {

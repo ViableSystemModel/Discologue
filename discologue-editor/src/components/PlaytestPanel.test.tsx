@@ -71,7 +71,7 @@ it("says what a Passive Skill Check decides, and what became of it", () => {
   expect(shown(["enter", true])).toContain("Decides whether “Go” can be chosen in “Gate”.");
   expect(shown(["enter", true])).toContain("1: Successbefore “Gate”");
   expect(shown(["enter", true], ["notice", false])).toContain("Locked: its Skill Check failed");
-  expect(shown(["enter", false])).toContain("Failure led round to a Skill Check that had failed already");
+  expect(shown(["enter", false])).toContain("led round to a Passage that was already passed over");
 });
 
 it("shows which Skill Checks are locked, and unlocks and locks them", () => {
