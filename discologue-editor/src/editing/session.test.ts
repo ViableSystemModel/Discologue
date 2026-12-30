@@ -1,7 +1,9 @@
+import { Cause, Effect, Layer, Logger } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PassageNode, ResponseOption, Scene } from "../domain/schema";
+import { alsoLogTo, startRuntime } from "../errors/errors";
 import { type Content, type Edit, applyEdits, placesFor } from "./content";
-import { type EditingSession, Interrupted, createEditingSession } from "./session";
+import { type EditingSession, Interrupted, Refused, createEditingSession } from "./session";
 import type { TextUpdate } from "./texts";
 
 /** The server, as far as an editing session can tell. Everyone hears of every edit at once. */
@@ -21,15 +23,22 @@ function createServer() {
   const saves: { edits: ReadonlyArray<Edit>; texts: ReadonlyArray<TextUpdate> }[] = [];
   const server = {
     saves,
+    /** How many saves were sent, whether or not they've been answered. */
+    sent: 0,
+    /** Set to keep every save waiting until this is done. */
+    hold: undefined as Promise<void> | undefined,
     content: () => content,
     /** Set to make every save fail. `after` is when it did arrive, but nobody heard. */
     failure: undefined as { with: Error; after?: boolean } | undefined,
-    join: (userId: string) => {
+    join: (userId: string, changed = () => {}) => {
       const notes: string[] = [];
       const store = {
-        save: async (edits: ReadonlyArray<Edit>, updates: ReadonlyArray<TextUpdate>) => {
+        save: Effect.fnUntraced(function* (edits: ReadonlyArray<Edit>, updates: ReadonlyArray<TextUpdate>) {
+          server.sent++;
+          // Even the fastest answer takes a moment.
+          yield* Effect.promise(async () => server.hold);
           const { failure } = server;
-          if (failure && !failure.after) throw failure.with;
+          if (failure && !failure.after) yield* fail(failure.with);
           saves.push({ edits, texts: updates });
           content = applyEdits(content, edits);
           for (const edit of edits) {
@@ -42,12 +51,12 @@ function createServer() {
             session.receive(content);
             for (const { of, id, update } of updates) session.receiveText(of, id, update);
           }
-          if (failure) throw failure.with;
-        },
+          if (failure) yield* fail(failure.with);
+        }),
         texts: () => texts,
       };
       const session = createEditingSession(content, store, {
-        changed: () => {},
+        changed,
         note: (message) => notes.push(message),
         nameOf: (id) => (id === userId ? undefined : id),
       });
@@ -78,6 +87,9 @@ function createServer() {
   };
   return server;
 }
+
+const fail = (error: Error) =>
+  error instanceof Interrupted || error instanceof Refused ? Effect.fail(error) : Effect.die(error);
 
 const option = (id: string, change: Partial<ResponseOption> = {}): ResponseOption =>
   ({ id, text: "", targetId: null, mutations: [], signals: [], ...change });
@@ -169,7 +181,7 @@ describe("saving", () => {
   it("goes back to what the server has when it refuses", async () => {
     ola.setPassage("1", { text: "Kept" });
     await pause();
-    server.failure = { with: new Error("You can read this Conversation, but not change it.") };
+    server.failure = { with: new Refused("You can read this Conversation, but not change it.") };
     ola.setPassage("1", { title: "Refused", text: "Refused" });
     ola.add({ id: "4" });
     await pause();
@@ -177,6 +189,14 @@ describe("saving", () => {
     expect(ola.ids()).toEqual(["1", "2", "3"]);
     expect(ola.notes).toEqual(["This couldn't be saved: You can read this Conversation, but not change it."]);
     expect(ola.status()).toMatchObject({ saving: "saved", canUndo: false });
+  });
+
+  it("still sends what was typed before losing Write", async () => {
+    ola.setPassage("1", { title: "Typed" });
+    ola.setMayWrite(false);
+    expect(ola.status()).toMatchObject({ saving: "saving", canEdit: false });
+    await pause();
+    expect(ana.passage("1").title).toBe("Typed");
   });
 
   it("changes nothing without Write", () => {
@@ -229,10 +249,247 @@ describe("a lost connection", () => {
     expect(ola.status()).toMatchObject({ saving: "saved", canEdit: true });
   });
 
+  it("starts over with the ten seconds each time", async () => {
+    for (let i = 0; i < 2; i++) {
+      ola.setConnected(false);
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(ola.status()).toMatchObject({ saving: "reconnecting", canEdit: true });
+      ola.setConnected(true);
+      expect(ola.status()).toMatchObject({ saving: "saved", canEdit: true });
+    }
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ola.status()).toMatchObject({ saving: "saved", canEdit: true });
+  });
+
   it("can wait until all is saved", async () => {
     ola.setPassage("1", { title: "Last words" });
     await ola.flush();
     expect(ana.passage("1").title).toBe("Last words");
+  });
+});
+
+describe("while a save is under way", () => {
+  /** Keeps saves waiting, and gives what lets go of them. */
+  const hold = () => {
+    let release!: () => void;
+    server.hold = new Promise((resolve) => { release = resolve; });
+    return async () => {
+      server.hold = undefined;
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+    };
+  };
+
+  it("sends a click as soon as it can, and typing after its own pause", async () => {
+    let answer = hold();
+    ola.setPassage("1", { voiceId: "7" });
+    expect(server.sent).toBe(1); // Not a moment later, as the page may be closing.
+    ola.setPassage("1", { voiceId: "8" });
+    ola.setPassage("2", { position: { x: 1, y: 1 } });
+    expect([server.sent, ola.passage("1").voiceId, ola.status().saving]).toEqual([1, "8", "saving"]);
+    await answer();
+    expect(server.sent).toBe(2);
+    expect(ana.passage("1").voiceId).toBe("8");
+
+    answer = hold();
+    ola.setPassage("1", { voiceId: "9" });
+    ola.setPassage("1", { text: "Fog" });
+    await vi.advanceTimersByTimeAsync(200);
+    await answer();
+    expect([server.sent, ana.passage("1").text, ola.status().saving]).toEqual([3, "", "saving"]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect([server.sent, ana.passage("1").text, ola.status().saving]).toEqual([4, "Fog", "saved"]);
+
+    // The pause is over before the answer comes.
+    answer = hold();
+    ola.setPassage("1", { voiceId: "7" });
+    ola.setPassage("1", { text: "Fog." });
+    await pause();
+    expect(server.sent).toBe(5);
+    await answer();
+    expect([server.sent, ana.passage("1").text, ola.status().saving]).toEqual([6, "Fog.", "saved"]);
+  });
+
+  it("drops what waits when it's refused, and goes on", async () => {
+    const answer = hold();
+    ola.setPassage("1", { voiceId: "7" });
+    ola.setPassage("1", { title: "Waiting" });
+    ola.setPassage("1", { text: "Waiting" });
+    const flushed = vi.fn();
+    void ola.flush().then(flushed);
+    server.failure = { with: new Refused("No.") };
+    await answer();
+    expect(ola.passage("1")).toMatchObject({ title: "P1", text: "", voiceId: null });
+    expect(ola.notes).toEqual(["This couldn't be saved: No."]);
+    expect(flushed).toHaveBeenCalled();
+    server.failure = undefined;
+    await pause();
+    expect(server.sent).toBe(1);
+    ola.setPassage("1", { title: "After" });
+    await pause();
+    expect(ana.passage("1").title).toBe("After");
+  });
+
+  it("sends it all again when the connection is lost, with what was typed since", async () => {
+    const answer = hold();
+    ola.setPassage("1", { voiceId: "7" });
+    ola.setPassage("1", { voiceId: "8", text: "Fog" });
+    ola.setConnected(false);
+    server.failure = { with: new Interrupted() };
+    await answer();
+    server.failure = undefined;
+    await pause();
+    expect([server.sent, ola.status().saving]).toEqual([1, "reconnecting"]);
+    ola.setConnected(true);
+    expect(server.sent).toBe(2);
+    await pause();
+    expect(ana.passage("1")).toMatchObject({ voiceId: "8", text: "Fog" });
+  });
+
+  it("saves the rest right after when flushed, and says when all is saved", async () => {
+    const answer = hold();
+    ola.setPassage("1", { voiceId: "7" });
+    ola.setPassage("1", { title: "Typed" });
+    const flushed = vi.fn();
+    void ola.flush().then(flushed);
+    await vi.advanceTimersByTimeAsync(0);
+    expect([server.sent, flushed.mock.calls.length]).toEqual([1, 0]);
+    await answer();
+    expect(ana.passage("1").title).toBe("Typed");
+    expect(flushed).toHaveBeenCalled();
+  });
+});
+
+describe("saving everything now", () => {
+  it("starts at once, and has nothing to do when all is saved", async () => {
+    await ola.flush();
+    expect(server.sent).toBe(0);
+    ola.setPassage("1", { title: "Typed" });
+    expect(server.sent).toBe(0);
+    const flushed = ola.flush();
+    expect(server.sent).toBe(1);
+    await flushed;
+    await pause();
+    expect([server.sent, vi.getTimerCount()]).toEqual([1, 0]);
+  });
+
+  it("waits for the connection", async () => {
+    ola.setConnected(false);
+    ola.setPassage("1", { title: "Typed" });
+    const flushed = vi.fn();
+    void ola.flush().then(flushed);
+    await pause();
+    expect([server.sent, flushed.mock.calls.length]).toEqual([0, 0]);
+    ola.setConnected(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ana.passage("1").title).toBe("Typed");
+    expect(flushed).toHaveBeenCalled();
+  });
+});
+
+describe("reporting", () => {
+  let reported: unknown[];
+  beforeEach(() => {
+    reported = [];
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    alsoLogTo(Logger.make(({ cause, logLevel }) => { if (logLevel === "Error") reported.push(Cause.squash(cause)); }));
+  });
+  afterEach(() => {
+    alsoLogTo(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it("hears once of a save that breaks, which starts over like when it's refused", async () => {
+    const crash = new TypeError("Broken.");
+    server.failure = { with: crash };
+    ola.setPassage("1", { title: "Typed" });
+    await pause();
+    expect(reported).toEqual([crash]);
+    expect(ola.notes).toEqual(["This couldn't be saved: Broken."]);
+    expect(ola.passage("1").title).toBe("P1");
+    expect(ola.status().saving).toBe("saved");
+  });
+
+  it("hears of a save that can't even begin after typing", async () => {
+    const crash = new TypeError("Not yet.");
+    const store = { save: () => { throw crash; }, texts: () => [] };
+    const session = createEditingSession(server.content(), store, { changed: () => {}, note: () => {}, nameOf: () => undefined });
+    session.setMayWrite(true);
+    session.change((scene) => ({ ...scene, title: "Typed" }));
+    expect(reported).toEqual([]);
+    await pause();
+    expect(reported).toEqual([crash]);
+    session.close();
+  });
+
+  it("hears of a save that breaks after closing", async () => {
+    const who = server.join("Eli");
+    const crash = new TypeError("Broken too.");
+    server.failure = { with: crash };
+    who.setPassage("1", { voiceId: "7" });
+    who.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reported).toEqual([crash]);
+    expect(who.notes).toEqual([]);
+  });
+
+  it("never hears of a save that's lost or refused, whatever becomes of it", async () => {
+    const runtime = startRuntime(Layer.empty);
+    for (const error of [new Interrupted(), new Refused("No.")]) {
+      runtime.runFork(Effect.fail(error));
+      runtime.runFork(Effect.die(error));
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reported).toEqual([]);
+  });
+});
+
+describe("a closed session", () => {
+  /** Someone who closes theirs, which the others don't notice. */
+  const eli = () => {
+    const changed = vi.fn();
+    return { ...server.join("Eli", changed), changed };
+  };
+  /** Nothing is left to happen, and nothing did. */
+  const expectQuiet = async (who: ReturnType<typeof eli>, sent: number) => {
+    expect(vi.getTimerCount()).toBe(0);
+    who.changed.mockClear();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(server.sent).toBe(sent);
+    expect(who.changed).not.toHaveBeenCalled();
+    expect(who.notes).toEqual([]);
+    expect(who.status()).toMatchObject({ canEdit: false, canUndo: false });
+  };
+
+  it("doesn't save what was being typed", async () => {
+    const who = eli();
+    who.setPassage("1", { title: "Typed" });
+    who.close();
+    await expectQuiet(who, 0);
+    expect(ana.passage("1").title).toBe("P1");
+  });
+
+  it.each([["saved", undefined], ["refused", new Refused("No.")], ["lost", new Interrupted()]])("doesn't act on a save that's %s afterwards", async (_how, failure) => {
+    const who = eli();
+    let answer!: () => void;
+    server.hold = new Promise((resolve) => { answer = resolve; });
+    who.setPassage("1", { voiceId: "7" });
+    who.setPassage("1", { title: "Typed" });
+    who.close();
+    if (failure) server.failure = { with: failure };
+    answer();
+    await expectQuiet(who, 1);
+    expect(ana.passage("1")).toMatchObject({ voiceId: failure ? null : "7", title: "P1" });
+  });
+
+  it("doesn't go on waiting for the connection", async () => {
+    const who = eli();
+    who.setConnected(false);
+    who.setPassage("1", { title: "Typed" });
+    await vi.advanceTimersByTimeAsync(5000);
+    who.close();
+    await expectQuiet(who, 0);
+    expect(who.status().saving).toBe("reconnecting");
   });
 });
 

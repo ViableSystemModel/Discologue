@@ -1,8 +1,9 @@
+import { Effect, Layer } from "effect";
 import type { ConversationGraph, Definitions, Scene, StateValue, StateVariableScope, StateVariableType } from "../domain/schema";
 import { EMPTY_GRAPH } from "../domain/seed";
 import type { Content } from "../editing/content";
-import { type EditingSession, type EditingStatus, Interrupted, createEditingSession } from "../editing/session";
-import { ExpectedError, guard, report } from "../errors/errors";
+import { type EditingSession, type EditingStatus, Interrupted, Refused, createEditingSession } from "../editing/session";
+import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import { DbConnection } from "../spacetime_bindings";
 import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
 import {
@@ -100,6 +101,18 @@ const LAST_SAVE_MS = 3000;
 
 /** What the SDK says when a call's connection broke, before or after the server got it. */
 const LOST_CALLS = ["DisconnectedError", "UnknownCallResultError"];
+
+/** Tells what can happen in normal use from bugs, such as a crash in the server. */
+function whySaveFailed(error: unknown): Effect.Effect<never, Interrupted | Refused> {
+  if (error instanceof Error && LOST_CALLS.includes(error.name)) {
+    return Effect.fail(new Interrupted("The connection was lost while saving.", { cause: error }));
+  }
+  if (error instanceof Error && error.name === "SenderError") {
+    report(error);
+    return Effect.fail(new Refused(error.message, { cause: error }));
+  }
+  return Effect.die(error);
+}
 
 /** Opens one Conversation and keeps it live until closed. */
 export function openConversation(
@@ -214,18 +227,16 @@ export function openConversation(
   };
 
   const startEditing = (content: Content) => createEditingSession(content, {
-    save: async (edits, texts) => {
-      try {
-        const all = [...edits.map(storeEdit), ...texts.map(storeTextUpdate)];
-        await connection.reducers.editConversation({ conversationId, edits: all });
-      } catch (error) {
-        if (error instanceof Error && LOST_CALLS.includes(error.name)) throw new Interrupted();
-        report(error);
-        throw error;
-      }
+    save: (edits, texts) => Effect.tryPromise({
+      try: async () => connection.reducers.editConversation({
+        conversationId, edits: [...edits.map(storeEdit), ...texts.map(storeTextUpdate)],
+      }),
+      catch: (error) => error,
+    }).pipe(
+      Effect.catch(whySaveFailed),
       // The rows are here by now, but may not have been passed on yet. It's saved, even if this fails.
-      if (syncing && !closed) guard(sync)();
-    },
+      Effect.tap(() => Effect.sync(() => { if (syncing && !closed) guard(sync)(); })),
+    ),
     texts: () => readTextUpdates(connection.db.passageText.iter()),
   }, {
     changed: tell,
@@ -311,6 +322,8 @@ export function openConversation(
       if (!closed && nextAttempt === undefined) on.error(`SpacetimeDB connection failed: ${error.message}`);
     }))
     .build();
+
+  const runtime = startRuntime(Layer.empty);
 
   const watch = (conn: DbConnection) => {
     for (const view of [
@@ -429,12 +442,14 @@ export function openConversation(
     },
     flush: () => void editing?.flush(),
     close: () => {
+      if (closed) return;
       closed = true;
-      const giveUp = new Promise((resolve) => setTimeout(resolve, LAST_SAVE_MS));
-      void Promise.race([editing?.flush(), giveUp]).then(guard(() => {
-        editing?.close();
-        connection.disconnect();
-      }));
+      const lastSave = Effect.promise(async () => editing?.flush());
+      runtime.runFork(lastSave.pipe(
+        Effect.timeoutOption(LAST_SAVE_MS),
+        Effect.ensuring(Effect.sync(() => editing?.close())),
+        Effect.ensuring(Effect.sync(() => connection.disconnect())),
+      ));
     },
   };
 }
