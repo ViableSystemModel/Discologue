@@ -5,9 +5,9 @@ import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
 import { loadEnv, type Plugin } from "vite";
 import posthog from "@posthog/rollup-plugin";
-import { readBuildEnv } from "./build-env";
+import { readBuildEnv } from "./build-env.ts";
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(({ command, mode }) => ({
   test: {
     include: ["src/**/*.test.{ts,tsx}"],
   },
@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     solid({ start: true, ssr: true }),
     nitro({ serverEntry: false }),
-    uploadSourceMaps(readBuildEnv(loadEnv(mode, process.cwd(), ["POSTHOG_", "VITE_POSTHOG_"]))),
+    command === "build" && uploadSourceMaps(readBuildEnv(loadEnv(mode, process.cwd(), ["POSTHOG_", "VITE_POSTHOG_"]))),
   ],
 }));
 
