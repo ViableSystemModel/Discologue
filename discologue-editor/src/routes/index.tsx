@@ -14,6 +14,7 @@ import {
   Download,
   FolderPlus,
   GitBranch,
+  Keyboard,
   MessageSquarePlus,
   Play,
   Radio,
@@ -40,15 +41,18 @@ import { computeAutoLayout } from "~/domain/layout";
 import { createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard } from "~/errors/errors";
 import { type EmittedSignal, type Playthrough, BEGINNING, look } from "~/playtest/rules";
-import { GraphCanvas, heldKeys, targetOf } from "~/components/GraphCanvas";
+import { GraphCanvas } from "~/components/GraphCanvas";
 import { type CanvasState, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
-import { DEFAULT_BINDINGS } from "~/input/bindings";
+import { DEFAULT_BINDINGS, isMac, titled } from "~/input/bindings";
+import { type Choices, STORAGE_KEY, combine, keepChoices, readChoices } from "~/input/choices";
+import { heldKeys, keyName, targetOf } from "~/input/dom";
 import { createInput, type Performed } from "~/input/input";
 import { InspectorPanel } from "~/components/InspectorPanel";
 import { PlaytestPanel } from "~/components/PlaytestPanel";
 import { StateAndSignalsPanel } from "~/components/StateAndSignalsPanel";
 import { ExportModal } from "~/components/ExportModal";
+import { InputSettings } from "~/components/InputSettings";
 import { SaveStatus } from "~/components/SaveStatus";
 import { AuthControls } from "~/components/AuthControls";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
@@ -64,11 +68,14 @@ import type { Profile } from "~/backend/profile";
 import { server } from "~/backend/server";
 import { loginUrl, useAccount } from "~/lib/account";
 import { recordRecentConversation } from "~/lib/recents";
+import { keepStored, readStored } from "~/lib/storage";
 
 type SidebarTab = "inspector" | "playtest" | "state";
 /** On the button that opens the panels on a phone. */
 const PANEL_NAMES: Record<SidebarTab, string> = { inspector: "Passage inspector", playtest: "Playtest", state: "State" };
 type ThemePreference = "system" | "light" | "dark";
+/** Document.tsx reads it too, before anything is drawn. */
+const THEME_KEY = "discologue-theme";
 
 export default function Home() {
   const { account, profile, freshToken } = useAccount();
@@ -114,6 +121,10 @@ export default function Home() {
   const [exportOpen, setExportOpen] = createSignal(false);
   const [exportJson, setExportJson] = createSignal("");
   const [themePreference, setThemePreference] = createSignal<ThemePreference>("system");
+  const [inputsOpen, setInputsOpen] = createSignal(false);
+  const [choices, setChoices] = createSignal<Choices>({});
+  const bindings = createMemo(() => combine(choices()));
+  const withHint = (label: string, action: Action) => titled(bindings(), label, action, isMac());
   /** What's wrong with the connection. */
   const [problem, setProblem] = createSignal("");
   const [note, setNote] = createSignal("");
@@ -245,8 +256,13 @@ export default function Home() {
   );
 
   onSettled(() => {
-    const savedTheme = localStorage.getItem("discologue-theme");
+    const savedTheme = readStored(THEME_KEY);
     if (savedTheme === "light" || savedTheme === "dark") setThemePreference(savedTheme);
+    setChoices(readChoices());
+    // Another tab changed them.
+    const onStorage = guard((e: StorageEvent) => {
+      if (e.key === STORAGE_KEY || e.key === null) setChoices(readChoices());
+    });
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const syncSystemTheme = guard(() => {
       if (themePreference() === "system") {
@@ -258,6 +274,8 @@ export default function Home() {
       const target = e.target instanceof HTMLElement ? e.target : undefined;
       // Dialogs have their own keys.
       if (target?.closest("[role=dialog]")) return;
+      // The arrows go from one tab to the next.
+      if (e.key.startsWith("Arrow") && target?.closest("[role=tablist]")) return;
       const held = heldKeys(e);
       if (target?.closest("input, textarea, select, [contenteditable]")) {
         // Everything else is typing. Forms that are only saved when the person says so also undo by
@@ -267,9 +285,9 @@ export default function Home() {
       const on = targetOf(e.target);
       // Space and Enter press the button that has the focus.
       if (!on && (e.key === " " || e.key === "Enter")) return;
-      if (input.keyDown(e.key, held, on)) e.preventDefault();
+      if (input.keyDown(keyName(e), held, on, e.repeat)) e.preventDefault();
     });
-    const onKeyUp = guard((e: KeyboardEvent) => input.keyUp(e.key, heldKeys(e)));
+    const onKeyUp = guard((e: KeyboardEvent) => input.keyUp(keyName(e), heldKeys(e)));
 
     // The browser then asks whether to leave anyway.
     const onBeforeUnload = guard((e: BeforeUnloadEvent) => {
@@ -283,6 +301,7 @@ export default function Home() {
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("storage", onStorage);
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("visibilitychange", onHidden);
     return () => {
@@ -291,6 +310,7 @@ export default function Home() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("storage", onStorage);
       media.removeEventListener("change", syncSystemTheme);
     };
   });
@@ -300,11 +320,10 @@ export default function Home() {
       ? "light"
       : themePreference() === "light" ? "dark" : "system";
     setThemePreference(next);
+    keepStored(THEME_KEY, next === "system" ? null : next);
     if (next === "system") {
-      localStorage.removeItem("discologue-theme");
       document.documentElement.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
     } else {
-      localStorage.setItem("discologue-theme", next);
       document.documentElement.classList.toggle("dark", next === "dark");
     }
   };
@@ -402,6 +421,7 @@ export default function Home() {
     restartPlaytest: () => arriveAt(runtime.play((playtest) => playtest.restart)),
   };
   const input = createInput(DEFAULT_BINDINGS, guard((action, moment) => actions[action](moment)));
+  createEffect(bindings, input.rebind);
   /** For buttons, which aren't anywhere on the canvas. */
   const perform = (action: Action) => {
     const nowhere = { x: 0, y: 0 };
@@ -463,11 +483,17 @@ export default function Home() {
     setExportOpen(true);
   };
 
+  const inputsButton = (shown: string) => (
+    <Button variant="ghost" size="icon-sm" class={`text-bone-200 hover:bg-ink-750 hover:text-bone-100 ${shown}`} onClick={() => setInputsOpen(true)} aria-label="Keys, clicks and gestures" title="Keys, clicks and gestures">
+      <Keyboard class="h-3.5 w-3.5" />
+    </Button>
+  );
+
   return (
     <div class="flex h-dvh w-screen flex-col overflow-hidden bg-ink-950 text-bone-100">
       {/* Top Archival Toolbar */}
       <header class="z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-bone-300/14 bg-ink-900/95 px-4 backdrop-blur max-[720px]:h-auto max-[720px]:flex-wrap max-[720px]:gap-2 max-[720px]:px-2 max-[720px]:py-2">
-        <div class="flex min-w-0 items-center gap-3 max-[720px]:w-full">
+        <div class="flex min-w-0 items-center gap-3 max-[720px]:w-full max-[720px]:gap-2">
           {/* Wordmark */}
           <a href="/" class="flex shrink-0 items-center gap-2 transition hover:opacity-85" title="Recent conversations">
             <span class="flex h-6 w-6 items-center justify-center rounded-[2px] border border-brass-400/50 bg-brass-500/15 font-serif text-sm font-semibold text-brass-400">
@@ -519,20 +545,23 @@ export default function Home() {
             </span>
           </Show>
           <SaveStatus conversation={opened()} />
+          {/* On a phone, there's no room for it below. */}
+          {inputsButton("min-[721px]:hidden max-[720px]:ml-auto max-[720px]:size-11")}
         </div>
 
         {/* Right Toolbar Controls */}
-        <div class="flex shrink-0 items-center gap-1.5 max-[720px]:w-full max-[720px]:justify-between">
+        <div class="flex shrink-0 items-center gap-1.5 max-[720px]:w-full max-[720px]:justify-between max-[720px]:gap-1">
           <Button variant="ghost" size="icon-sm" class="text-bone-200 hover:bg-ink-750 hover:text-bone-100" onClick={cycleTheme} aria-label={`Theme: ${themePreference()}. Activate to switch theme.`} title={`Theme: ${themePreference()}`}>
             {themePreference() === "system" ? <Monitor class="h-3.5 w-3.5" /> : themePreference() === "dark" ? <Moon class="h-3.5 w-3.5" /> : <Sun class="h-3.5 w-3.5" />}
           </Button>
+          {inputsButton("max-[720px]:hidden")}
           <div class="flex items-center rounded-[2px] border border-bone-300/18 bg-ink-950/70">
             <button
               type="button"
               disabled={!opened()?.canUndo}
               onClick={() => perform("undo")}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
-              title="Undo (Ctrl/Cmd+Z)"
+              title={withHint("Undo", "undo")}
               aria-label="Undo"
             >
               <Undo2 class="h-3.5 w-3.5" />
@@ -543,7 +572,7 @@ export default function Home() {
               disabled={!opened()?.canRedo}
               onClick={() => perform("redo")}
               class="flex h-8 w-8 items-center justify-center text-bone-200 transition hover:text-bone-100 disabled:opacity-35"
-              title="Redo (Ctrl/Cmd+Shift+Z)"
+              title={withHint("Redo", "redo")}
               aria-label="Redo"
             >
               <Redo2 class="h-3.5 w-3.5" />
@@ -566,16 +595,18 @@ export default function Home() {
           <button
             type="button"
             onClick={guard(handleExport)}
-            class="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-3 font-mono text-sm text-bone-100 transition hover:border-brass-400/60"
+            aria-label="Export"
+            class="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-3 max-[720px]:px-2 font-mono text-sm text-bone-100 transition hover:border-brass-400/60"
           >
             <Download class="h-3.5 w-3.5" />
-            <span class="hidden sm:inline">Export</span>
+            <span class="hidden min-[900px]:inline">Export</span>
           </button>
 
           <button
             type="button"
             onClick={() => perform("togglePlaytest")}
-            class={`inline-flex h-8 items-center gap-1.5 rounded-[2px] border px-3 font-mono text-sm font-medium transition ${
+            title={withHint("Open or close the playtest", "togglePlaytest")}
+            class={`inline-flex h-8 items-center gap-1.5 rounded-[2px] border px-3 max-[720px]:px-2 font-mono text-sm font-medium transition ${
               activeTab() === "playtest"
                 ? "border-brass-400/75 bg-brass-500/28 text-brass-400"
                 : "border-vermilion-400/55 bg-vermilion-500/22 text-bone-100 hover:bg-vermilion-500/32"
@@ -585,7 +616,7 @@ export default function Home() {
             {activeTab() === "playtest" ? "Playing" : "Playtest"}
           </button>
 
-          <span class="h-4 w-px bg-bone-300/20" />
+          <span class="h-4 w-px bg-bone-300/20 max-[720px]:hidden" />
 
           <div class="hidden items-center gap-1 md:flex">
             <a
@@ -656,7 +687,7 @@ export default function Home() {
             canvas={canvas}
             state={canvasState()}
             input={input}
-            bindings={DEFAULT_BINDINGS}
+            bindings={bindings()}
             onAction={perform}
             onDisconnect={(nodeId, optionId) => handleLink(nodeId, optionId, null)}
           />
@@ -746,6 +777,7 @@ export default function Home() {
               <InspectorPanel
                 canWrite={canEdit()}
                 graph={graph()}
+                bindings={bindings()}
                 selectedNodeCount={selection().length}
                 node={selectedNode()}
                 onUpdateNode={handleUpdateNode}
@@ -778,6 +810,7 @@ export default function Home() {
                 onGoBackTo={(index) => arriveAt(runtime.play((playtest) => playtest.goBack(index)))}
                 onJump={handleTestFrom}
                 onAction={perform}
+                bindings={bindings()}
               />
             </Show>
 
@@ -829,6 +862,15 @@ export default function Home() {
         identifier={graph().identifier}
         json={exportJson()}
         onClose={() => setExportOpen(false)}
+      />
+      <InputSettings
+        open={inputsOpen()}
+        choices={choices()}
+        onChange={(next) => {
+          setChoices(next);
+          return keepChoices(next);
+        }}
+        onClose={() => setInputsOpen(false)}
       />
     </div>
   );

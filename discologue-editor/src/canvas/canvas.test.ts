@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { NODE_WIDTH } from "../domain/layout";
 import type { Action } from "../input/actions";
-import type { Performed, Point, Target } from "../input/input";
+import { combine } from "../input/choices";
+import { type Performed, type Point, type Target, createInput } from "../input/input";
 import { type Canvas, type Card, createCanvas } from "./canvas";
 import { MAX_ZOOM, MIN_ZOOM, freeSpot, overlaps, toWorld } from "./view";
 
@@ -41,6 +42,21 @@ beforeEach(() => {
 });
 
 describe("the view", () => {
+  it("zooms with whatever scrolling someone chose for it", () => {
+    const { scroll } = createInput(combine({ scrollZoom: ["Shift+Scroll", "ScrollSideways"] }), (action, moment) =>
+      canvas.actions[action as CanvasAction](moment));
+    const none = { mod: false, shift: false, alt: false };
+    const shift = { ...none, shift: true };
+    // With Shift, some browsers scroll sideways and others don't.
+    for (const [by, held] of [[at(0, -50), shift], [at(-50, 0), shift], [at(-50, 3), none]] as const) {
+      const { zoom } = view();
+      scroll(at(100, 100), by, held);
+      expect(view().zoom).toBeGreaterThan(zoom);
+      scroll(at(100, 100), at(-by.x, -by.y), held);
+      expect(view().zoom).toBeCloseTo(zoom);
+    }
+  });
+
   it("starts with everything in it once it's drawn, and then stays where it is", () => {
     const corners = [screen(0, 0), screen(600 + NODE_WIDTH, 600)];
     for (const { x, y } of corners) {

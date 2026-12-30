@@ -29,6 +29,7 @@ import {
   usable,
   voiceLabel,
 } from "~/domain/schema";
+import { type Bindings, isMac, waysTo } from "~/input/bindings";
 import { Portrait } from "./Portrait";
 import { ConditionBuilder } from "./ConditionBuilder";
 import { StateVariableSelect } from "./StateVariableSelect";
@@ -48,6 +49,7 @@ interface InspectorPanelProps {
   /** Whether they have Write on one of the Game's Teams, which lets them change its Voices. */
   canWriteGame: boolean;
   graph: ConversationGraph;
+  bindings: Bindings;
   node: PassageNode | undefined;
   selectedNodeCount: number;
   /** Set even when that Passage was deleted. */
@@ -295,7 +297,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
             Click any passage card on the graph to edit its voice, portrait, prose, Response Options, State Mutations, or Signal Hooks.
           </p>
           <p class="mt-4 font-mono text-sm tracking-wider text-bone-400 uppercase">
-            Double-click canvas to add a passage
+            Add a passage on the canvas: {waysTo(props.bindings, "createHere", isMac())}
           </p>
           <Show when={props.canWrite}>
             <div class="mt-6 w-full max-w-[360px] text-left">

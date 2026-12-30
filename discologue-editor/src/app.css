@@ -3,6 +3,9 @@
 @import "tailwindcss";
 @import "./solid-ui.css";
 
+/* A phone on its side. */
+@custom-variant short (@media (max-height: 500px));
+
 @theme {
   --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-serif: "Newsreader", "Iowan Old Style", "Palatino Linotype", Georgia, serif;

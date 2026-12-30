@@ -196,8 +196,9 @@ export function createCanvas(on: CanvasHandlers) {
   const actions: Record<CanvasAction, (moment: Performed) => void> = {
     moveView: dragging(dragView),
     scrollView: ({ by }) => moveBy({ x: -by.x, y: -by.y }),
-    // A notch of a mouse wheel is about 100. Trackpads send many small steps instead.
-    scrollZoom: ({ by, at }) => zoomBy(Math.exp(-Math.max(-100, Math.min(100, by.y)) * 0.0009), at),
+    // A notch of a mouse wheel is about 100. Trackpads send many small steps instead. Scrolling
+    // sideways, which Shift does too, zooms as well.
+    scrollZoom: ({ by, at }) => zoomBy(Math.exp(-Math.max(-100, Math.min(100, by.y || by.x)) * 0.0009), at),
     pinchView: ({ phase, at, by, scale }) => {
       if (phase !== "move") return;
       const { view } = state;
