@@ -68,7 +68,7 @@ export default function NewConversationPage() {
 
       <ClerkShow when="signed-in">
         <Show
-          when={!workspace.ready() || writableTeams().length > 0}
+          when={!workspace.loaded() || writableTeams().length > 0}
           fallback={
             <div class="flex flex-col gap-4 rounded-[2px] border border-bone-300/18 bg-ink-900/90 p-6">
               <p class="text-sm text-bone-200">
@@ -132,7 +132,7 @@ export default function NewConversationPage() {
 
             <div class="flex items-center justify-between gap-3 pt-1">
               <span class="font-mono text-xs text-bone-400">
-                {workspace.ready() ? "Connected to SpacetimeDB" : "Connecting to SpacetimeDB…"}
+                {workspace.connection()}
               </span>
               <Button
                 type="submit"

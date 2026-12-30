@@ -79,7 +79,11 @@ Discologue.signal_emitted.connect(func(signal_name, fields, run): ...)
 
 Numbers are always floats. `set_value` returns false, and changes nothing, when the State Variable can't have the value.
 
-When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Check](#checks) begin. So when it gets a Signal, a game can still set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`. If the game ends the Conversation or sends it elsewhere meanwhile, the remaining Signals still arrive, but not after `Discologue.reset()` or `Discologue.load_data()`.
+When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Check](#checks) begin. So when it gets a Signal, a game can still set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`. If the game calls `run.end()` or `run.go_to()` meanwhile, that happens at once, and the remaining Signals still arrive after it, because the choice was made.
+
+`value_changed` gives the value that a State Variable has at that moment. When a function connected to it changes one that the game hasn't heard of yet, the game only hears of the new value.
+
+After `Discologue.reset()` or `Discologue.load_data()`, no other Signals or values of the old playthrough arrive. But when several functions are connected to `signal_emitted` or `value_changed`, and one of them calls it, Godot still calls the others for the same Signal or value. To let all of them hear of everything first, use `Discologue.reset.call_deferred()`.
 
 A name that Godot doesn't allow gets a `_` at the end, such as `DiscoState.Voices.self_`. Each Conversation and Voice also has its own id, such as `DiscoState.Voices.guard1.Id`, for [locking Checks](#check-locks).
 
@@ -92,14 +96,16 @@ func _ready() -> void:
 	Discologue.check_attempted.connect(decide)
 
 func decide(check: DiscoCheck) -> void:
-	var total := randi_range(1, 6) + randi_range(1, 6) + skill_level(check.voice.identifier)
+	var total := randi_range(1, 6) + randi_range(1, 6)
+	if check.voice:
+		total += skill_level(check.voice.identifier)
 	await show_dice(total, check.difficulty)
 	check.answer(total >= check.difficulty)
 ```
 
 A game with Checks has to connect to `check_attempted`. If nothing does, the plugin prints an error and the Conversation keeps waiting.
 
-`check.voice` is null when the writer gave the Check no Voice. If your writers do that, look for it before using it. `check.name` is always there.
+`check.voice` is null when the writer gave the Check no Voice, which a new one doesn't have yet. `check.name` is always there.
 
 A Check is either Active or Passive, which `check.is_passive` tells. The game answers both the same way, but may show them differently, for example without dice for a Passive one.
 
@@ -195,7 +201,7 @@ No signal says that a lock changed, whether Once Only, a State Mutation or the g
 
 ## Saved games
 
-`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Check, which ones are locked, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, puts the values back at their defaults, forgets the results, and unlocks every Check. What was said so far isn't part of it: an interface that shows it has to save it.
+`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Check, which ones are locked, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, also those that the game starts when it hears `ended`, puts the values back at their defaults, forgets the results, and unlocks every Check. What was said so far isn't part of it: an interface that shows it has to save it.
 
 Saved games keep working when the Conversations change. A Check that's new in an update of the game isn't locked in them, even if the game had locked all others like it. When that matters, lock them again after `load_data`. Saved games from older versions of the plugin can be loaded too. In those from before there were Check Locks, nothing is locked.
 

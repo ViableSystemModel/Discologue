@@ -13,7 +13,7 @@ const filesIn = (folder) =>
 
 /** One for each file that decides what's built, and the built one itself. */
 export const now = () =>
-  ["Cargo.toml", ...filesIn("src/"), "web/Cargo.toml", "web/Cargo.lock", ...filesIn("web/src/"), "web/discologue_rules.wasm"]
+  ["Cargo.toml", ...filesIn("src/"), "Cargo.lock", "web/Cargo.toml", ...filesIn("web/src/"), "web/discologue_rules.wasm"]
     .sort()
     .map((name) => `${createHash("sha256").update(readFileSync(new URL(name, rules))).digest("hex")}  ${name}\n`)
     .join("");

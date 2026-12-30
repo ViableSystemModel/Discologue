@@ -145,9 +145,10 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
     }
     pulled.sort_by_key(|conversation| conversation.identifier.to_lowercase());
 
-    // Deleted Voices only while a Passage still has one, as the player sees it.
+    // Deleted Voices only while a Passage or a Check still has one, as the player sees it.
+    let passages = pulled.iter().flat_map(|each| &each.passages).map(|passage| &passage.voice_id);
     let used: HashSet<&str> =
-        pulled.iter().flat_map(|each| &each.passages).filter_map(|passage| passage.voice_id.as_deref()).collect();
+        passages.chain(pulled.iter().flat_map(Conversation::checks).map(|check| &check.voice_id)).flatten().map(String::as_str).collect();
     let voices = voices.into_values().filter(|voice| !voice.deleted || used.contains(voice.voice_id.to_string().as_str()));
     let (voices, portraits) = with_portraits(server, voices.collect(), cancelled)?;
     let shared = variables.into_values().map(convert::variable).filter(|variable| variable.scope != Scope::Conversation);

@@ -566,6 +566,9 @@ func test_locking_groups_of_checks() -> void:
 	expect(locked_checks(), ["LISTEN", "KICK_DOOR", "PRY_DOOR", "RECALL_CODE"], "one of those that were locked together")
 	Discologue.unlock_all_checks()
 	expect(locked_checks(), [], "all again")
+	expect(Discologue.lock_checks_of("4"), true, "a Voice that was deleted, which a Check still has")
+	expect(locked_checks(), ["RECALL_CODE"], "a Voice that was deleted")
+	Discologue.unlock_all_checks()
 	Discologue.lock_all_checks()
 	Discologue.reset()
 	expect(locked_checks(), [], "a new playthrough")
@@ -579,7 +582,6 @@ func test_locking_what_does_not_exist() -> void:
 	expect(Discologue.unlock_checks_in("nope"), false, "no such Conversation")
 	expect(Discologue.lock_checks_of("nope"), false, "no such Voice")
 	expect(Discologue.unlock_checks_of("nope"), false, "no such Voice")
-	expect(Discologue.lock_checks_of("4"), false, "a Voice that was deleted, though a Check still has it")
 	expect(Discologue.save_data().locked_checks, [], "nothing changed")
 	var errors := listen()
 	expect(Discologue.lock_checks_in(DiscoState.Conversations.pier.Id), true, "a Conversation without any")
@@ -1053,6 +1055,91 @@ func test_a_value_that_the_game_changes_again_before_it_hears_of_it() -> void:
 	Discologue.value_changed.connect(func(_id, _value): Discologue.set_value(ASKED, false), CONNECT_ONE_SHOT)
 	run.choose("lie")
 	expect(heard.slice(0, 3), ["20 = 3.0", "22 = false", "lied " + str({"to": "guard", "times": 1.0})], "only what it is now")
+
+
+func test_conversations_that_start_when_others_end() -> void:
+	const NOTHING: Array[String] = []
+	# As a game does that has one after the other. The second starts the first again.
+	var chain := func(run: DiscoRun):
+		run.ended.connect(func(): Discologue.start(PIER if run.conversation == GATE else GATE))
+	Discologue.conversation_started.connect(chain)
+	Discologue.start(PIER)
+	await get_tree().process_frame
+	var saved := Discologue.save_data()
+	heard.clear()
+
+	Discologue.reset()
+	expect_heard(["pier ended", "gate started", "gate ended", "pier started"], "a reset ends each once")
+	expect(Discologue.get_runs().size(), 0, "and leaves none")
+	await get_tree().process_frame
+	expect_heard(NOTHING, "nothing of them comes later")
+
+	Discologue.start(GATE)
+	heard.clear()
+	Discologue.load_data(saved)
+	expect_heard(["gate ended", "pier started", "pier ended", "gate started", "pier started"], "a saved game")
+	expect(Discologue.get_runs().map(func(run): return run.conversation), [PIER], "has only its own")
+	await get_tree().process_frame
+	expect_heard(["pier at gate"], "which arrives once")
+
+	Discologue.conversation_started.disconnect(chain)
+	Discologue.reset()
+
+
+func test_a_conversation_that_starts_when_the_game_hears_of_a_value() -> void:
+	Discologue.set_value(TRUST, 5)
+	Discologue.start(GATE)
+	await get_tree().process_frame
+	var saved := Discologue.save_data()
+	Discologue.reset()
+	heard.clear()
+	Discologue.value_changed.connect(func(_id, _value): Discologue.start(GATE), CONNECT_ONE_SHOT)
+	Discologue.load_data(saved)
+	expect_heard(["20 = 5.0", "gate started", "gate ended", "gate started"], "the saved one counts")
+	expect(Discologue.get_runs().size(), 1, "and is the only one")
+
+	const ASKED = DiscoState.Conversations.gate.ASKED
+	Discologue.reset()
+	Discologue.set_value(ASKED, true)
+	heard.clear()
+	Discologue.value_changed.connect(func(_id, _value): Discologue.start(GATE), CONNECT_ONE_SHOT)
+	expect(Discologue.start(GATE), null, "it already goes on")
+	expect_heard(["22 = false", "gate started"], "an Auto-reset")
+
+
+func test_another_playthrough_that_begins_while_a_saved_game_is_loaded() -> void:
+	Discologue.start(PIER)
+	Discologue.set_value(TRUST, 5)
+	var other := Discologue.save_data()
+	Discologue.start(GATE)
+	Discologue.set_value(TRUST, 7)
+	var saved := Discologue.save_data()
+	var identifiers := func() -> Array: return Discologue.get_runs().map(func(run): return run.conversation.identifier)
+
+	for signal_name: String in ["value_changed", "conversation_started"]:
+		Discologue.reset()
+		Discologue.connect(signal_name, func(_a, _b = null): Discologue.reset(), CONNECT_ONE_SHOT)
+		Discologue.load_data(saved)
+		expect([Discologue.get_value(TRUST), identifiers.call()], [1.0, []], "a reset at " + signal_name)
+		Discologue.reset()
+		Discologue.connect(signal_name, func(_a, _b = null): Discologue.load_data(other), CONNECT_ONE_SHOT)
+		Discologue.load_data(saved)
+		expect([Discologue.get_value(TRUST), identifiers.call()], [5.0, ["pier"]], "another saved game at " + signal_name)
+
+	Discologue.start(GATE).ended.connect(func(): Discologue.load_data(other), CONNECT_ONE_SHOT)
+	Discologue.load_data(saved)
+	expect([Discologue.get_value(TRUST), identifiers.call()], [5.0, ["pier"]], "another saved game when one ends")
+
+
+func test_signals_of_a_conversation_that_starts_in_a_new_playthrough() -> void:
+	Discologue.set_value(TRUST, 5)
+	var saved := Discologue.save_data()
+	Discologue.reset()
+	Discologue.value_changed.connect(func(_id, _value): Discologue.start(GATE).go_to("gate"), CONNECT_ONE_SHOT)
+	Discologue.load_data(saved)
+	heard.clear()
+	Discologue.get_run(GATE).choose("bribe")
+	expect(heard.slice(0, 2), ["paid " + str({}), "looked_away " + str({})], "all of them arrive")
 
 
 func test_ending_before_the_first_passage() -> void:

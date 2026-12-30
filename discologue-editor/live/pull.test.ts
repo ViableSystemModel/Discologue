@@ -53,6 +53,8 @@ test("a Pull has everything that the editor shows", async () => {
   const portrait = png(8, 8);
   const mara = (await editor.createVoice({ name: "Mara", title: "Pilot", color: "#e6bb62", portrait }))!;
   const gone = (await editor.createVoice({ name: "Gone", color: "#aabbcc" }))!;
+  // Only a Check has it.
+  const rusty = (await editor.createVoice({ name: "Rusty", color: "#ccbbaa" }))!;
   const unused = (await editor.createVoice({ name: "Unused and deleted", color: "#aabbcc" }))!;
   await editor.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId: mara, defaultValue: 1.5, description: "Of Mara.\nIn you." });
   await editor.createStateVariable({ name: "days", type: "number", scope: "global", defaultValue: 3 });
@@ -108,7 +110,7 @@ test("a Pull has everything that the editor shows", async () => {
         }),
         option(newStoredId(), {
           check: {
-            id: newStoredId(), name: "forgotten", passive: true, voiceId: gone, difficulty: 0, failureTargetId: null,
+            id: newStoredId(), name: "forgotten", passive: true, voiceId: rusty, difficulty: 0, failureTargetId: null,
             success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
           },
         }),
@@ -142,6 +144,7 @@ test("a Pull has everything that the editor shows", async () => {
   editor.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => node.id !== deleted) }));
   await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { deletedPassages: [{ id: deleted }] } }));
   await editor.deleteVoice(gone);
+  await editor.deleteVoice(rusty);
   await editor.deleteVoice(unused);
   await editor.deleteStateVariable(old);
   await waitFor(() => expect(editor.open().graph.stateVariables.filter((each) => each.deleted)).toHaveLength(2));
@@ -158,6 +161,7 @@ test("a Pull has everything that the editor shows", async () => {
   expect(game.voices).toEqual([
     { id: mara, name: "Mara", identifier: "mara", title: "Pilot", color: "#e6bb62", portrait: "portraits/mara.png" },
     { id: gone, name: "Gone", identifier: "gone", color: "#aabbcc", deleted: true },
+    { id: rusty, name: "Rusty", identifier: "rusty", color: "#ccbbaa", deleted: true },
   ]);
   expect(new Uint8Array(await readFile(join(folder, "portraits/mara.png")))).toEqual(portrait);
 

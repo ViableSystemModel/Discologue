@@ -221,7 +221,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       {(check) => (
                         <span class="flex flex-wrap items-center gap-x-1.5 pl-3 font-mono text-sm text-bone-200">
                           <Show when={check().succeeded} fallback={<X class="h-3.5 w-3.5" />}><CheckMark class="h-3.5 w-3.5" /></Show>
-                          <span class="font-semibold uppercase" style={{ color: readableAccent(check().voiceColor ?? NO_VOICE_COLOR) }}>{check().voiceName ?? check().name}</span>
+                          <span class="font-semibold wrap-anywhere uppercase" style={{ color: readableAccent(check().voiceColor ?? NO_VOICE_COLOR) }}>{check().voiceName ?? check().name}</span>
                           <span>{check().difficulty}: {check().succeeded ? "Success" : "Failure"}</span>
                           <Show when={check().passive}>
                             <span class="min-w-0 truncate text-bone-400">{check().optionId === undefined ? "before" : "for"} “{check().from || NO_TEXT}”</span>
@@ -273,7 +273,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       <Dices class="h-3.5 w-3.5" />
                       {asked().check.passive ? "Passive " : ""}Check
                     </div>
-                    <div class="font-sans text-lg font-semibold" style={{ color: readableAccent(asked().voice?.color ?? NO_VOICE_COLOR) }}>
+                    <div class="font-sans text-lg font-semibold wrap-anywhere" style={{ color: readableAccent(asked().voice?.color ?? NO_VOICE_COLOR) }}>
                       {asked().voice?.name ?? asked().check.name} · {asked().check.difficulty}
                     </div>
                     <Show when={asked().voice}>
@@ -422,8 +422,8 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                         <Show when={opt().check}>
                                           {(check) => (
                                             <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Check: ${check().name}`}>
-                                              <Dices class="h-3.5 w-3.5" />
-                                              {checkHeading(check(), props.graph.voices)} · {check().difficulty}{check().onceOnly ? " · Once Only" : ""}{check().passive ? " · Passive" : ""}
+                                              <Dices class="h-3.5 w-3.5 shrink-0" />
+                                              <span class="wrap-anywhere">{checkHeading(check(), props.graph.voices)} · {check().difficulty}{check().onceOnly ? " · Once Only" : ""}{check().passive ? " · Passive" : ""}</span>
                                             </span>
                                           )}
                                         </Show>

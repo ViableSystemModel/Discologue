@@ -9,7 +9,7 @@ import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOw
 import {
   readCheck, readOption, readPassage, readStateVariable, readTextUpdates, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
 } from "./dialogue";
-import { lostForGood, RECONNECT, reportConnection } from "./connection";
+import { lostForGood, neverConnected, RECONNECT, reportConnection } from "./connection";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
@@ -320,7 +320,7 @@ export function openConversation(
     }))
     .onConnectError(guard((_ctx, error, nextAttempt) => {
       reportConnection(error);
-      if (!closed && nextAttempt === undefined) on.error(`SpacetimeDB connection failed: ${error.message}`);
+      if (!closed && nextAttempt === undefined) on.error(watching ? lostForGood(error) : neverConnected(error));
     }))
     .build();
 

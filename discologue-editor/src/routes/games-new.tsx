@@ -66,7 +66,7 @@ export default function NewGamePage() {
 
           <div class="flex items-center justify-between gap-3 pt-1">
             <span class="font-mono text-xs text-bone-400">
-              {workspace.ready() ? "Connected to SpacetimeDB" : "Connecting to SpacetimeDB…"}
+              {workspace.connection()}
             </span>
             <Button
               type="submit"

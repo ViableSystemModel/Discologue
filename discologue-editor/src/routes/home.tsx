@@ -22,7 +22,7 @@ export default function LandingPage() {
 
   /** With their current names, and without any that can't be opened any more. */
   const hydratedRecents = createMemo(() => {
-    if (!workspace.ready()) return recents().map((item) => ({ ...item, gameName: item.gameName ?? "Game" }));
+    if (!workspace.loaded()) return recents().map((item) => ({ ...item, gameName: item.gameName ?? "Game" }));
     return recents().flatMap((item) => {
       const live = workspace.conversations().find((c) => String(c.conversationId) === item.conversationId);
       if (!live) return [];
@@ -157,7 +157,7 @@ export default function LandingPage() {
             </div>
             <Show
               when={workspace.games().length > 0}
-              fallback={<p class="text-sm text-bone-400">No games yet.</p>}
+              fallback={<p class="text-sm text-bone-400">{workspace.loaded() ? "No games yet." : ""}</p>}
             >
               <ul class="flex flex-col gap-1.5">
                 <For each={workspace.games()}>
@@ -190,7 +190,7 @@ export default function LandingPage() {
             </div>
             <Show
               when={myTeams().length > 0}
-              fallback={<p class="text-sm text-bone-400">No teams yet.</p>}
+              fallback={<p class="text-sm text-bone-400">{workspace.loaded() ? "No teams yet." : ""}</p>}
             >
               <ul class="flex flex-col gap-1.5">
                 <For each={myTeams()}>

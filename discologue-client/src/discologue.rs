@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use discologue_rules::{Attempt, CheckResult, Conversation, Game, Place, Value, Values, Visit};
@@ -81,12 +81,22 @@ impl Discologue {
             push_error(&["This Conversation is empty. Load one from a .disco file.".to_variant()]);
             return None;
         };
-        if Self::get_run(this.clone(), Some(conversation.clone())).is_some() {
-            push_error(&[format!("The Conversation \"{}\" is already going on.", content.identifier).to_variant()]);
+        let is_going_on = |this: &Gd<Self>| {
+            let found = this.bind().run_of(&content.id).is_some();
+            if found {
+                push_error(&[format!("The Conversation \"{}\" is already going on.", content.identifier).to_variant()]);
+            }
+            found
+        };
+        if is_going_on(&this) {
             return None;
         }
         this.bind_mut().library().add(&conversation, &content);
         Self::change(&mut this, |_, values| values.start(&content));
+        // The game may have started it itself when it heard of a value that Auto-reset put back.
+        if is_going_on(&this) {
+            return None;
+        }
         let at = Place::toward(&content.start_node_id);
         Some(Self::begin(&mut this, conversation, content, at, false))
     }
@@ -95,7 +105,7 @@ impl Discologue {
     #[func(gd_self)]
     pub fn get_run(this: Gd<Self>, conversation: Option<Gd<DiscoConversation>>) -> Option<Gd<DiscoRun>> {
         let content = conversation?.bind().content.clone()?;
-        this.bind().runs.iter().find(|run| run.bind().content().id == content.id).cloned()
+        this.bind().run_of(&content.id)
     }
 
     /// Every Conversation that's going on.
@@ -210,8 +220,8 @@ impl Discologue {
         Self::set_locks_of(&mut this, &voice_id, false)
     }
 
-    /// For a new playthrough: ends every Conversation, puts every value back at its default, forgets
-    /// how Checks went, and unlocks them all.
+    /// For a new playthrough: ends every Conversation, also those that the game starts when it hears of
+    /// that, puts every value back at its default, forgets how Checks went, and unlocks them all.
     #[func(gd_self)]
     pub fn reset(mut this: Gd<Self>) {
         Self::replace(&mut this, Values::default());
@@ -242,16 +252,22 @@ impl Discologue {
         }
     }
 
-    /// Goes back to what `save_data()` gave. Ends the Conversations that are going on, and starts
-    /// those of the saved game. Gives false, and changes nothing, when the data isn't from there.
+    /// Goes back to what `save_data()` gave. Ends the Conversations that are going on, as `reset()`
+    /// does, and starts those of the saved game. Gives false, and changes nothing, when the data isn't from there.
     #[func(gd_self)]
     pub fn load_data(mut this: Gd<Self>, data: VarDictionary) -> bool {
         let Some((values, places)) = parse(&data) else {
             push_error(&["This isn't a saved game that this version of the Discologue plugin can load.".to_variant()]);
             return false;
         };
-        Self::replace(&mut this, values);
+        let playthrough = Self::replace(&mut this, values);
         for (id, place) in places {
+            // The game may have started it when it heard of a value. The saved one counts.
+            Self::end_all(&mut this, playthrough, |run| run.content().id == id);
+            // Whatever the game hears of, it may begin yet another playthrough.
+            if this.bind().playthrough != playthrough {
+                break;
+            }
             let found = this.bind_mut().library().conversations.get(&id).cloned();
             let content = found.as_ref().and_then(|conversation| conversation.bind().content.clone());
             match (found, content) {
@@ -368,8 +384,8 @@ impl Discologue {
 
     fn set_locks_of(this: &mut Gd<Self>, voice_id: &GString, locked: bool) -> bool {
         let id = voice_id.to_string();
-        // One that was deleted isn't in every file, and has no constant in `DiscoState`.
-        if this.bind_mut().library().game.voice(&id).is_none_or(|voice| voice.deleted) {
+        // One that was deleted counts while something still has it. The files have it until then.
+        if this.bind_mut().library().game.voice(&id).is_none() {
             return refuse_unknown("Voice", &id);
         }
         Self::set_locks(this, locked, |check| check.voice_id.as_ref() == Some(&id));
@@ -409,13 +425,32 @@ impl Discologue {
         self.playthrough
     }
 
-    fn replace(this: &mut Gd<Self>, new: Values) {
+    fn run_of(&self, conversation_id: &str) -> Option<Gd<DiscoRun>> {
+        self.runs.iter().find(|run| run.bind().content().id == conversation_id).cloned()
+    }
+
+    /// Begins another playthrough, and gives its number. If the game begins one itself when it hears
+    /// that a Conversation ended, that's the one that counts.
+    fn replace(this: &mut Gd<Self>, new: Values) -> u64 {
         this.bind_mut().playthrough += 1;
-        let runs = this.bind().runs.clone();
-        for run in runs {
-            DiscoRun::end(run);
+        let playthrough = this.bind().playthrough;
+        Self::end_all(this, playthrough, |_| true);
+        if this.bind().playthrough == playthrough {
+            Self::change(this, |_, values| *values = new);
         }
-        Self::change(this, |_, values| *values = new);
+        playthrough
+    }
+
+    /// Also those that the game starts meanwhile, unless it begins another playthrough.
+    fn end_all(this: &mut Gd<Self>, playthrough: u64, fits: impl Fn(&DiscoRun) -> bool) {
+        let mut ended = HashSet::new();
+        while this.bind().playthrough == playthrough {
+            let next = this.bind().runs.iter().find(|run| fits(&run.bind())).cloned();
+            let Some(run) = next else { break };
+            let is_first_time = ended.insert(run.bind().content().id.clone());
+            // A game that starts one whenever another ends would otherwise go on forever.
+            if is_first_time { DiscoRun::end(run) } else { DiscoRun::stop(&run) }
+        }
     }
 
     fn begin(this: &mut Gd<Self>, conversation: Gd<DiscoConversation>, content: Arc<Conversation>, at: Place, loaded: bool) -> Gd<DiscoRun> {
