@@ -3,6 +3,7 @@ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { Database, Eye, EyeOff, Filter, Lock, Radio, Repeat, RotateCcw, Undo2 } from "@lucide/solid";
 import { type ConversationGraph, buildVariableMap, formatCondition, formatMutationSummary } from "~/domain/schema";
 import type { Action } from "~/input/actions";
+import { type Bindings, isMac, titled } from "~/input/bindings";
 import type { Beat, Look } from "~/playtest/rules";
 import { Portrait } from "./Portrait";
 
@@ -16,6 +17,7 @@ interface PlaytestPanelProps {
   onGoBackTo: (index: number) => void;
   onJump: (passageId: string) => void;
   onAction: (action: Action) => void;
+  bindings: Bindings;
 }
 
 const SMALL_BUTTON = "inline-flex max-[720px]:min-h-10 items-center gap-1 rounded-[2px] border border-bone-300/20 bg-ink-850 px-2.5 py-1 font-mono text-sm text-bone-200 transition hover:border-brass-400/50 hover:text-bone-100";
@@ -60,9 +62,11 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
     },
   );
 
+  const withHint = (label: string, action: Action) => titled(props.bindings, label, action, isMac());
+
   const backButton = () => (
     <Show when={props.path.length > 0}>
-      <button type="button" class={SMALL_BUTTON} title="Take back the last choice, with everything it changed" onClick={() => props.onAction("undoChoice")}>
+      <button type="button" class={SMALL_BUTTON} title={withHint("Take back the last choice, with everything it changed", "undoChoice")} onClick={() => props.onAction("undoChoice")}>
         <Undo2 class="h-3.5 w-3.5" />
         Back
       </button>
@@ -138,7 +142,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           <button
             type="button"
             class={SMALL_BUTTON}
-            title="Like the player coming back later: keeps every value, except those set to Auto-reset"
+            title={withHint("Like the player coming back later: keeps every value, except those set to Auto-reset", "playAgain")}
             onClick={() => props.onAction("playAgain")}
           >
             <Repeat class="h-3.5 w-3.5" />
@@ -147,7 +151,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           <button
             type="button"
             class={SMALL_BUTTON}
-            title="A new playthrough: every value goes back to its default"
+            title={withHint("A new playthrough: every value goes back to its default", "restartPlaytest")}
             onClick={() => props.onAction("restartPlaytest")}
           >
             <RotateCcw class="h-3.5 w-3.5" />

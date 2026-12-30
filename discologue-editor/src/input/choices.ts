@@ -38,6 +38,12 @@ export function clashesWith(bindings: Bindings, action: Action, input: Input): U
     bindings[other].filter((each) => clash(each, input)).map((each) => ({ action: other, input: each })));
 }
 
+/** Whether an action has an input already, next to the one that's being replaced. */
+export function hasAlready(bindings: Bindings, action: Action, input: Input, instead?: Input): boolean {
+  const [combo] = input.split("@");
+  return input === instead || bindings[action].some((each) => each !== instead && (each === input || each === combo));
+}
+
 /** Puts an action back to its defaults, except for those that another action was given. */
 export function resetAction(choices: Choices, action: Action): Choices {
   const { [action]: _, ...others } = choices;

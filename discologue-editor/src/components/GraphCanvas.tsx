@@ -36,8 +36,9 @@ import type { Canvas, CanvasState } from "~/canvas/canvas";
 import { linkCurve } from "~/canvas/view";
 import { guard } from "~/errors/errors";
 import type { Action } from "~/input/actions";
-import { type Bindings, describeInput } from "~/input/bindings";
-import type { EditorInput, Held, Point, Target } from "~/input/input";
+import { type Bindings, isMac, titled, waysTo } from "~/input/bindings";
+import { followPointers } from "~/input/dom";
+import type { EditorInput } from "~/input/input";
 import { Portrait } from "./Portrait";
 import { Input } from "~/components/ui/input";
 import { PresenceAvatars } from "./PresenceAvatars";
@@ -73,22 +74,6 @@ interface Drawn {
   /** The dots of its Response Options, by their ids. */
   outY: Record<string, number>;
 }
-
-/** What a pointer or the keyboard's focus is on. Nothing when it's a control of its own. */
-export function targetOf(element: EventTarget | null): Target | undefined {
-  if (!(element instanceof Element)) return undefined;
-  const { nodeId: cardId } = element.closest<HTMLElement>("[data-node-id]")?.dataset ?? {};
-  const dot = element.closest<HTMLElement>("[data-dot]");
-  if (dot) return { on: "dot", cardId, optionId: dot.dataset.dot };
-  if (element.closest("button, a, input, [data-control]")) return undefined;
-  if (cardId !== undefined) return { on: "card", cardId };
-  const line = element.closest<SVGElement>("[data-line]")?.dataset;
-  if (line) return { on: "line", cardId: line.line, optionId: line.option };
-  return { on: "background" };
-}
-
-export const heldKeys = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): Held =>
-  ({ mod: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey });
 
 export function GraphCanvas(props: GraphCanvasProps) {
   let containerRef: HTMLDivElement | undefined;
@@ -174,37 +159,18 @@ export function GraphCanvas(props: GraphCanvasProps) {
     props.canvas.show(nodes.map(({ id, position }) => ({ id, position, height: sizes.get(id)?.height })));
   });
 
-  const pointIn = (e: { clientX: number; clientY: number }): Point => {
-    const { left, top } = containerRef!.getBoundingClientRect();
-    return { x: e.clientX - left, y: e.clientY - top };
-  };
-
   onSettled(() => {
     const container = containerRef!;
     const sizeUp = () => props.canvas.resize({ width: container.clientWidth, height: container.clientHeight });
     const observer = new ResizeObserver(guard(sizeUp));
     observer.observe(container);
     sizeUp();
-    const onWheel = guard((e: WheelEvent) => {
-      e.preventDefault();
-      // Some browsers count in lines, of which a notch of the wheel is three.
-      const unit = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 33;
-      props.input.scroll(pointIn(e), { x: e.deltaX * unit, y: e.deltaY * unit }, heldKeys(e));
-    });
-    container.addEventListener("wheel", onWheel, { passive: false });
+    const unfollow = followPointers(container, props.input);
     return () => {
       observer.disconnect();
-      container.removeEventListener("wheel", onWheel);
+      unfollow();
     };
   });
-
-  const handlePointerDown = (e: PointerEvent) => {
-    const on = targetOf(e.target);
-    if (!on) return;
-    // Follows it from here on, also outside the canvas or when what it's on goes away.
-    try { containerRef?.setPointerCapture(e.pointerId); } catch { /* It's gone already. */ }
-    props.input.down({ id: e.pointerId, touch: e.pointerType === "touch", button: e.button, at: pointIn(e), held: heldKeys(e) }, on);
-  };
 
   // Compute all active splines
   const edges = createMemo(() => {
@@ -285,15 +251,13 @@ export function GraphCanvas(props: GraphCanvasProps) {
     return { ...linkCurve(start, end), color: voiceMap().get(node.voiceId ?? "")?.color ?? "#cfc5b0", snapped: Boolean(target) };
   });
 
-  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-  /** How to do something, for people with a mouse or keyboard. */
-  const waysTo = (action: Action) =>
-    props.bindings[action].filter((input) => !/Tap|Touch|Long|Pinch|Middle/.test(input)).map((input) => describeInput(input, mac)).join(" or ");
+  const mac = isMac();
+  const hint = (action: Action) => waysTo(props.bindings, action, mac);
+  const withHint = (label: string, action: Action) => titled(props.bindings, label, action, mac);
   const applyZoom = () => {
     const percent = Number(zoomInput().replace(/%/g, "").trim());
     if (percent) props.canvas.zoomTo(percent / 100);
   };
-  const titled = (label: string, action: Action) => (waysTo(action) ? `${label} (${waysTo(action)})` : label);
 
   return (
     <div
@@ -305,13 +269,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
         "background-position": `0 0, ${view().x % (28 * view().zoom)}px ${view().y % (28 * view().zoom)}px`,
         "background-size": `100% 100%, ${28 * view().zoom}px ${28 * view().zoom}px`,
       }}
-      onPointerDown={handlePointerDown}
-      onPointerMove={(e) => props.input.move(e.pointerId, pointIn(e))}
-      onPointerUp={(e) => props.input.up(e.pointerId, pointIn(e))}
-      onPointerCancel={(e) => props.input.lost(e.pointerId)}
-      // Or else the browser starts scrolling by itself.
-      onMouseDown={(e) => { if (e.button === 1) e.preventDefault(); }}
-      onContextMenu={(e) => e.preventDefault()}
     >
       <Show when={selectionBox()}>
         {(box) => (
@@ -691,8 +648,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
                               }}
                               title={
                                 hasLink()
-                                  ? `Linked to ${targetTitle()} — drag to relink`
-                                  : "Drag to another passage to link"
+                                  ? `Linked to ${targetTitle()} — relink: ${hint("drawLink")}`
+                                  : `Link to another passage: ${hint("drawLink")}`
                               }
                             />
 
@@ -752,7 +709,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
             <button
               type="button"
               class="flex h-8 items-center rounded-[2px] px-2.5 text-vermilion-400 transition hover:bg-ink-750 pointer-coarse:h-11"
-              title={titled("Delete the selected Passages", "deleteSelected")}
+              title={withHint("Delete the selected Passages", "deleteSelected")}
               onClick={() => props.onAction("deleteSelected")}
             >
               Delete
@@ -770,14 +727,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
       {/* Subtle onboarding watermark bottom-right above toolbar */}
       <div class="pointer-events-none absolute right-4 bottom-16 z-20 hidden items-center gap-2.5 font-mono text-sm tracking-wide text-bone-400 2xl:flex">
-        <span>Move the view: {waysTo("moveView")}</span>
+        <span>Move the view: {hint("moveView")}</span>
         <span>·</span>
-        <span>Zoom: {waysTo("scrollZoom")}</span>
+        <span>Zoom: {hint("scrollZoom")}</span>
         <span>·</span>
         <Show when={props.canWrite} fallback={<span>Read only</span>}>
-          <span>Drag option dots to link</span>
+          <span>Link option dots: {hint("drawLink")}</span>
           <span>·</span>
-          <span>Add a Passage: {waysTo("createHere")}</span>
+          <span>Add a Passage: {hint("createHere")}</span>
         </Show>
       </div>
 
@@ -791,7 +748,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <button
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-[2px] text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
-          title="Zoom out"
+          title={withHint("Zoom out", "zoomOut")}
           aria-label="Zoom out"
           onClick={() => props.onAction("zoomOut")}
         >
@@ -811,7 +768,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <button
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-[2px] text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
-          title="Zoom in"
+          title={withHint("Zoom in", "zoomIn")}
           aria-label="Zoom in"
           onClick={() => props.onAction("zoomIn")}
         >
@@ -821,7 +778,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <button
           type="button"
           class="flex h-8 items-center gap-1.5 rounded-[2px] px-2.5 font-mono text-sm text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
-          title={titled("Fit everything in view", "fitView")}
+          title={withHint("Fit everything in view", "fitView")}
           onClick={() => props.onAction("fitView")}
         >
           <Maximize2 class="h-3.5 w-3.5" />
@@ -831,7 +788,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <button
           type="button"
           class="flex h-8 items-center gap-1.5 rounded-[2px] px-2.5 font-mono text-sm text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
-          title="Auto-arrange passages left to right"
+          title={withHint("Auto-arrange passages left to right", "autoLayout")}
           onClick={() => props.onAction("autoLayout")}
         >
           <LayoutGrid class="h-3.5 w-3.5" />
@@ -841,7 +798,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <button
           type="button"
           class="flex h-8 items-center gap-1.5 rounded-[2px] bg-brass-500/22 px-3 font-mono text-sm font-medium text-brass-400 transition hover:bg-brass-500/32"
-          title="Add a new passage node"
+          title={withHint("Add a new passage node", "addPassage")}
           onClick={() => props.onAction("addPassage")}
         >
           <Plus class="h-3.5 w-3.5" />
