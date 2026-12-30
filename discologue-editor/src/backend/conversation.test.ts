@@ -154,4 +154,13 @@ it("applies each text's updates in the order they were made, however they're hel
   await settle();
   expect(texts()).toEqual([["harbor", "wait"], ["fog"]]);
   expect(appliedOf(later)).toEqual(inOrder(later));
+
+  // One that can't be read doesn't stop those that come after it.
+  const queued = vi.spyOn(globalThis, "queueMicrotask").mockImplementationOnce((work) => expect(work).toThrow());
+  connection.db.passageText.insert({ ...later[0], updateId: 14n, update: new Uint8Array([255]) });
+  expect(queued).toHaveBeenCalled();
+  queued.mockRestore();
+  connection.db.passageText.insert(...typing("rain", 15n, undefined, 2n));
+  await settle();
+  expect(texts()[1][0]).toContain("rain");
 });

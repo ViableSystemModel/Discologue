@@ -318,8 +318,10 @@ export function openConversation(
       // Without a session yet, it reads them all when it starts.
       if (!editing || arrived.push(row) > 1) return;
       queueMicrotask(() => {
-        receiveTexts(arrived);
+        const rows = arrived;
+        // First, so that one that can't be read doesn't hold up those after it.
         arrived = [];
+        receiveTexts(rows);
       });
     });
   };
