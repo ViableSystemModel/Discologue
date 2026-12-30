@@ -1,3 +1,4 @@
+import { report } from "../errors/errors";
 import type { DbConnection } from "../spacetime_bindings";
 
 /** How someone wants other Developers to see them. */
@@ -7,5 +8,5 @@ export type Profile = { displayName?: string; imageUrl?: string };
 export function sendProfile(conn: DbConnection, profile: Profile) {
   void conn.reducers
     .setProfile({ displayName: profile.displayName, imageUrl: profile.imageUrl })
-    .catch((error: unknown) => console.warn("Could not update your name:", error));
+    .catch(report);
 }

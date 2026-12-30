@@ -1,4 +1,5 @@
 import type { Scene } from "../domain/schema";
+import { guard } from "../errors/errors";
 import {
   type Cell, type Content, type Edit, type OptionRecord, type PassageRecord, applyEdits, createSceneReader, editsBetween, optionsOf, readCell, same, sameCell,
 } from "./content";
@@ -76,10 +77,10 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     shown = undefined;
     if (telling || closed) return;
     telling = true;
-    queueMicrotask(() => {
+    queueMicrotask(guard(() => {
       telling = false;
       if (!closed) on.changed();
-    });
+    }));
   };
 
   const texts = createTexts(changed);
@@ -152,7 +153,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   const sendSoon = (typing: boolean) => {
     clearTimeout(sendTimer);
     sendTimer = undefined;
-    if (typing) sendTimer = setTimeout(send, TYPING_PAUSE_MS);
+    if (typing) sendTimer = setTimeout(guard(send), TYPING_PAUSE_MS);
     else send();
   };
 
@@ -395,10 +396,10 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         paused = false;
         send();
       } else {
-        pauseTimer = setTimeout(() => {
+        pauseTimer = setTimeout(guard(() => {
           paused = true;
           changed();
-        }, OFFLINE_GRACE_MS);
+        }), OFFLINE_GRACE_MS);
       }
       changed();
     },

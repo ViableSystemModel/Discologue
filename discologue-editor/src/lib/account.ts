@@ -2,6 +2,7 @@ import { createMemo } from "solid-js";
 import { useAuth, useUser } from "clerk-solidjs";
 import { useAuthToken } from "~/app";
 import type { Profile } from "~/backend/profile";
+import { ExpectedError } from "~/errors/errors";
 
 export type Account =
   | { status: "loading" }
@@ -36,7 +37,7 @@ export function useAccount() {
   /** For reconnecting after a while, as each token only works for a short time. */
   const freshToken = async () => {
     const current = await auth.getToken();
-    if (!current) throw new Error("You're signed out.");
+    if (!current) throw new ExpectedError("You're signed out.");
     return current;
   };
 

@@ -10,6 +10,7 @@ import { ErrorNote, StatusNote } from "~/components/StatusNote";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
+import { guard } from "~/errors/errors";
 import { createTask } from "~/lib/task";
 import { useWorkspace } from "~/lib/workspace";
 import type { MyTeamMember, TeamRole } from "~/spacetime_bindings/types";
@@ -254,7 +255,7 @@ function InviteSection(props: { teamId: bigint; workspace: Workspace }) {
     try {
       await navigator.clipboard.writeText(inviteUrl(token));
       setCopiedId(inviteId);
-      window.setTimeout(() => setCopiedId((current) => (current === inviteId ? null : current)), 2000);
+      window.setTimeout(guard(() => setCopiedId((current) => (current === inviteId ? null : current))), 2000);
     } catch {
       task.fail(`Copy it yourself: ${inviteUrl(token)}`);
     }

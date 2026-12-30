@@ -2,6 +2,7 @@ import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Profile } from "~/backend/profile";
 import { server } from "~/backend/server";
 import { connectWorkspace, EMPTY_WORKSPACE, type Workspace, type WorkspaceSession } from "~/backend/workspace";
+import { ExpectedError } from "~/errors/errors";
 import { useAccount } from "./account";
 
 /** The signed-in person's Games, Teams and Conversations, kept live while the page is open. */
@@ -48,7 +49,7 @@ export function useWorkspace() {
     error,
     /** Asks the server to change something. Rejects with its reason if it refuses. */
     run: async (ask: (reducers: WorkspaceSession["reducers"]) => Promise<void>) => {
-      if (!session) throw new Error("Sign in and wait for SpacetimeDB to connect.");
+      if (!session) throw new ExpectedError("Sign in and wait for SpacetimeDB to connect.");
       await ask(session.reducers);
     },
   };

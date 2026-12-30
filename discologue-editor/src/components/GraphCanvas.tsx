@@ -34,6 +34,7 @@ import {
 import { NODE_WIDTH } from "~/domain/layout";
 import type { Canvas, CanvasState } from "~/canvas/canvas";
 import { linkCurve } from "~/canvas/view";
+import { guard } from "~/errors/errors";
 import type { Action } from "~/input/actions";
 import { type Bindings, describeInput } from "~/input/bindings";
 import type { EditorInput, Held, Point, Target } from "~/input/input";
@@ -153,10 +154,10 @@ export function GraphCanvas(props: GraphCanvasProps) {
   let measuring: number | undefined;
   const measureSoon = () => {
     if (measuring !== undefined) return;
-    measuring = requestAnimationFrame(() => {
+    measuring = requestAnimationFrame(guard(() => {
       measuring = undefined;
       measure();
-    });
+    }));
   };
   const resized = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measureSoon);
   onCleanup(() => {
@@ -181,15 +182,15 @@ export function GraphCanvas(props: GraphCanvasProps) {
   onSettled(() => {
     const container = containerRef!;
     const sizeUp = () => props.canvas.resize({ width: container.clientWidth, height: container.clientHeight });
-    const observer = new ResizeObserver(sizeUp);
+    const observer = new ResizeObserver(guard(sizeUp));
     observer.observe(container);
     sizeUp();
-    const onWheel = (e: WheelEvent) => {
+    const onWheel = guard((e: WheelEvent) => {
       e.preventDefault();
       // Some browsers count in lines, of which a notch of the wheel is three.
       const unit = e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? 1 : 33;
       props.input.scroll(pointIn(e), { x: e.deltaX * unit, y: e.deltaY * unit }, heldKeys(e));
-    };
+    });
     container.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       observer.disconnect();
@@ -799,7 +800,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <Show when={editingZoom()} fallback={<span class="min-w-[58px] cursor-text max-[720px]:hidden text-center font-mono text-sm text-bone-100" onDblClick={() => {
           setZoomInput(String(Math.round(view().zoom * 100)));
           setEditingZoom(true);
-          requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-zoom-input]")?.select());
+          requestAnimationFrame(guard(() => document.querySelector<HTMLInputElement>("[data-zoom-input]")?.select()));
         }} title="Double-click to edit zoom percentage">{Math.round(view().zoom * 100)}%</span>}>
           <Input data-zoom-input type="text" inputmode="numeric" aria-label="Zoom percentage" class="h-8 w-[58px] rounded-[2px] border-brass-400 bg-ink-800 px-1 text-center font-mono text-sm text-bone-100 outline-none" value={zoomInput()} onValueChange={(value) => setZoomInput(value)} onKeyDown={(e) => {
             e.stopPropagation();

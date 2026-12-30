@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { report } from "~/errors/errors";
 
 export type TaskStatus = { kind: "error" | "success"; text: string };
 
@@ -20,6 +21,7 @@ export function createTask() {
         setStatus({ kind: "success", text: success });
         return true;
       } catch (error) {
+        report(error);
         setStatus({ kind: "error", text: error instanceof Error ? error.message : String(error) });
         return false;
       } finally {

@@ -1,3 +1,5 @@
+import { ExpectedError } from "~/errors/errors";
+
 /** The server refuses anything over 256 by 512 pixels or 100 KB. Nothing shows portraits larger. */
 const MAX_HEIGHT = 256;
 const MAX_WIDTH = 512;
@@ -6,7 +8,7 @@ const MAX_BYTES = 100_000;
 /** Shrinks a picture until it's small enough for everyone in a Game to download. */
 export async function shrinkPortrait(picture: Blob): Promise<Uint8Array<ArrayBuffer>> {
   const bitmap = await createImageBitmap(picture).catch(() => {
-    throw new Error("This file isn't a picture that your browser can read.");
+    throw new ExpectedError("This file isn't a picture that your browser can read.");
   });
   try {
     const scale = Math.min(1, MAX_HEIGHT / bitmap.height, MAX_WIDTH / bitmap.width);
@@ -14,7 +16,7 @@ export async function shrinkPortrait(picture: Blob): Promise<Uint8Array<ArrayBuf
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
     canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Your browser couldn't shrink this picture.");
+    if (!context) throw new ExpectedError("Your browser couldn't shrink this picture.");
     context.imageSmoothingQuality = "high";
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
 
@@ -25,7 +27,7 @@ export async function shrinkPortrait(picture: Blob): Promise<Uint8Array<ArrayBuf
         if (blob?.type === type && blob.size <= MAX_BYTES) return new Uint8Array(await blob.arrayBuffer());
       }
     }
-    throw new Error("This picture couldn't be made small enough.");
+    throw new ExpectedError("This picture couldn't be made small enough.");
   } finally {
     bitmap.close();
   }

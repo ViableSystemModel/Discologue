@@ -2,6 +2,7 @@ import type { ConversationGraph, Definitions, Scene, StateValue, StateVariableSc
 import { EMPTY_GRAPH } from "../domain/seed";
 import type { Content } from "../editing/content";
 import { type EditingSession, type EditingStatus, Interrupted, createEditingSession } from "../editing/session";
+import { ExpectedError, guard, report } from "../errors/errors";
 import { DbConnection } from "../spacetime_bindings";
 import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
 import {
@@ -167,11 +168,14 @@ export function openConversation(
       for (const id of unread) loadedTexts.set(id, false);
       connection
         .subscriptionBuilder()
-        .onApplied(() => {
+        .onApplied(guard(() => {
           for (const id of unread) loadedTexts.set(id, true);
           scheduleSync();
-        })
-        .onError((ctx) => on.error(`Could not load passage text: ${ctx.event?.message ?? "unknown error"}`))
+        }))
+        .onError(guard((ctx) => {
+          on.error(`Could not load passage text: ${ctx.event?.message ?? "unknown error"}`);
+          report(ctx.event);
+        }))
         .subscribe(unread.map((id) => `SELECT * FROM passage_text(${id})`));
     }
     // Showing a Passage before its text would let someone type over what they can't see. One that
@@ -212,7 +216,9 @@ export function openConversation(
     save: async (edits, texts) => {
       const all = [...edits.map(storeEdit), ...texts.map(storeTextUpdate)];
       await connection.reducers.editConversation({ conversationId, edits: all }).catch((error: unknown) => {
-        throw error instanceof Error && LOST_CALLS.includes(error.name) ? new Interrupted() : error;
+        if (error instanceof Error && LOST_CALLS.includes(error.name)) throw new Interrupted();
+        report(error);
+        throw error;
       });
       // The rows are here by now, but may not have been passed on yet.
       if (syncing && !closed) sync();
@@ -230,13 +236,13 @@ export function openConversation(
   const scheduleSync = () => {
     if (syncing) return;
     syncing = true;
-    queueMicrotask(() => {
+    queueMicrotask(guard(() => {
       syncing = false;
       if (!closed) sync();
-    });
+    }));
   };
 
-  const emitPresence = () => {
+  const emitPresence = guard(() => {
     if (closed) return;
     const mine = connection.connectionId.toHexString();
     on.presence([...connection.db.conversationPresence.iter()].flatMap((row) => {
@@ -250,7 +256,7 @@ export function openConversation(
         color: PRESENCE_COLORS[parseInt(sessionId.slice(-2), 16) % PRESENCE_COLORS.length],
       }];
     }));
-  };
+  });
 
   const connection: DbConnection = DbConnection.builder()
     .withUri(target.uri)
@@ -258,13 +264,13 @@ export function openConversation(
     .withToken(target.token)
     .withAutomaticReconnect({ minDelayMs: 500, maxDelayMs: 5000 })
     .withTokenProvider(target.freshToken ?? (async () => target.token))
-    .onConnect((conn) => {
+    .onConnect(guard((conn) => {
       connected = true;
       sendProfile(conn, profile);
       conn
         .subscriptionBuilder()
         // Again after each reconnect, once everything is up to date.
-        .onApplied(() => {
+        .onApplied(guard(() => {
           if (!watching) watch(conn);
           watching = true;
           sync();
@@ -273,8 +279,11 @@ export function openConversation(
           publishPlace();
           emitPresence();
           on.error("");
-        })
-        .onError((ctx) => on.error(`SpacetimeDB subscription failed: ${ctx.event?.message ?? "unknown error"}`))
+        }))
+        .onError(guard((ctx) => {
+          on.error(`SpacetimeDB subscription failed: ${ctx.event?.message ?? "unknown error"}`);
+          report(ctx.event);
+        }))
         .subscribe([
           `SELECT * FROM open_conversation(${conversationId})`,
           `SELECT * FROM conversation_passages(${conversationId})`,
@@ -284,18 +293,18 @@ export function openConversation(
           `SELECT * FROM conversation_state_variables(${conversationId})`,
           `SELECT * FROM conversation_presence(${conversationId})`,
         ]);
-    })
-    .onDisconnect((_ctx, error, nextAttempt) => {
+    }))
+    .onDisconnect(guard((_ctx, error, nextAttempt) => {
       if (closed) return;
       editing?.setConnected(false);
       on.presence([]);
       if (nextAttempt === undefined) {
         on.error(`The connection was lost${error ? ` (${error.message})` : ""}. Reload the page to go on.`);
       }
-    })
-    .onConnectError((_ctx, error, nextAttempt) => {
+    }))
+    .onConnectError(guard((_ctx, error, nextAttempt) => {
       if (!closed && nextAttempt === undefined) on.error(`SpacetimeDB connection failed: ${error.message}`);
-    })
+    }))
     .build();
 
   const watch = (conn: DbConnection) => {
@@ -314,16 +323,16 @@ export function openConversation(
     conn.db.conversationPresence.onDelete(emitPresence);
     // One message can bring many, which the SDK announces one at a time.
     let arrived: PassageText[] = [];
-    conn.db.passageText.onInsert((_ctx, row) => {
+    conn.db.passageText.onInsert(guard((_ctx, row: PassageText) => {
       // Without a session yet, it reads them all when it starts.
       if (!editing || arrived.push(row) > 1) return;
-      queueMicrotask(() => {
+      queueMicrotask(guard(() => {
         const rows = arrived;
         // First, so that one that can't be read doesn't hold up those after it.
         arrived = [];
         receiveTexts(rows);
-      });
-    });
+      }));
+    }));
   };
 
   const canWrite = () => info?.access.tag === "Write";
@@ -336,15 +345,16 @@ export function openConversation(
     if (closed || phase !== "open" || next === lastPlace) return;
     if (place && !mayShow(place)) return;
     lastPlace = next;
-    connection.reducers.publishPresence({ conversationId, place: place && storePlace(place) }).catch(() => {
+    connection.reducers.publishPresence({ conversationId, place: place && storePlace(place) }).catch((error: unknown) => {
       // Only decoration for others. Try again the next time they move.
       lastPlace = "";
+      report(error);
     });
   };
 
   /** Changes to what the whole Game shares, or to the Conversation's own State Variables. */
   const define = async (change: (gameId: bigint) => Promise<void>) => {
-    if (closed || phase !== "open" || !info) throw new Error("The Conversation isn't open.");
+    if (closed || phase !== "open" || !info) throw new ExpectedError("The Conversation isn't open.");
     await change(info.gameId);
   };
 
@@ -416,10 +426,10 @@ export function openConversation(
     close: () => {
       closed = true;
       const giveUp = new Promise((resolve) => setTimeout(resolve, LAST_SAVE_MS));
-      void Promise.race([editing?.flush(), giveUp]).then(() => {
+      void Promise.race([editing?.flush(), giveUp]).then(guard(() => {
         editing?.close();
         connection.disconnect();
-      });
+      }));
     },
   };
 }
@@ -441,7 +451,7 @@ function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVa
     case "global": return { tag: "Game" };
     case "conversation": return { tag: "Conversation", value: conversationId };
     case "character":
-      if (!variable.voiceId) throw new Error("Pick the Voice it belongs to.");
+      if (!variable.voiceId) throw new ExpectedError("Pick the Voice it belongs to.");
       return { tag: "Voice", value: BigInt(variable.voiceId) };
   }
 }

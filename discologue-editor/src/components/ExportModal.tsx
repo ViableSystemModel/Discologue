@@ -2,6 +2,7 @@ import { createSignal, Show } from "solid-js";
 import { Check, Copy, Download, X } from "@lucide/solid";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog";
+import { guard } from "~/errors/errors";
 
 interface ExportModalProps {
   open: boolean;
@@ -18,7 +19,7 @@ export function ExportModal(props: ExportModalProps) {
     try {
       await navigator.clipboard.writeText(props.json);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1600);
+      window.setTimeout(guard(() => setCopied(false)), 1600);
     } catch {
       // Clipboard may be unavailable in restricted contexts
     }

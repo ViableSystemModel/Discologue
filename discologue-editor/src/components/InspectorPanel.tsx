@@ -35,6 +35,7 @@ import { StateVariableSelect } from "./StateVariableSelect";
 import { Textarea } from "~/components/ui/textarea";
 import { PresenceAvatars } from "./PresenceAvatars";
 import type { NewVoice, Place, Presence, VoiceChange } from "~/backend/conversation";
+import { guard } from "~/errors/errors";
 import { followText } from "~/lib/follow-text";
 import { DeletedList } from "./DeletedList";
 import { PresenceField } from "./PresenceField";
@@ -518,7 +519,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                       if (passageTextArea && document.activeElement === passageTextArea) reportLocalCursor(passageTextArea);
                     };
                     if (cursorHeartbeat !== undefined) window.clearInterval(cursorHeartbeat);
-                    cursorHeartbeat = window.setInterval(publish, 2000);
+                    cursorHeartbeat = window.setInterval(guard(publish), 2000);
                   }}
                   onInput={(e) => {
                     const text = e.currentTarget.value;
