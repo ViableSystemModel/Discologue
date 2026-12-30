@@ -181,6 +181,75 @@ test("Skill Checks are written together, and never two on one Response Option", 
   expect(first.page).toMatchObject({ notes: { length: 1 }, problem: "" });
 });
 
+test("Passive Skill Checks are written together, on Response Options and on Passages", async () => {
+  const [una, val] = await Promise.all([signIn("Una"), signIn("Val")]);
+  const { teamId, conversationId } = await startGame(una);
+  await joinTeam(una, teamId, val);
+  const [unas, vals] = [openEditor(una, conversationId), openEditor(val, conversationId)];
+  await waitFor(() => [unas, vals].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+  const skill = (await unas.createVoice({ name: "Perception", color: "#e6bb62" }))!;
+  await waitFor(() => expect(vals.open().graph.voices).toHaveLength(1));
+
+  const passageId = unas.passages()[0].id;
+  const nothing = { mutations: [], signals: [] };
+  const check = (name: string, change: Partial<SkillCheck> = {}): SkillCheck =>
+    ({ id: newStoredId(), name, passive: true, skillId: null, difficulty: 10, success: nothing, failure: nothing, ...change });
+  const own = (editor: typeof unas) => editor.passages()[0].check;
+  const ofOption = (editor: typeof unas) => editor.passages()[0].options[0].check;
+  const settled = () => waitFor(() => {
+    for (const editor of [unas, vals]) expect(editor.open().saving).toBe("saved");
+    expect(vals.passages()).toEqual(unas.passages());
+  });
+
+  // Nobody has chosen yet where failure leads, which isn't the same as ending the Conversation.
+  unas.setPassage(passageId, { check: check("notice", { skillId: skill }) });
+  await waitFor(() => expect(own(vals)).toMatchObject({ name: "notice", passive: true, skillId: skill }));
+  expect(own(vals)!.failureTargetId).toBeUndefined();
+  await settled();
+  vals.setPassage(passageId, { check: { ...own(vals)!, failureTargetId: null } });
+  await waitFor(() => expect(own(unas)!.failureTargetId).toBeNull());
+  unas.setPassage(passageId, { check: { ...own(unas)!, failureTargetId: passageId } });
+  await waitFor(() => expect(own(vals)!.failureTargetId).toBe(passageId));
+  await settled();
+  unas.undo();
+  await waitFor(() => expect(own(vals)!.failureTargetId).toBeNull());
+  await settled();
+  vals.undo();
+  await waitFor(() => expect(own(unas)!.failureTargetId).toBeUndefined());
+  await settled();
+
+  // Making an Active one Passive keeps the rest, also when the other person changes that meanwhile.
+  const active = check("sway", { passive: undefined, skillId: skill, failureTargetId: passageId });
+  unas.setPassage(passageId, { options: [{ id: newStoredId(), text: "Go", targetId: null, ...nothing, check: active }] });
+  await waitFor(() => expect(vals.passages()[0].options).toHaveLength(1));
+  expect(ofOption(vals)!.passive).toBeFalsy();
+  await settled();
+  const change = (editor: typeof unas, to: Partial<SkillCheck>) =>
+    editor.setPassage(passageId, { options: [{ ...editor.passages()[0].options[0], check: { ...ofOption(editor)!, ...to } }] });
+  change(unas, { passive: true });
+  change(vals, { difficulty: 4 });
+  await waitFor(() => expect(ofOption(vals)).toMatchObject({ passive: true, difficulty: 4, failureTargetId: passageId }));
+  await settled();
+  unas.undo();
+  await waitFor(() => expect(ofOption(vals)!.passive).toBeFalsy());
+  expect(ofOption(vals)).toMatchObject({ difficulty: 4, failureTargetId: passageId });
+
+  // Both give the Passage one of its own at once.
+  unas.setPassage(passageId, { check: undefined });
+  await waitFor(() => expect(own(vals)).toBeUndefined());
+  await settled();
+  unas.setPassage(passageId, { check: check("hear") });
+  vals.setPassage(passageId, { check: check("smell") });
+  await waitFor(() => expect(unas.page.notes.length + vals.page.notes.length).toBe(1));
+  await settled();
+  const [first, second] = unas.page.notes.length > 0 ? [unas, vals] : [vals, unas];
+  const [its, others] = first === unas ? ["hear", "smell"] : ["smell", "hear"];
+  expect(own(first)!.name).toBe(others);
+  second.undo();
+  await waitFor(() => expect(own(second)?.name).toBe(its));
+  for (const { page } of [unas, vals]) expect(page.problem).toBe("");
+});
+
 test("Voices and State Variables are shared live, and portraits are checked", async () => {
   const [bo, cy] = await Promise.all([signIn("Bo"), signIn("Cy")]);
   const { teamId, conversationId } = await startGame(bo);

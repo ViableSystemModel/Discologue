@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { type ConversationGraph, newStoredId, type Outcome, type ResponseOption } from "../src/domain/schema";
+import { type ConversationGraph, newStoredId, type Outcome, type ResponseOption, type SkillCheck } from "../src/domain/schema";
 import { closers, joinTeam, openEditor, png, server, signIn, startGame, waitFor } from "./people";
 
 /** Built by `./discocli check-live`. */
@@ -20,17 +20,16 @@ function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph
     mutations: mutations.map(({ id: _, ...mutation }) => mutation),
     signals: signals.map(({ id: _, ...signal }) => signal),
   });
-  const option = ({ check, ...rest }: ResponseOption) => ({
-    ...rest,
-    ...outcome(rest),
-    check: check && { ...check, success: outcome(check.success), failure: outcome(check.failure) },
-  });
+  // A game does the same when nobody chose where failure leads as when it ends the Conversation.
+  const skillCheck = (check?: SkillCheck) =>
+    check && { ...check, failureTargetId: check.failureTargetId ?? null, success: outcome(check.success), failure: outcome(check.failure) };
+  const option = ({ check, ...rest }: ResponseOption) => ({ ...rest, ...outcome(rest), check: skillCheck(check) });
   return {
     conversation: JSON.parse(JSON.stringify({
       schemaVersion: 5, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
       stateVariables: stateVariables.filter((variable) => variable.scope === "conversation" && !variable.deleted),
       voices: [],
-      nodes: nodes.map(({ position: _, ...node }) => ({ ...node, options: node.options.map(option) })),
+      nodes: nodes.map(({ position: _, check, ...node }) => ({ ...node, check: skillCheck(check), options: node.options.map(option) })),
     })),
     stateVariables: JSON.parse(JSON.stringify(stateVariables.filter((variable) => variable.scope !== "conversation" && !variable.deleted))),
     voices,
@@ -64,7 +63,7 @@ test("a Pull has everything that the editor shows", async () => {
   await waitFor(() => expect(editor.open().graph.stateVariables).toHaveLength(6));
   const variable = (name: string) => editor.open().graph.stateVariables.find((each) => each.name === name)!.id;
   const [trust, mood, word, old] = ["trust", "mood", "word", "old"].map(variable);
-  const [first, second, deleted] = [editor.passages()[0].id, newStoredId(), newStoredId()];
+  const [first, second, third, deleted] = [editor.passages()[0].id, newStoredId(), newStoredId(), newStoredId()];
   const option = (id: string, change: Partial<ResponseOption> = {}): ResponseOption =>
     ({ id, text: id, targetId: null, mutations: [], signals: [], ...change });
   editor.change((scene) => ({
@@ -99,14 +98,28 @@ test("a Pull has everything that the editor shows", async () => {
         }),
         option(newStoredId(), {
           check: {
-            id: newStoredId(), name: "unfinished", skillId: gone, difficulty: 0, failureTargetId: null,
+            id: newStoredId(), name: "unfinished", passive: true, skillId: gone, difficulty: 0, failureTargetId: null,
             success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
           },
         }),
         option(newStoredId(), { text: "" }),
         option(newStoredId(), { targetId: deleted }),
       ] },
-      { id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, options: [] },
+      {
+        id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, options: [],
+        check: {
+          id: newStoredId(), name: "notice", passive: true, skillId: mara, difficulty: 6, failureTargetId: first,
+          success: { mutations: [], signals: [] },
+          failure: { mutations: [{ id: "e", variableId: trust, op: "set", value: 0 }], signals: [] },
+        },
+      },
+      {
+        id: third, title: "Third", voiceId: null, text: "", position: { x: 5, y: 6 }, options: [],
+        check: {
+          id: newStoredId(), name: "nowhere_yet", passive: true, skillId: null, difficulty: 6,
+          success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
+        },
+      },
       { id: deleted, title: "Deleted", voiceId: unused, text: "Nobody reads this.", position: { x: 3, y: 4 }, options: [] },
     ],
   }));
@@ -123,7 +136,7 @@ test("a Pull has everything that the editor shows", async () => {
   const said = await pull(flo.token, String(gameId), folder);
   expect(said).toBe('Report { added: ["dockside", "lighthouse"], changed: [], unchanged: 0, left_alone: [] }');
   const expected = asPulled(editor.open().graph);
-  expect(expected.conversation.nodes).toHaveLength(2);
+  expect(expected.conversation.nodes).toHaveLength(3);
   expect(await read("conversations/dockside.disco")).toEqual(expected.conversation);
   const game = await read("game.json");
   expect(game).toMatchObject({ schemaVersion: 5, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
@@ -152,7 +165,7 @@ test("a Pull has everything that the editor shows", async () => {
   await flo.ask.shareConversation({ conversationId, teamId: others.teamId, access: { tag: "Read" } });
   editor.setText(first, "Louder now.");
   // Told on the next tick, so it may still say that everything is saved.
-  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Louder now." }, {}] } }));
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Louder now." }, {}, {}] } }));
   expect(await pull(gus.token, String(gameId), folder))
     .toBe('Report { added: [], changed: ["dockside"], unchanged: 0, left_alone: ["conversations/lighthouse.disco"] }');
   expect(await read("conversations/dockside.disco")).toEqual(asPulled(editor.open().graph).conversation);

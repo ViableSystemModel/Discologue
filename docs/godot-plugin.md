@@ -56,13 +56,14 @@ The first Passage arrives at the end of the frame, so there's time to connect. T
 
 - `run.choose(option.id)` selects a Response Option. If that has a Skill Check, [the game decides how it goes](#skill-checks).
 - `run.end()` ends it. A Passage with `is_last` has no Response Options, and the Conversation goes on until the game calls this.
-- `run.go_to(passage_id)` goes straight to a Passage.
+- `run.go_to(passage_id)` goes straight to a Passage, whose own [Skill Check](#passive-skill-checks) comes first if it has one.
 
 Some things an interface should expect:
 
 - `passage.voice` is null when the writer hasn't picked one, and `passage.voice.portrait` when it has no portrait.
 - `option.text` is empty when there's nothing to say, only a way to continue.
 - With `passage.is_stuck`, nothing can be chosen until a State Variable changes, and the game decides what to do.
+- `run.passage` is null while a [Skill Check](#passive-skill-checks) comes before the first Passage.
 - `run.passage_missing` is emitted instead of `passage_arrived` when the Passage was deleted. The game can end the Conversation or go elsewhere.
 
 An interface that isn't what starts the Conversations can use `Discologue.conversation_started`, which gives the `run`.
@@ -84,7 +85,7 @@ A name that Godot doesn't allow gets a `_` at the end, such as `DiscoState.Voice
 
 ## Skill Checks
 
-A writer can give a Response Option a Skill Check: a skill, which is a Voice, a difficulty, and what follows success and failure. Whether the player succeeds is up to the game. It knows what the player is good at, what the difficulty means, and how to roll dice.
+A writer can give a Response Option or a Passage a Skill Check: a skill, which is a Voice, a difficulty, and what follows success and failure. Whether the player succeeds is up to the game. It knows what the player is good at, what the difficulty means, and how to roll dice.
 
 ```gdscript
 func _ready() -> void:
@@ -98,16 +99,48 @@ func decide(check: DiscoCheck) -> void:
 
 A game with Skill Checks has to connect to `check_attempted`. If nothing does, the plugin prints an error and the Conversation keeps waiting.
 
-When the player chooses the Response Option:
+A Skill Check is either Active or Passive, which `check.is_passive` tells. The game answers both the same way, but may show them differently, for example without dice for a Passive one.
+
+### Active ones
+
+The player attempts an Active Skill Check by choosing its Response Option:
 
 1. Its own State Mutations apply, and its Signals reach the game.
 2. The game gets `check_attempted`. The Conversation waits until it calls `check.answer(true)` or `check.answer(false)`, right away or much later. Until then `run.check` is the Skill Check, `run.passage` is still the Passage where it was chosen, and nothing can be chosen.
 3. The State Mutations of that outcome apply, and its Signals reach the game.
-4. The next Passage arrives, or the Conversation ends. `passage.check` is the Skill Check that led there and `passage.check.succeeded` how it went, so an interface can show "Rhetoric: Success". It's null when none led there.
+4. The next Passage arrives, or the Conversation ends.
+
+A Skill Check without a skill is unfinished. The Response Option of an Active one can't be chosen, and the editor points it out.
+
+### Passive ones
+
+Nobody chooses a Passive Skill Check. The game gets `check_attempted` for it when the Conversation gets to where it is.
+
+**On a Passage**, it's attempted before the Passage arrives, also at the Entry Point. After success, the Passage arrives. After failure it never does, and the Conversation goes on to the Passage that failure leads to, or ends. That Passage can have a Skill Check too, so the game may have to answer several in a row. Until one arrives, `run.passage` is still the Passage before it, without anything to choose.
+
+**On a Response Option**, it's attempted once each time the player gets to its Passage, before that arrives. After failure, the Response Option is locked or hidden for as long as the player is there. `option.check` is the Skill Check and `option.check.succeeded` how it went. It's null when there's none, and when it wasn't attempted.
+
+- They're attempted in the order of the Response Options, after the Passage's own.
+- One is only attempted if the Condition of its Response Option is met. If a State Variable changes that while the player is already at the Passage, it's attempted then: the game gets `check_attempted`, nothing can be chosen meanwhile, and after the answer it gets `options_changed`.
+
+What's asked stays asked, even if a State Variable changes meanwhile. State Mutations and Signals of an outcome apply before anything else is attempted.
+
+An unfinished Passive Skill Check goes the way of failure, but without `check_attempted`, State Mutations or Signals.
+
+Failure can lead round to a Passage that already failed. The Conversation ends then, as it could go on forever otherwise. Between one Passage that arrives and the next, each one fails at most once. The editor points out such loops.
+
+### What led to a Passage
+
+`passage.checks` has the Skill Checks that led there from the Passage before, in order: the Active one that the player chose, those of Passages that failed on the way, and the Passage's own. An interface can use it to show "Rhetoric: Success". It's empty when none did.
+
+```gdscript
+for check in passage.checks:
+	print(check.skill.name, ": ", "Success" if check.succeeded else "Failure")
+```
+
+### Answers and results
 
 Only the first answer to an attempt counts. `answer` returns false, and changes nothing, when the Conversation no longer waits for that attempt: it was answered already, the Conversation ended, or the player loaded a saved game while the dice were still rolling. While it waits, `run.end()` works, but `run.go_to()` doesn't.
-
-A Skill Check without a skill is unfinished. Its Response Option can't be chosen, and the editor points it out.
 
 The plugin remembers the latest result of each Skill Check:
 
@@ -121,7 +154,7 @@ Discologue.get_check_result(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # 
 
 `Discologue.save_data()` gives a Dictionary with every value, the latest result of each Skill Check, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough. What was said so far isn't part of it: an interface that shows it has to save it.
 
-A game can be saved while a Conversation waits for a Skill Check. After loading, it gets `check_attempted` for it again instead of a Passage, and `run.passage` is the one where it was chosen.
+A game can be saved while a Conversation waits for a Skill Check. After loading, it gets `check_attempted` for it again instead of a Passage. `run.passage` is the one where an Active Skill Check was chosen, or the one before a Passive one. What was already answered isn't asked again.
 
 That happens at the end of the frame in which the game calls `load_data`. If what handles Skill Checks only connects later, for example because the game changes scenes after loading, it has to look for one that's already waiting:
 
