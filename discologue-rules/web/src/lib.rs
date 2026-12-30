@@ -12,7 +12,7 @@ use discologue_rules::{
     Availability, Conversation, Emitted, Game, Obstacle, Passage, Place, Refusal, Standing, StateVariable, Value, Values, Verdict, Voice,
     answer, choose, look, settle,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// What the rules need of a Conversation.
 #[derive(Deserialize)]
@@ -66,7 +66,9 @@ enum Reason {
 #[derive(Serialize)]
 struct Signal {
     name: String,
-    payload: HashMap<String, Value>,
+    /// In the writer's order.
+    #[serde(serialize_with = "as_object")]
+    payload: Vec<(String, Value)>,
 }
 
 #[derive(Serialize)]
@@ -156,6 +158,10 @@ fn give(reply: &impl Serialize) -> usize {
     length
 }
 
+fn as_object<S: Serializer>(fields: &[(String, Value)], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(fields.iter().map(|(name, value)| (name, value)))
+}
+
 fn read(Script { start_node_id, state_variables, voices, nodes }: Script) -> Loaded {
     let mut game = Game::default();
     game.add(&voices, &state_variables);
@@ -205,7 +211,7 @@ fn respond(Request { at, state: mut values, step }: Request, Loaded { conversati
         }
     };
     let at = settle(conversation, to, game, &values);
-    let emitted = emitted.into_iter().map(|Emitted { name, fields }| Signal { name, payload: fields.into_iter().collect() }).collect();
+    let emitted = emitted.into_iter().map(|Emitted { name, fields }| Signal { name, payload: fields }).collect();
     give(&Reply::Took { at, state: values, emitted })
 }
 

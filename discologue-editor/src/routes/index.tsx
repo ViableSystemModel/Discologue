@@ -40,9 +40,9 @@ import {
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { computeAutoLayout } from "~/domain/layout";
 import { type OpenPlaytest, createEditorRuntime } from "~/domain/runtime";
-import { ExpectedError, guard } from "~/errors/errors";
+import { ExpectedError, guard, report } from "~/errors/errors";
 import type { Playtest } from "~/playtest/playtest";
-import { type EmittedSignal, type Playthrough, BEGINNING } from "~/playtest/rules";
+import { type EmittedSignal, type Look, type Playthrough, BEGINNING } from "~/playtest/rules";
 import { checkNames, copyContents, relink } from "~/domain/skill-checks";
 import { GraphCanvas } from "~/components/GraphCanvas";
 import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
@@ -118,8 +118,17 @@ export default function Home() {
   const [playtest, setPlaytest] = createSignal<OpenPlaytest>();
   const [playtestProblem, setPlaytestProblem] = createSignal("");
   const [playthrough, setPlaythrough] = createSignal<Playthrough>(BEGINNING);
-  /** Follows changes to the Conversation, also by others. */
-  const playing = createMemo(() => playtest()?.look(playthrough(), graph()));
+  /** Follows changes to the Conversation, also by others. The rest of the editor works on if it fails. */
+  const looked = createMemo((): { now?: Look; failed?: boolean } => {
+    const [opened, play, script] = [playtest(), playthrough(), graph()];
+    try {
+      return { now: opened?.look(play, script) };
+    } catch (error) {
+      report(error);
+      return { failed: true };
+    }
+  });
+  const playing = () => looked().now;
   /** The last that led somewhere. */
   const lastStep = createMemo(() => playthrough().path.findLast((beat) =>
     beat.kind === "choice" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
@@ -455,8 +464,10 @@ export default function Home() {
   };
   /** Does something with the playtest, once it's there. */
   const withPlaytest = async (work: (playtest: OpenPlaytest) => void) => {
+    const asked = session;
     const ready = untrack(playtest) ?? await (opening ??= loadPlaytest());
-    if (ready) work(ready);
+    // Someone may have gone to another Conversation meanwhile.
+    if (ready && session === asked) work(ready);
   };
   createEffect(activeTab, (tab) => { if (tab === "playtest") void withPlaytest(() => {}); });
 
@@ -850,7 +861,10 @@ export default function Home() {
             <Show when={activeTab() === "playtest"}>
               <Show when={playing()} fallback={
                 <div class="space-y-3 p-5 text-sm">
-                  <Show when={playtestProblem()} fallback={<p role="status" class="text-bone-300">Loading the playtest…</p>}>
+                  <Show when={looked().failed}>
+                    <ErrorNote message="This Conversation can’t be played as it is now. The rest of the editor still works." />
+                  </Show>
+                  <Show when={playtestProblem()} fallback={<Show when={!looked().failed}><p role="status" class="text-bone-300">Loading the playtest…</p></Show>}>
                     {(problem) => <>
                       <ErrorNote message={problem()} />
                       <Button variant="outline" onClick={() => withPlaytest(() => {})}>Try again</Button>

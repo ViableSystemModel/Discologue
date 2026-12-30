@@ -10,11 +10,3 @@ crate-type = ["cdylib"]
 discologue-rules = { path = ".." }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-
-# Every visitor who uses the playtest downloads it.
-[profile.release]
-opt-level = "z"
-lto = true
-codegen-units = 1
-panic = "abort"
-strip = true

@@ -67,24 +67,35 @@ type Exports = {
   reply: () => number;
 };
 
+/** The rules don't use titles or what's said, so typing doesn't change this. Reading it all again takes a while. */
+const needed = ({ startNodeId, stateVariables, voices, nodes }: Script) => ({
+  startNodeId,
+  stateVariables,
+  voices,
+  nodes: nodes.map(({ id, voiceId, check, options }) =>
+    ({ id, title: "", voiceId, text: "", check, options: options.map((option) => ({ ...option, text: "" })) })),
+});
+
 function connect({ memory, room, load, take, reply }: Exports): Module["Service"] {
-  const call = (work: Exports["load"], content: unknown) => {
-    const json = new TextEncoder().encode(JSON.stringify(content));
+  const call = (work: Exports["load"], content: string) => {
+    const json = new TextEncoder().encode(content);
     const at = room(json.length);
     new Uint8Array(memory.buffer).set(json, at);
     const length = work(at, json.length);
     return JSON.parse(new TextDecoder().decode(new Uint8Array(memory.buffer, reply(), length)));
   };
 
-  let loaded: Script | undefined;
+  let last: Script | undefined;
+  let loaded = "";
   const ask = (script: Script, at: Place, { values, results, locked }: State, step: Step | { do: "look" }) => {
-    if (script !== loaded) {
-      const { startNodeId, stateVariables, voices, nodes } = script;
-      const problem: string | null = call(load, { startNodeId, stateVariables, voices, nodes });
+    if (script !== last) {
+      const content = JSON.stringify(needed(script));
+      const problem: string | null = content === loaded ? null : call(load, content);
       if (problem) throw new Error(`The rules can't read the Conversation: ${problem}`);
-      loaded = script;
+      loaded = content;
+      last = script;
     }
-    return call(take, { at, state: { values, results, locked }, step });
+    return call(take, JSON.stringify({ at, state: { values, results, locked }, step }));
   };
 
   return {

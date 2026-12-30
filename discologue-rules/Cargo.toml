@@ -7,3 +7,15 @@ edition = "2024"
 serde = { version = "1", features = ["derive"] }
 # Otherwise a number can differ in its last digit from the same one in the editor.
 serde_json = { version = "1", features = ["float_roundtrip"] }
+
+# Together, so that what's built for the editor is the same wherever this folder is.
+[workspace]
+members = ["web"]
+
+# For that one. Every visitor who uses the playtest downloads it.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
