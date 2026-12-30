@@ -28,6 +28,8 @@ pub struct DiscoRun {
     check: Option<Gd<DiscoCheck>>,
 
     content: Arc<Conversation>,
+    /// The one it's part of.
+    playthrough: u64,
     /// Even when the Passage doesn't exist. Always settled.
     at: Place,
     /// Whether the game got the current Passage since the player went there, or since the saved game
@@ -155,9 +157,10 @@ impl DiscoRun {
 impl DiscoRun {
     /// What's first arrives at the end of the frame. The game can already look at a Passage.
     pub fn new(conversation: Gd<DiscoConversation>, content: Arc<Conversation>, from: Place, loaded: bool) -> Gd<Self> {
+        let playthrough = Discologue::singleton().bind().playthrough();
         let mut run = Gd::from_init_fn(|base| {
             let (at, phase) = (from.clone(), Phase::Starting { from: from.clone(), loaded });
-            DiscoRun { conversation, passage: None, check: None, content, at, has_arrived: false, phase, base }
+            DiscoRun { conversation, passage: None, check: None, content, playthrough, at, has_arrived: false, phase, base }
         });
         run.bind_mut().settle(from);
         run
@@ -208,6 +211,11 @@ impl DiscoRun {
 
     fn take(this: &mut Gd<Self>, step: Step) {
         for signal in &step.emitted {
+            // Unless the game began another playthrough when it heard of a value or a Signal. If it only
+            // ended this Conversation, what was chosen still counts.
+            if this.bind().playthrough != Discologue::singleton().bind().playthrough() {
+                return;
+            }
             let fields = to_dictionary(signal.fields.iter().map(|(name, value)| (name.as_str(), value)));
             Discologue::singleton().signals().signal_emitted().emit(&GString::from(signal.name.as_str()), &fields, &*this);
         }

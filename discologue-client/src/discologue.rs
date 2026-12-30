@@ -21,6 +21,8 @@ pub struct Discologue {
     /// None until something needs it.
     library: Option<Library>,
     values: Values,
+    /// How many times another began, by a reset or by loading a saved game.
+    playthrough: u64,
     /// Those that haven't ended, in the order they started.
     runs: Vec<Gd<DiscoRun>>,
     base: Base<Object>,
@@ -279,10 +281,10 @@ impl Discologue {
             let game = &library.as_ref().expect("just loaded").game;
             let before = values.clone();
             let result = change(game, values);
-            let mut changed: Vec<(GString, Variant)> = game
+            let mut changed: Vec<(String, Value)> = game
                 .variables()
                 .filter(|variable| before.current(variable) != values.current(variable))
-                .map(|variable| (variable.id.as_str().into(), to_variant(values.current(variable))))
+                .map(|variable| (variable.id.clone(), values.current(variable).clone()))
                 .collect();
             changed.sort_by(|(one, _), (other, _)| one.cmp(other));
             // How a Skill Check went, or a Check Lock, can change what's available too.
@@ -295,7 +297,11 @@ impl Discologue {
             }
         }
         for (id, value) in &changed {
-            this.signals().value_changed().emit(id, value);
+            // When it heard of another, the game may have changed this one again, and heard of that.
+            let is_current = this.bind_mut().with_values(|game, values| game.variable(id).is_some_and(|variable| values.current(variable) == value));
+            if is_current {
+                this.signals().value_changed().emit(&GString::from(id), &to_variant(value));
+            }
         }
         if matters {
             for mut run in runs {
@@ -399,7 +405,12 @@ impl Discologue {
         })
     }
 
+    pub fn playthrough(&self) -> u64 {
+        self.playthrough
+    }
+
     fn replace(this: &mut Gd<Self>, new: Values) {
+        this.bind_mut().playthrough += 1;
         let runs = this.bind().runs.clone();
         for run in runs {
             DiscoRun::end(run);

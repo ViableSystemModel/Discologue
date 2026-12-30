@@ -79,7 +79,7 @@ Discologue.signal_emitted.connect(func(signal_name, fields, run): ...)
 
 Numbers are always floats. `set_value` returns false, and changes nothing, when the State Variable can't have the value.
 
-When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Skill Check](#skill-checks) begin. So when it gets a Signal, a game can still set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`.
+When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Skill Check](#skill-checks) begin. So when it gets a Signal, a game can still set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`. If the game ends the Conversation or sends it elsewhere meanwhile, the remaining Signals still arrive, but not after `Discologue.reset()` or `Discologue.load_data()`.
 
 A name that Godot doesn't allow gets a `_` at the end, such as `DiscoState.Voices.self_`. Each Conversation and Voice also has its own id, such as `DiscoState.Voices.guard1.Id`, for [locking Skill Checks](#check-locks).
 

@@ -997,6 +997,57 @@ func test_a_signal_can_send_the_conversation_elsewhere() -> void:
 	expect([run.has_ended(), run.passage], [true, null], "stays ended")
 
 
+func test_another_playthrough_that_begins_while_the_game_hears_of_a_choice() -> void:
+	const ASKED = DiscoState.Conversations.gate.ASKED
+	var paid := ["paid " + str({}), "looked_away " + str({})]
+	# With a trust of 5, which it takes to bribe.
+	Discologue.set_value(TRUST, 5)
+	var saved := Discologue.save_data()
+	var on_signal := func(do: Callable): Discologue.signal_emitted.connect(func(_name, _fields, _run): do.call(), CONNECT_ONE_SHOT)
+	var bribe := func() -> DiscoRun:
+		Discologue.load_data(saved)
+		var run := Discologue.start(GATE)
+		run.go_to("gate")
+		heard.clear()
+		run.choose("bribe")
+		return run
+
+	on_signal.call(func(): Discologue.reset())
+	bribe.call()
+	expect_heard([paid[0], "gate ended", "20 = 1.0"], "a reset")
+	on_signal.call(func(): Discologue.load_data(saved))
+	bribe.call()
+	expect_heard([paid[0], "gate ended"], "a saved game")
+	on_signal.call(func():
+		Discologue.get_run(GATE).end()
+		Discologue.reset()
+		Discologue.start(GATE))
+	bribe.call()
+	expect_heard([paid[0], "gate ended", "20 = 1.0", "gate started"], "starting again")
+	on_signal.call(func(): Discologue.get_run(GATE).end())
+	bribe.call()
+	expect_heard([paid[0], "gate ended", paid[1]], "only ending it")
+
+	Discologue.reset()
+	var run := Discologue.start(GATE)
+	await get_tree().process_frame
+	heard.clear()
+	Discologue.value_changed.connect(func(_id, _value): Discologue.reset(), CONNECT_ONE_SHOT)
+	run.choose("lie")
+	expect_heard(["20 = 3.0", "gate ended", "20 = 1.0", "22 = false"], "a reset when it hears of a value")
+	expect(Discologue.get_value(ASKED), false, "as at the start")
+
+
+func test_a_value_that_the_game_changes_again_before_it_hears_of_it() -> void:
+	const ASKED = DiscoState.Conversations.gate.ASKED
+	var run := Discologue.start(GATE)
+	await get_tree().process_frame
+	heard.clear()
+	Discologue.value_changed.connect(func(_id, _value): Discologue.set_value(ASKED, false), CONNECT_ONE_SHOT)
+	run.choose("lie")
+	expect(heard.slice(0, 3), ["20 = 3.0", "22 = false", "lied " + str({"to": "guard", "times": 1.0})], "only what it is now")
+
+
 func test_ending_before_the_first_passage() -> void:
 	heard.clear()
 	Discologue.start(GATE).end()
