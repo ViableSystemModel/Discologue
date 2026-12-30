@@ -1,0 +1,157 @@
+{
+  "schemaVersion": 5,
+  "id": "14",
+  "title": "Vault",
+  "identifier": "vault",
+  "subtitle": "",
+  "startNodeId": "vault",
+  "stateVariables": [],
+  "voices": [
+    {
+      "id": "2",
+      "name": "Strength",
+      "identifier": "strength",
+      "title": "",
+      "color": "#d96a4a"
+    },
+    {
+      "id": "3",
+      "name": "Perception",
+      "identifier": "perception",
+      "title": "",
+      "color": "#e6bb62"
+    },
+    {
+      "id": "4",
+      "name": "Memory",
+      "identifier": "memory",
+      "title": "",
+      "color": "#aabbcc",
+      "deleted": true
+    }
+  ],
+  "nodes": [
+    {
+      "id": "vault",
+      "title": "vault",
+      "voiceId": null,
+      "text": "A round door.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": [
+        {
+          "id": "pry",
+          "text": "Pry it open.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "check": {
+            "id": "60",
+            "name": "pry_door",
+            "onceOnly": true,
+            "skillId": "2",
+            "difficulty": 9,
+            "success": {
+              "mutations": [],
+              "signals": []
+            },
+            "failure": {
+              "mutations": [],
+              "signals": [
+                {
+                  "id": "s",
+                  "name": "jammed",
+                  "fields": []
+                }
+              ]
+            },
+            "failureTargetId": "vault"
+          }
+        },
+        {
+          "id": "peek",
+          "text": "Look through the keyhole.",
+          "targetId": "vault",
+          "mutations": [],
+          "signals": [],
+          "check": {
+            "id": "61",
+            "name": "peek",
+            "passive": true,
+            "skillId": "3",
+            "difficulty": 9,
+            "success": {
+              "mutations": [],
+              "signals": []
+            },
+            "failure": {
+              "mutations": [],
+              "signals": []
+            },
+            "failureTargetId": null
+          }
+        },
+        {
+          "id": "recall",
+          "text": "Remember the code.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "check": {
+            "id": "62",
+            "name": "recall_code",
+            "skillId": "4",
+            "difficulty": 9,
+            "success": {
+              "mutations": [],
+              "signals": []
+            },
+            "failure": {
+              "mutations": [],
+              "signals": []
+            },
+            "failureTargetId": "vault"
+          }
+        },
+        {
+          "id": "sigh",
+          "text": "Sigh.",
+          "targetId": "vault",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "check",
+            "checkId": "60",
+            "result": "failed"
+          }
+        },
+        {
+          "id": "cover",
+          "text": "Cover the keyhole.",
+          "targetId": "vault",
+          "mutations": [
+            {
+              "id": "m",
+              "op": "lock",
+              "checkId": "61"
+            }
+          ],
+          "signals": []
+        }
+      ]
+    },
+    {
+      "id": "last",
+      "title": "last",
+      "voiceId": null,
+      "text": "Dust.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": []
+    }
+  ]
+}

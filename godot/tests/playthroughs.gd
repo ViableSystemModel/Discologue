@@ -22,7 +22,7 @@ func test_playthroughs() -> void:
 		for playthrough in content.playthroughs:
 			await _play(conversation, content.scene.id, playthrough.steps, "%s, %s" % [name, playthrough.name])
 			played += 1
-	expect(played >= 75, true, "found the files")
+	expect(played >= 135, true, "found the files")
 	Discologue.signal_emitted.disconnect(_on_signal)
 	Discologue.check_attempted.disconnect(_on_check)
 
@@ -72,6 +72,16 @@ func _play(conversation: DiscoConversation, content_id: String, steps: Array, ab
 				worked = Discologue.set_value(step.variable, step.value)
 			"answer":
 				worked = attempts.has(step.check) and attempts[step.check].answer(step.succeeded)
+			"lock":
+				if step.check == "gone-check":
+					# A game can't do that to a deleted one, but a writer may have deleted it since.
+					var saved := Discologue.save_data()
+					saved.locked_checks.append(step.check)
+					run = await _load(saved, conversation)
+				else:
+					worked = Discologue.lock_check(step.check)
+			"unlock":
+				worked = Discologue.unlock_check(step.check)
 			"reload":
 				run = await _load(JSON.parse_string(JSON.stringify(Discologue.save_data())), conversation)
 		var label := "%s, step %d (%s)" % [about, index + 1, step.do]
@@ -132,5 +142,8 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 		expect(Discologue.get_value(id), expected.values[id], "%s %s" % [label, id])
 	for id in expected.get("results", {}):
 		expect(Discologue.get_check_result(id), expected.results[id], "%s result of %s" % [label, id])
+	for id in expected.get("checkLocks", {}):
+		# Also of a deleted one, which `is_check_locked` doesn't know.
+		expect(id in Discologue.save_data().locked_checks, expected.checkLocks[id], "%s lock of %s" % [label, id])
 	if expected.has("emits"):
 		expect(emitted, expected.emits, label + " emits")

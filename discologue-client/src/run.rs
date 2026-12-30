@@ -238,8 +238,8 @@ impl DiscoRun {
         }
     }
 
-    /// After values changed, which may also make a Condition fit whose Passive Skill Check wasn't
-    /// attempted yet.
+    /// After values, results or Check Locks changed. That may also be what a Passive Skill Check that
+    /// wasn't attempted yet needed.
     pub fn check_options(this: &mut Gd<Self>) {
         let is_news = {
             let mut me = this.bind_mut();

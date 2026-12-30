@@ -1,4 +1,4 @@
-//! `DiscoState`, the script with a constant for each State Variable and Skill Check.
+//! `DiscoState`, the script with a constant for each State Variable, Skill Check, Conversation and Voice.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -7,6 +7,19 @@ use discologue_rules::{Conversation, Game, Scope, SharedDefinitions, StateVariab
 
 /// Constant names and what they hold, with a comment.
 type Constants = BTreeMap<String, (String, String)>;
+
+/// A Voice or a Conversation, with what belongs to it.
+struct Group<'a> {
+    id: &'a str,
+    variables: Vec<&'a StateVariable>,
+    checks: Constants,
+}
+
+impl<'a> Group<'a> {
+    fn new(id: &'a str) -> Self {
+        Group { id, variables: vec![], checks: Constants::new() }
+    }
+}
 
 /// The text of the script. `is_reserved` tells which names Godot doesn't allow.
 ///
@@ -17,32 +30,30 @@ pub fn script(shared: Option<&SharedDefinitions>, conversations: &[Conversation]
     shared.iter().for_each(|shared| game.add(&shared.voices, &shared.state_variables));
     conversations.iter().for_each(|each| game.add(&each.voices, &each.state_variables));
 
+    // Those without State Variables are there too: a game uses the id of a Voice to lock Skill Checks.
+    let mut by_voice: BTreeMap<&str, Group> = BTreeMap::new();
+    for voice in game.voices() {
+        by_voice.insert(&voice.identifier, Group::new(&voice.id));
+    }
     let mut global = vec![];
-    let mut by_voice: BTreeMap<&str, Vec<&StateVariable>> = BTreeMap::new();
     for variable in game.variables() {
         match variable.scope {
             Scope::Global => global.push(variable),
             Scope::Character => {
                 if let Some(voice) = variable.voice_id.as_deref().and_then(|id| game.voice(id)) {
-                    by_voice.entry(&voice.identifier).or_default().push(variable);
+                    by_voice.entry(&voice.identifier).or_insert_with(|| Group::new(&voice.id)).variables.push(variable);
                 }
             }
             // Each is in the file of the Conversation it belongs to.
             Scope::Conversation => {}
         }
     }
-    let mut by_conversation: BTreeMap<&str, Vec<&StateVariable>> = BTreeMap::new();
-    let mut checks: BTreeMap<&str, Constants> = BTreeMap::new();
+    let mut by_conversation: BTreeMap<&str, Group> = BTreeMap::new();
     for conversation in conversations {
         let own = conversation.state_variables.iter().filter_map(|variable| game.variable(&variable.id));
-        let own: Vec<_> = own.filter(|variable| variable.scope == Scope::Conversation).collect();
-        let own_checks = check_ids(conversation, &is_reserved);
-        if !own.is_empty() || !own_checks.is_empty() {
-            by_conversation.insert(&conversation.identifier, own);
-        }
-        if !own_checks.is_empty() {
-            checks.insert(&conversation.identifier, own_checks);
-        }
+        let variables = own.filter(|variable| variable.scope == Scope::Conversation).collect();
+        let checks = check_ids(conversation, &is_reserved);
+        by_conversation.insert(&conversation.identifier, Group { id: &conversation.id, variables, checks });
     }
 
     let mut text = String::from(
@@ -54,18 +65,19 @@ pub fn script(shared: Option<&SharedDefinitions>, conversations: &[Conversation]
     for (group, kind, members) in [("_Voices", "_Voice_", by_voice), ("_Conversations", "_Conversation_", by_conversation)] {
         let mut names = Constants::new();
         let mut classes = vec![];
-        for (identifier, variables) in members {
+        for (identifier, Group { id, variables, checks }) in members {
             let class = format!("{kind}{identifier}");
             names.insert(free_name(identifier, &names, &is_reserved), (String::new(), class.clone()));
             let mut constants = ids(variables, &is_reserved);
-            // A Voice may have the same identifier as a Conversation.
-            let checks = if kind == "_Conversation_" { checks.remove(identifier) } else { None };
-            if checks.is_some() {
-                // State Variables are in capitals, so this is free.
+            // State Variables are in capitals, so these are free.
+            constants.insert("Id".to_string(), (String::new(), format!("\"{id}\"")));
+            if !checks.is_empty() {
                 constants.insert("Checks".to_string(), (String::new(), format!("_Checks_{identifier}")));
             }
             classes.push((class, constants));
-            classes.extend(checks.map(|checks| (format!("_Checks_{identifier}"), checks)));
+            if !checks.is_empty() {
+                classes.push((format!("_Checks_{identifier}"), checks));
+            }
         }
         write_class(&mut text, group, &names);
         for (class, constants) in classes {
@@ -154,7 +166,9 @@ mod tests {
                 "nodes": [{{"id": "1", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, {own} "options": [{}]}}],
                 "stateVariables": [{}], "voices": [
                     {{"id": "7", "name": "Guard", "identifier": "guard1", "color": "#ffffff"}},
-                    {{"id": "8", "name": "Self", "identifier": "self", "color": "#ffffff"}}
+                    {{"id": "8", "name": "Self", "identifier": "self", "color": "#ffffff"}},
+                    {{"id": "10", "name": "Rhetoric", "identifier": "rhetoric", "color": "#ffffff"}},
+                    {{"id": "14", "name": "Gone", "identifier": "gone", "color": "#ffffff", "deleted": true}}
                 ]}}"##,
             checks.iter().skip(1).map(option).collect::<Vec<_>>().join(","),
             variables.join(",")
@@ -180,7 +194,8 @@ mod tests {
         );
         // It only has Skill Checks of its own, and the identifier of a Voice.
         let guard = conversation("guard1", &[], &[("13", "persuade")]);
-        let made = script(None, &[warehouse.clone(), guard.clone(), conversation("pier", &[days], &[])], |name| name == "OS");
+        let pier = conversation("pier", &[days], &[]);
+        let made = script(None, &[warehouse.clone(), guard.clone(), pier.clone()], |name| name == "OS");
         let expected = r#"# Made by the Discologue plugin from the files in this folder. Changes to it are lost.
 class_name DiscoState
 
@@ -200,33 +215,47 @@ class _Game:
 
 class _Voices:
 	const guard1 = _Voice_guard1
+	const rhetoric = _Voice_rhetoric
 	const self_ = _Voice_self
 
 
 class _Voice_guard1:
+	const Id = "7"
 	const TRUST = "2"
 
 
+class _Voice_rhetoric:
+	const Id = "10"
+
+
 class _Voice_self:
+	const Id = "8"
 	const TRUST = "3"
 
 
 class _Conversations:
 	const guard1 = _Conversation_guard1
+	const pier = _Conversation_pier
 	const warehouse_intro = _Conversation_warehouse_intro
 
 
 class _Conversation_guard1:
 	const Checks = _Checks_guard1
+	const Id = "guard1"
 
 
 class _Checks_guard1:
 	const PERSUADE = "13"
 
 
+class _Conversation_pier:
+	const Id = "pier"
+
+
 class _Conversation_warehouse_intro:
 	const Checks = _Checks_warehouse_intro
 	const DOOR_OPEN = "4"
+	const Id = "warehouse_intro"
 
 
 class _Checks_warehouse_intro:
@@ -239,6 +268,6 @@ class _Checks_warehouse_intro:
         let (shared, own) = warehouse.state_variables.iter().cloned().partition(|each| each.scope != Scope::Conversation);
         let shared = SharedDefinitions { id: "1".into(), name: String::new(), state_variables: shared, voices: warehouse.voices.clone() };
         let warehouse = Conversation { state_variables: own, voices: vec![], ..warehouse };
-        assert_eq!(script(Some(&shared), &[warehouse, guard], |name| name == "OS"), expected);
+        assert_eq!(script(Some(&shared), &[warehouse, guard, pier], |name| name == "OS"), expected);
     }
 }
