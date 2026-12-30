@@ -56,14 +56,14 @@ The first Passage arrives at the end of the frame, so there's time to connect. T
 
 - `run.choose(option.id)` selects a Response Option. If that has a Skill Check, [the game decides how it goes](#skill-checks).
 - `run.end()` ends it. A Passage with `is_last` has no Response Options, and the Conversation goes on until the game calls this.
-- `run.go_to(passage_id)` goes straight to a Passage, whose own [Skill Check](#passive-skill-checks) comes first if it has one.
+- `run.go_to(passage_id)` goes straight to a Passage, whose own [Skill Check](#passive-ones) comes first if it has one.
 
 Some things an interface should expect:
 
 - `passage.voice` is null when the writer hasn't picked one, and `passage.voice.portrait` when it has no portrait.
 - `option.text` is empty when there's nothing to say, only a way to continue.
 - With `passage.is_stuck`, nothing can be chosen until a State Variable changes, and the game decides what to do.
-- `run.passage` is null while a [Skill Check](#passive-skill-checks) comes before the first Passage.
+- `run.passage` is null while a [Skill Check](#passive-ones) comes before the first Passage.
 - `run.passage_missing` is emitted instead of `passage_arrived` when the Passage was deleted. The game can end the Conversation or go elsewhere.
 
 An interface that isn't what starts the Conversations can use `Discologue.conversation_started`, which gives the `run`.
@@ -156,7 +156,7 @@ Discologue.get_check_result(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # 
 
 A game can be saved while a Conversation waits for a Skill Check. After loading, it gets `check_attempted` for it again instead of a Passage. `run.passage` is the one where an Active Skill Check was chosen, or the one before a Passive one. What was already answered isn't asked again.
 
-That happens at the end of the frame in which the game calls `load_data`. If what handles Skill Checks only connects later, for example because the game changes scenes after loading, it has to look for one that's already waiting:
+That happens at the end of the frame in which the game calls `load_data`. If what handles Skill Checks may only connect later, for example because the game changes scenes after loading, it has to look for one that's already waiting:
 
 ```gdscript
 func _ready() -> void:
@@ -166,7 +166,7 @@ func _ready() -> void:
 			decide(run.check)
 ```
 
-Don't do that in the same frame as `load_data`, or `decide` gets the same Skill Check twice.
+This works at any time, also right after `load_data` or `start`: `run.check` stays null until the game was asked, so `decide` never gets the same Skill Check twice.
 
 ## Working on the plugin
 

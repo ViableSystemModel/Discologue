@@ -4,6 +4,7 @@ extends "res://tests/tests.gd"
 const GATE: DiscoConversation = preload("res://discologue/gate.disco")
 const PIER: DiscoConversation = preload("res://discologue/conversations/pier.disco")
 const CAVE: DiscoConversation = preload("res://discologue/cave.disco")
+const SHAFT: DiscoConversation = preload("res://discologue/shaft.disco")
 const TRUST = DiscoState.Voices.guard1.TRUST
 const FORCE_DOOR = DiscoState.Conversations.gate.Checks.FORCE_DOOR
 const CAVE_STATE = DiscoState.Conversations.cave
@@ -226,11 +227,12 @@ func test_saving_while_a_skill_check_waits() -> void:
 	heard.clear()
 	expect(Discologue.load_data(JSON.parse_string(saved)), true, "loaded")
 	var run := Discologue.get_run(GATE)
-	var check := run.check
-	expect([check.name, run.passage.id, run.choose("force")], ["force_door", "door", false], "it already waits")
+	expect([run.check, run.is_missing(), run.passage.id, run.passage.options], [null, false, "door", []], "it isn't asked yet")
+	Discologue.set_value(TRUST, 4)
 	await get_tree().process_frame
-	expect_heard(["20 = 3.0", "gate started", "asked for force_door"], "it's asked again, once")
-	expect(run.check == check, true, "for the same attempt")
+	expect_heard(["20 = 3.0", "gate started", "20 = 4.0", "asked for force_door"], "it's asked again, once")
+	var check := run.check
+	expect([check.name, run.passage.id, run.choose("force")], ["force_door", "door", false], "it waits")
 	expect(before.answer(true), false, "the one from before loading")
 	expect(check.answer(true), true, "answered")
 	expect(run.passage.id, "last", "it goes on")
@@ -252,6 +254,7 @@ func test_saving_before_a_skill_check_is_asked() -> void:
 	Discologue.signal_emitted.connect(func(_name, _fields, _run): saved[1] = Discologue.save_data(), CONNECT_ONE_SHOT)
 	run.check.answer(true)
 	Discologue.load_data(saved[0])
+	await get_tree().process_frame
 	expect([Discologue.get_run(GATE).check != null, Discologue.get_value(TRUST)], [true, 3.0], "while what was chosen applies")
 	Discologue.load_data(saved[1])
 	run = Discologue.get_run(GATE)
@@ -279,9 +282,10 @@ func test_a_passive_skill_check_of_the_entry_point() -> void:
 	var run := Discologue.start(CAVE)
 	expect_heard(["cave started"], "right away")
 	expect([run.passage, run.is_missing(), run.has_ended()], [null, false, false], "nothing arrived yet")
-	expect([run.check.name, run.check.is_passive, run.check.skill.name], ["feel_draft", true, "Perception"], "it can be looked at")
+	expect(run.check, null, "nor was anything asked")
 	await get_tree().process_frame
 	expect_heard(["asked for feel_draft"], "a frame later")
+	expect([run.check.name, run.check.is_passive, run.check.skill.name], ["feel_draft", true, "Perception"], "the check")
 	expect([run.choose("enter"), run.go_to("last")], [false, false], "nothing else goes on")
 	run.check.answer(false)
 	expect_heard(["cave at dark"], "the Passage never arrives")
@@ -301,6 +305,73 @@ func test_going_elsewhere_before_the_first_skill_check_is_asked() -> void:
 	run.end()
 	await get_tree().process_frame
 	expect_heard(["cave started", "cave ended"], "nor after ending")
+
+
+func test_a_condition_that_changes_before_the_game_is_asked() -> void:
+	const LAMP_LIT = DiscoState.Conversations.shaft.LAMP_LIT
+	Discologue.set_value(LAMP_LIT, true)
+	var run := Discologue.start(SHAFT)
+	expect(run.passage, null, "a Skill Check comes first")
+	var saved := Discologue.save_data()
+	heard.clear()
+	Discologue.set_value(LAMP_LIT, false)
+	expect(run.passage.id, "top", "it no longer does")
+	await get_tree().process_frame
+	expect_heard(["42 = false", "shaft at top"], "the game never hears of it")
+
+	Discologue.load_data(saved)
+	Discologue.set_value(LAMP_LIT, false)
+	await get_tree().process_frame
+	expect(Discologue.get_run(SHAFT).check, null, "nor after saving meanwhile")
+
+	Discologue.reset()
+	run = Discologue.start(SHAFT)
+	heard.clear()
+	Discologue.set_value(LAMP_LIT, true)
+	expect(run.passage, null, "the other way round")
+	await get_tree().process_frame
+	expect_heard(["42 = true", "asked for see_bottom"], "it comes before the Passage")
+
+
+func test_going_elsewhere_before_the_first_passage_arrives() -> void:
+	var run := Discologue.start(SHAFT)
+	expect(run.passage.id, "top", "it can already be looked at")
+	heard.clear()
+	run.go_to("bottom")
+	expect_heard(["asked for find_footing"], "right away")
+	expect(run.passage, null, "no Passage arrived before this one")
+	run.check.answer(true)
+	expect_heard(["shaft at bottom"], "the first")
+
+
+## What handles Skill Checks may be added to the game at any time.
+func test_listening_and_looking_for_a_skill_check_never_gives_the_same_one_twice() -> void:
+	var handlers := Discologue.check_attempted.get_connections()
+	for handler in handlers:
+		Discologue.check_attempted.disconnect(handler.callable)
+	var decided := []
+	var decide := func(check: DiscoCheck): decided.append(check.name)
+	var get_ready := func():
+		Discologue.check_attempted.connect(decide)
+		for run in Discologue.get_runs():
+			if run.check:
+				decide.call(run.check)
+	Discologue.start(CAVE)
+	get_ready.call()
+	await get_tree().process_frame
+	expect(decided, ["feel_draft"], "in the frame that it started")
+	for frames in 2:
+		decided.clear()
+		Discologue.load_data(Discologue.save_data())
+		Discologue.check_attempted.disconnect(decide)
+		for frame in frames:
+			await get_tree().process_frame
+		get_ready.call()
+		await get_tree().process_frame
+		expect(decided, ["feel_draft"], "%d frames after loading" % frames)
+	Discologue.check_attempted.disconnect(decide)
+	for handler in handlers:
+		Discologue.check_attempted.connect(handler.callable)
 
 
 func test_passive_skill_checks_of_response_options() -> void:
@@ -441,6 +512,7 @@ func test_saving_while_a_signal_of_a_passive_skill_check_arrives() -> void:
 	Discologue.signal_emitted.connect(func(_name, _fields, _run): saved[0] = Discologue.save_data(), CONNECT_ONE_SHOT)
 	run.check.answer(false)
 	expect(Discologue.load_data(saved[0]), true, "loaded")
+	await get_tree().process_frame
 	run = Discologue.get_run(CAVE)
 	expect([run.check.name, run.passage.id, Discologue.get_value(CAVE_STATE.FALLS)], ["grab_root", "mouth", 1.0], "it goes on from there")
 	run.check.answer(false)
@@ -586,15 +658,29 @@ func test_saved_games_that_no_longer_fit() -> void:
 
 
 func test_saved_games_that_wait_for_a_skill_check_that_can_no_longer_be_asked() -> void:
-	# One was deleted, and the other lost its skill.
-	for id in ["gone", DiscoState.Conversations.gate.Checks.LISTEN]:
-		var place := {"passage": "door", "waits_for": id}
+	# One was deleted, one lost its skill, and one was Passive when it was asked.
+	for place in [
+		{"passage": "door", "waits_for": "gone", "chosen": true},
+		{"passage": "door", "waits_for": DiscoState.Conversations.gate.Checks.LISTEN, "chosen": true},
+		{"passage": "door", "waits_for": FORCE_DOOR},
+	]:
 		Discologue.load_data({"version": 2, "values": {}, "check_results": {}, "conversations": {"10": place}})
 		heard.clear()
 		await get_tree().process_frame
 		expect_heard(["gate at door"], "the Passage arrives instead")
 		var run := Discologue.get_run(GATE)
 		expect([run.check, available(run.passage)], [null, ["force"]], "the player chooses again")
+
+
+func test_a_saved_game_at_a_passage_that_has_its_own_skill_check_since() -> void:
+	for saved in [
+		{"version": 1, "values": {}, "conversations": {"12": "ledge"}},
+		{"version": 2, "values": {}, "check_results": {}, "conversations": {"12": {"passage": "ledge"}}},
+	]:
+		Discologue.load_data(saved)
+		heard.clear()
+		await get_tree().process_frame
+		expect_heard(["cave at ledge"], "the player already saw it")
 
 
 func test_saved_games_from_before_skill_checks() -> void:

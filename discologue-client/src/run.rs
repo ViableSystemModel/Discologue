@@ -21,9 +21,10 @@ pub struct DiscoRun {
     /// once the Conversation has ended.
     #[var(no_set)]
     passage: Option<Gd<DiscoPassage>>,
-    /// The Skill Check that it waits for. Null when it doesn't. Until the game has answered it,
-    /// `passage` has no options, and is still the one before when the check comes before the next.
-    #[var(no_set)]
+    /// The Skill Check that it waits for, from when the game is asked for it. Null when it doesn't.
+    /// Until the game has answered it, `passage` has no options, and is still the one before when the
+    /// check comes before the next.
+    #[var(get, no_set)]
     check: Option<Gd<DiscoCheck>>,
 
     content: Arc<Conversation>,
@@ -39,8 +40,9 @@ pub struct DiscoRun {
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
     /// The game hasn't had the first Passage or Skill Check yet, or those of a saved game. It gets it
-    /// once it had time to connect to `passage_arrived`.
-    Starting { loaded: bool },
+    /// once it had time to connect to `passage_arrived`. Until then, values may still change what comes
+    /// of where it starts `from`.
+    Starting { from: Place, loaded: bool },
     Paused,
     /// The game is getting the Signals of what was chosen or of how a Skill Check went, and may still
     /// change values that what's next depends on.
@@ -97,13 +99,13 @@ impl DiscoRun {
 
     /// Goes straight to a Passage, by id, whose own Skill Check comes first as always. Applies and
     /// emits nothing by itself. Gives false, and changes nothing, while the Conversation waits for a
-    /// Skill Check that the game was asked for.
+    /// Skill Check.
     #[func(gd_self)]
     pub fn go_to(mut this: Gd<Self>, passage_id: GString) -> bool {
         if this.bind().phase == Phase::Over {
             return refuse("The Conversation has ended.");
         }
-        if this.bind().has_asked() {
+        if this.bind().get_check().is_some() {
             return refuse(WAITING);
         }
         let to = this.bind().place().going_to(&passage_id.to_string());
@@ -137,13 +139,20 @@ impl DiscoRun {
     fn has_ended(&self) -> bool {
         self.phase == Phase::Over
     }
+
+    /// Not before the game was asked for it. Otherwise one that starts to listen for Skill Checks and
+    /// looks for one that already waits would get the same one twice.
+    #[func]
+    fn get_check(&self) -> Option<Gd<DiscoCheck>> {
+        self.check.clone().filter(|_| !matches!(self.phase, Phase::Starting { .. }))
+    }
 }
 
 impl DiscoRun {
-    /// What's first arrives at the end of the frame. The game can already look at it.
+    /// What's first arrives at the end of the frame. The game can already look at a Passage.
     pub fn new(conversation: Gd<DiscoConversation>, content: Arc<Conversation>, from: Place, loaded: bool) -> Gd<Self> {
         let mut run = Gd::from_init_fn(|base| {
-            let (at, phase) = (from.clone(), Phase::Starting { loaded });
+            let (at, phase) = (from.clone(), Phase::Starting { from: from.clone(), loaded });
             DiscoRun { conversation, passage: None, check: None, content, at, has_arrived: false, phase, base }
         });
         run.bind_mut().settle(from);
@@ -158,13 +167,9 @@ impl DiscoRun {
     pub fn place(&self) -> &Place {
         match &self.phase {
             Phase::Leaving { to } => to,
-            Phase::Starting { .. } | Phase::Paused | Phase::Over => &self.at,
+            Phase::Starting { from, .. } => from,
+            Phase::Paused | Phase::Over => &self.at,
         }
-    }
-
-    /// Whether it waits for a Skill Check that the game knows of, maybe from before it was saved.
-    fn has_asked(&self) -> bool {
-        self.check.is_some() && self.phase != Phase::Starting { loaded: false }
     }
 
     /// The Passage and the Skill Check know their run, so they'd keep each other in memory.
@@ -180,7 +185,6 @@ impl DiscoRun {
     }
 
     pub fn answer(mut this: Gd<Self>, mut check: Gd<DiscoCheck>, succeeded: bool) -> bool {
-        Self::arrive_first(&mut this);
         if this.bind().check.as_ref() != Some(&check) {
             // Nothing's wrong: the player may have loaded a saved game while the dice were rolling.
             return false;
@@ -219,7 +223,7 @@ impl DiscoRun {
     fn announce(this: &mut Gd<Self>) {
         let (loaded, had_arrived, passage, check) = {
             let mut me = this.bind_mut();
-            let loaded = me.phase == Phase::Starting { loaded: true };
+            let loaded = matches!(me.phase, Phase::Starting { loaded: true, .. });
             me.phase = Phase::Paused;
             let had_arrived = me.has_arrived;
             me.has_arrived |= me.passage.is_some() && me.check.is_none();
@@ -239,20 +243,19 @@ impl DiscoRun {
     pub fn check_options(this: &mut Gd<Self>) {
         let is_news = {
             let mut me = this.bind_mut();
-            // What's asked stays asked, and nothing can be chosen until it's answered.
-            if me.check.is_some() {
-                return;
-            }
-            // Its Response Options no longer matter.
-            if matches!(me.phase, Phase::Leaving { .. } | Phase::Over) {
-                return;
-            }
-            let (before, at) = (me.passage.clone(), me.at.clone());
-            me.settle(at);
+            let from = match &me.phase {
+                Phase::Starting { from, .. } => from.clone(),
+                // What's asked stays asked, and nothing can be chosen until it's answered.
+                Phase::Paused if me.check.is_none() => me.at.clone(),
+                // Its Response Options no longer matter.
+                Phase::Paused | Phase::Leaving { .. } | Phase::Over => return,
+            };
+            let before = me.passage.clone();
+            me.settle(from);
             let same = match (&before, &me.passage) {
                 _ if me.check.is_some() => false,
                 (Some(before), Some(now)) => now.bind().offers_the_same_as(&before.bind()),
-                _ => true,
+                (before, now) => before.is_none() && now.is_none(),
             };
             if same {
                 me.passage = before;
