@@ -11,23 +11,13 @@ import TeamDetailPage from "./routes/team-detail";
 import NewConversationPage from "./routes/conversations-new";
 import "./app.css";
 import { ClerkProvider, useAuth } from "clerk-solidjs";
-import { configureClientErrors, createContext, createEffect, createSignal, onCleanup, useContext } from "solid-js";
-import { configureServerErrors, isServer } from "@solidjs/web";
+import { createContext, createEffect, createSignal, onCleanup, useContext } from "solid-js";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { env } from "./env";
-import { alsoLogTo, report, reportUncaught } from "./errors/errors";
-import { createPostHogLogger } from "./errors/posthog";
+import { report } from "./errors/errors";
+import { startReporting } from "./errors/setup";
 
-// What goes wrong while drawing, which an ErrorBoundary would otherwise keep to itself.
-if (isServer) {
-  configureServerErrors({ onError: report });
-} else {
-  if (env.VITE_POSTHOG_KEY && env.VITE_POSTHOG_HOST) {
-    alsoLogTo(createPostHogLogger({ key: env.VITE_POSTHOG_KEY, host: env.VITE_POSTHOG_HOST }));
-  }
-  configureClientErrors({ onError: report });
-  reportUncaught(window);
-}
+startReporting({ key: env.VITE_POSTHOG_KEY, host: env.VITE_POSTHOG_HOST });
 
 const AuthTokenContext = createContext<() => string | null | undefined>(() => undefined);
 export function useAuthToken() {
