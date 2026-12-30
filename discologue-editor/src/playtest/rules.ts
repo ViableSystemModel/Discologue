@@ -55,7 +55,7 @@ export type Visit = {
   tried: ReadonlyArray<CheckResult>;
   /** Waits for the result of this one. It was chosen with its Response Option, unless it's Passive. */
   asks: { checkId: string; chosen: boolean } | null;
-  /** The names of the locked Checks that kept their Passage from being shown without being attempted. */
+  /** The names of the Checks that kept their Passage from being shown without being attempted. */
   skipped: ReadonlyArray<string>;
 };
 
@@ -205,6 +205,7 @@ export type Refusal =
 
 const OBSTACLES: Record<Exclude<Obstacle, "condition">, string> = {
   failed: "its Check failed",
+  usedUp: "its Check is Once Only, and was attempted before",
   locked: "its Check is locked",
 };
 

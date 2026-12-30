@@ -296,13 +296,25 @@ describe("the playtest", () => {
       expect(look(passed, guarded)).toMatchObject({ passageId: "b", skipped: ["enter"] });
     });
 
+    it("doesn't offer to unlock a Once Only one that was attempted, as that wouldn't help", () => {
+      const once = { ...guarded, startNodeId: "a", nodes: [passage("a", [option("try", "a", { check: check("sway", { onceOnly: true, failureTargetId: "a" }) })])] };
+      const at = runtime.play((playtest) => playtest.startAt(once, "a"));
+      expect(look(at, once).choices[0].availability.passed).toBe(true);
+      attempt("try", once);
+      runtime.tryPlay((playtest) => playtest.answer(once, "sway", false));
+      const reason = "its Check is Once Only, and was attempted before";
+      for (const locked of [true, false]) {
+        expect(look(setLocked("sway", locked, once), once).choices[0]).toMatchObject({ availability: { passed: false, reason }, lockedCheck: undefined });
+      }
+    });
+
     it("takes them back with a choice, and forgets them with the values", () => {
       runtime.play((playtest) => playtest.startAt(guarded, "a"));
       const once = { ...guarded, nodes: [passage("a", [option("try", "b", { check: check("sway", { onceOnly: true }) })]), guarded.nodes[1]] };
       runtime.play((playtest) => playtest.startAt(once, "a"));
-      const before = Result.getOrThrow(attempt("try", once));
-      const after = Result.getOrThrow(runtime.tryPlay((playtest) => playtest.answer(once, "sway", false)));
-      expect([before.locked, after.locked, back().locked]).toEqual([[], ["sway"], []]);
+      attempt("try", once);
+      const usedUp = Result.getOrThrow(runtime.tryPlay((playtest) => playtest.answer(once, "sway", false)));
+      expect([usedUp.results, back().results]).toEqual([{ sway: false }, {}]);
 
       setLocked("sway", true);
       expect(runtime.play((playtest) => playtest.startAgain(once)).locked).toEqual(["sway"]);

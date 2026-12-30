@@ -47,7 +47,7 @@ When a Passage's own one fails, the Passage never arrives, and the one that fail
 
 A Check with a Check Lock can't be attempted. The Response Option of an Active one is unavailable. A Passive one is passed over: the Response Option is unavailable, and a Passage's own goes the way of failure without anything being asked, changed or emitted. Its latest result stays. When a Passive one of a Response Option is unlocked while its Passage is there, it's attempted then, as when its Condition is met later. One that was attempted in this visit isn't attempted again, and stays as it went when it's locked or unlocked. What's asked still takes its answer, however it's locked.
 
-On an answer, the result is recorded first. Then a Check that's Once Only gets its Check Lock, whatever the result, and then come the State Mutations in order, which can unlock it again. Only then are Passive Checks looked at.
+On an answer, the result is recorded first. A Check that's Once Only can't be attempted again from then on, whatever the result, and whether or not it's unlocked. That isn't among `checkLocks`. Then come the State Mutations in order. Only then are Passive Checks looked at.
 
 Results and Check Locks are kept when a Check is deleted. A Condition on a deleted one can't be worked out, so it's never met, not even negated. A State Mutation on one changes nothing.
 

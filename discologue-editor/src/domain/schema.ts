@@ -75,7 +75,7 @@ export const CheckSchema = Schema.Struct({
   name: Schema.String,
   /** Attempted without anyone choosing it. A Passage's own always is. */
   passive: Schema.optional(Schema.Boolean),
-  /** It gets a Check Lock as soon as it was attempted. */
+  /** Once it was attempted, nothing gives players another attempt in the same playthrough. */
   onceOnly: Schema.optional(Schema.Boolean),
   /** Such as the skill that it takes. Null when the writer picked none. */
   voiceId: Schema.NullOr(Schema.String),

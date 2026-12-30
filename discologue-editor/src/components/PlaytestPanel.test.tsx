@@ -71,7 +71,7 @@ it("says what a Passive Check decides, and what became of it", () => {
   expect(shown()).toContain("Passive Check");
   expect(shown()).toContain("Jump: Not there yet.");
   expect(shown()).toContain("Decides whether “Gate” is shown.");
-  expect(shown()).toContain("this Check is locked: shut");
+  expect(shown()).toContain("this Check can’t be attempted: shut");
   expect(shown(["enter", true])).toContain("Decides whether “Go” can be chosen in “Gate”.");
   expect(shown(["enter", true])).toContain("1: Successbefore “Gate”");
   expect(shown(["enter", true], ["notice", false])).toContain("Locked: its Check failed");
@@ -123,7 +123,7 @@ it("shows which Checks are locked, and unlocks and locks them", () => {
   const button = (name: string) =>
     [...document.querySelectorAll("button")].find((each) => (each.getAttribute("aria-label") ?? each.textContent)?.trim() === name)!;
   const press = (name: string) => { button(name).click(); flush(); };
-  expect(text()).toContain("this Check is locked: enter");
+  expect(text()).toContain("this Check can’t be attempted: enter");
   expect(text()).toContain("Locked: its Check is locked");
 
   press("Unlock the Check sway");

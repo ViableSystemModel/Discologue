@@ -174,10 +174,11 @@ A Check with a Check Lock can't be attempted. The Response Option of an Active o
 
 `option.is_locked` is something else: the player sees that Response Option but can't choose it, for whichever reason.
 
-Locks come from three places:
+A writer can also make a Check **Once Only**. As soon as the game has answered it, whether it succeeded or failed, it's locked for the rest of the playthrough, and nothing unlocks it.
 
-- A writer can make a Check **Once Only**. It then locks as soon as the game has answered it, whether it succeeded or failed.
-- A writer's State Mutations can lock and unlock Checks of the same Conversation. Those of an outcome apply after Once Only has locked it, so they can allow another attempt.
+Other locks come from two places:
+
+- A writer's State Mutations can lock and unlock Checks of the same Conversation.
 - The game can lock and unlock any of them, whether or not their Conversation is going on:
 
 | To lock | To unlock | Which |
@@ -199,7 +200,7 @@ func turn_lights_on() -> void:
 	Discologue.unlock_checks_of(DiscoState.Voices.perception.Id)
 ```
 
-A Check is either locked or not, and the plugin doesn't remember why. So `turn_lights_on` also unlocks a Once Only one that was already attempted, which can then be attempted once more. After locking several at once, a single one can be unlocked:
+A Check is either locked or not, and the plugin doesn't remember who locked it. So `turn_lights_on` also unlocks one that a writer had locked. It doesn't give the player another attempt at a Once Only one. After locking several at once, a single one can be unlocked:
 
 ```gdscript
 Discologue.lock_checks_in(DiscoState.Conversations.gate.Id)

@@ -42,6 +42,7 @@ struct Library {
 struct Listed {
     conversation_id: String,
     voice_id: Option<String>,
+    once_only: bool,
 }
 
 #[godot_api]
@@ -155,14 +156,15 @@ impl Discologue {
         self.values.result(&id).map(|succeeded| succeeded.to_variant()).unwrap_or_default()
     }
 
-    /// Whether a Check has a Check Lock, by id. It can't be attempted then.
+    /// Whether a Check can't be attempted, by id: it has a Check Lock, or it's Once Only and was
+    /// attempted before.
     #[func]
     pub fn is_check_locked(&mut self, check: GString) -> bool {
         let id = check.to_string();
-        if !self.library().checks.contains_key(&id) {
+        let Some(once_only) = self.library().checks.get(&id).map(|check| check.once_only) else {
             return refuse_unknown("Check", &id);
-        }
-        self.values.is_locked(&id)
+        };
+        self.values.is_locked(&id) || once_only && self.values.result(&id).is_some()
     }
 
     /// Gives a Check a Check Lock, by id, so that it can't be attempted until it's unlocked. The
@@ -173,8 +175,8 @@ impl Discologue {
         Self::set_locked(&mut this, &check, true)
     }
 
-    /// Takes away the Check Lock of a Check, by id. One that's Once Only can then be attempted
-    /// once more. Gives false when there's no such Check.
+    /// Takes away the Check Lock of a Check, by id. One that's Once Only still can't be attempted
+    /// again. Gives false when there's no such Check.
     #[func(gd_self)]
     pub fn unlock_check(mut this: Gd<Self>, check: GString) -> bool {
         Self::set_locked(&mut this, &check, false)
@@ -467,7 +469,7 @@ impl Library {
         if !self.conversations.contains_key(&content.id) {
             self.game.add(&content.voices, &content.state_variables);
             self.checks.extend(content.checks().map(|check| {
-                let listed = Listed { conversation_id: content.id.clone(), voice_id: check.voice_id.clone() };
+                let listed = Listed { conversation_id: content.id.clone(), voice_id: check.voice_id.clone(), once_only: check.once_only };
                 (check.id.clone(), listed)
             }));
             self.conversations.insert(content.id.clone(), conversation.clone());

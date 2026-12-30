@@ -232,7 +232,7 @@ export function CheckEditor(props: CheckEditorProps) {
                   />
                   <span>
                     Once Only
-                    <span class="block font-sans text-bone-400">Locks after one attempt, until something unlocks it.</span>
+                    <span class="block font-sans text-bone-400">Players get one attempt, and unlocking it doesn’t give them another.</span>
                   </span>
                 </label>
               </PresenceField>

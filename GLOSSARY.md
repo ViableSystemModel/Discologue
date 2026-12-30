@@ -70,7 +70,7 @@ Said of a **Check** that is attempted without anyone choosing it. On a **Passage
 What keeps a **Check** from being attempted until it is unlocked. An **Active** one's **Response Option** is **Unavailable** meanwhile, and a **Passive** one goes the way of failure. The game can lock and unlock a single Check, or all of those in the **Game**, in a **Conversation**, or of one **Voice**; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.
 
 **Once Only**:
-Said of a **Check** that gets a **Check Lock** as soon as it has been attempted, whether it succeeded or failed. Off unless chosen.
+Said of a **Check** that can only be attempted once in a playthrough, whether it succeeds or fails. After that it is as if it had a **Check Lock** that nothing can unlock. Off unless chosen.
 
 **Tone Tag**:
 A short label on a **Response Option** hinting at its skill or tone. It is only shown, and has no effect on whether the Response Option is available.
