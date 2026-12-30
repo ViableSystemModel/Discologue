@@ -34,7 +34,7 @@ export function MutationEditor(props: MutationEditorProps) {
       <div class="flex items-center justify-between">
         <span class="inline-flex items-center gap-1 font-mono text-sm text-intellect-400 uppercase">
           <Database class="h-3 w-3" />
-          Set State (Typed)
+          State Mutations
         </span>
         <button
           type="button"
@@ -42,7 +42,7 @@ export function MutationEditor(props: MutationEditorProps) {
           disabled={!first()}
           onClick={add}
         >
-          + state
+          + state or lock
         </button>
       </div>
 

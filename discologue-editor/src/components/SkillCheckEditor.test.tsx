@@ -89,8 +89,8 @@ it("changes what follows success and failure", () => {
   fill(find("[aria-label='Passage that failure leads to']"), "b", "change");
   expect(option()).toMatchObject({ targetId: "c", check: { failureTargetId: "b" } });
 
-  press("+ state", find("[aria-label=Failure]"));
-  press("+ state", find("[aria-label=Success]"));
+  press("+ state or lock", find("[aria-label=Failure]"));
+  press("+ state or lock", find("[aria-label=Success]"));
   expect(option().mutations).toEqual([]);
   expect(option().check).toMatchObject({ success: { mutations: [{ variableId: "1" }] }, failure: { mutations: [{ variableId: "1" }] } });
 });
@@ -150,7 +150,7 @@ it("locks and unlocks Skill Checks as easily as it sets State Variables", () => 
   const picker = () => success().querySelector<HTMLSelectElement>("[aria-label='State Variable or Skill Check']")!;
   const pick = (name: string) => fill(picker(), [...picker().options].find((each) => each.text.startsWith(name))!.value, "change");
   const mutations = () => option().check!.success.mutations;
-  press("+ state", success());
+  press("+ state or lock", success());
   const [{ id }] = mutations();
   pick("talk_your_way_in");
   expect(mutations()).toEqual([{ id, checkId: option().check!.id, op: "lock" }]);
