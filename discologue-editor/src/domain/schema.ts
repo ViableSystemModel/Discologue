@@ -48,18 +48,51 @@ export const VoiceSchema = Schema.Struct({
 });
 export type Voice = typeof VoiceSchema.Type;
 
+/** What a result of a Skill Check does, besides leading somewhere. */
+export const OutcomeSchema = Schema.Struct({
+  mutations: Schema.Array(StateMutationSchema),
+  signals: Schema.Array(SignalSchema),
+});
+export type Outcome = typeof OutcomeSchema.Type;
+
+export const SkillCheckSchema = Schema.Struct({
+  id: Schema.String,
+  /** What game code calls it. Unique within the Conversation. */
+  name: Schema.String,
+  /** The Voice that is the skill. Null while unfinished. */
+  skillId: Schema.NullOr(Schema.String),
+  /** What it means is up to the game. */
+  difficulty: Schema.Number,
+  success: OutcomeSchema,
+  failure: OutcomeSchema,
+  /** Null when failure ends the Conversation. Success leads where the Response Option does. */
+  failureTargetId: Schema.NullOr(Schema.String),
+});
+export type SkillCheck = typeof SkillCheckSchema.Type;
+
 export const ResponseOptionSchema = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
+  /** Null when it ends the Conversation. */
   targetId: Schema.NullOr(Schema.String),
   condition: Schema.optional(ConditionExprSchema),
-  /** While its Condition isn't met, players don't see it at all. Otherwise they see it as locked. */
+  /** While it's unavailable, players don't see it at all. Otherwise they see it as locked. */
   hideWhenUnmet: Schema.optional(Schema.Boolean),
   mutations: Schema.Array(StateMutationSchema),
   signals: Schema.Array(SignalSchema),
   toneTag: Schema.optional(Schema.String),
+  /** Attempted by selecting it. */
+  check: Schema.optional(SkillCheckSchema),
 });
 export type ResponseOption = typeof ResponseOptionSchema.Type;
+
+/** The Passages it can lead to. */
+export const targetsOf = ({ targetId, check }: Pick<ResponseOption, "targetId" | "check">): string[] =>
+  [targetId, check?.failureTargetId].filter((id) => typeof id === "string");
+
+/** Everything it can change and emit, whatever comes of its Skill Check. */
+export const effectsOf = (option: ResponseOption): Outcome[] =>
+  option.check ? [option, option.check.success, option.check.failure] : [option];
 
 export const PositionSchema = Schema.Struct({
   x: Schema.Number,
@@ -73,7 +106,6 @@ export const PassageNodeSchema = Schema.Struct({
   /** Null until someone picks a Voice. */
   voiceId: Schema.NullOr(Schema.String),
   text: Schema.String,
-  skillCheck: Schema.optional(Schema.String),
   position: PositionSchema,
   options: Schema.Array(ResponseOptionSchema),
 });
@@ -81,7 +113,7 @@ export type PassageNode = typeof PassageNodeSchema.Type;
 
 /** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(4),
+  schemaVersion: Schema.Literal(5),
   /** Stays the same whatever changes, for saved games. */
   id: Schema.String,
   title: Schema.String,
@@ -123,7 +155,7 @@ export function conversationForExport({ deletedPassages: _, ...graph }: Conversa
   const options = graph.nodes.flatMap((node) => node.options);
   const usedVariables = new Set(options.flatMap((option) => [
     ...conditionVariableIds(option.condition),
-    ...option.mutations.map((mutation) => mutation.variableId),
+    ...effectsOf(option).flatMap(({ mutations }) => mutations.map((mutation) => mutation.variableId)),
   ]));
   const stateVariables = graph.stateVariables.filter(
     (variable) => usedVariables.has(variable.id) || (variable.scope === "conversation" && !variable.deleted)
@@ -131,6 +163,7 @@ export function conversationForExport({ deletedPassages: _, ...graph }: Conversa
   const usedVoices = new Set([
     ...graph.nodes.map((node) => node.voiceId),
     ...stateVariables.map((variable) => variable.voiceId),
+    ...options.map((option) => option.check?.skillId),
   ]);
   return { ...graph, stateVariables, voices: graph.voices.filter((voice) => usedVoices.has(voice.id)) };
 }
@@ -232,6 +265,10 @@ export function buildVariableMap(definitions: Definitions): VariableMap {
 export function usable<T extends { readonly deleted?: unknown }>(items: ReadonlyArray<T>): T[] {
   return items.filter((item) => !item.deleted);
 }
+
+/** The skill of a Skill Check. Undefined while the check is unfinished: nobody chose one, or it's deleted. */
+export const skillOf = (check: SkillCheck, voices: ReadonlyArray<Voice>): Voice | undefined =>
+  usable(voices).find((voice) => voice.id === check.skillId);
 
 /** Its name, and its identifier too when another Voice has the same name. */
 export function voiceLabel(voice: Voice, voices: ReadonlyArray<Voice>): string {

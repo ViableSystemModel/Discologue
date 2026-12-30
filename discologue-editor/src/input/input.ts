@@ -4,7 +4,13 @@ import { type Bindings, type Modifier, type Where, createLookup } from "./bindin
 export type Point = { x: number; y: number };
 
 /** What an input landed on. */
-export type Target = { on: Where; cardId?: string; optionId?: string };
+export type Target = {
+  on: Where;
+  cardId?: string;
+  optionId?: string;
+  /** Whether it's where failure of the option's Skill Check leads, and not the option itself. */
+  failure?: boolean;
+};
 
 /** One moment of an action being performed. Points are measured from the canvas's corner. */
 export type Performed = {

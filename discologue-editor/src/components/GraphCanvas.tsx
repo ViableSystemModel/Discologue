@@ -9,7 +9,9 @@ import {
   Show,
 } from "solid-js";
 import {
+  Check,
   Database,
+  Dices,
   EyeOff,
   Filter,
   Flag,
@@ -23,16 +25,17 @@ import {
 } from "@lucide/solid";
 import {
   type ConversationGraph,
+  type Outcome,
   type PassageNode,
   type Position,
-  type ResponseOption,
   type Voice,
   buildVariableMap,
   formatCondition,
   formatMutationSummary,
+  skillOf,
 } from "~/domain/schema";
 import { NODE_WIDTH } from "~/domain/layout";
-import type { Canvas, CanvasState } from "~/canvas/canvas";
+import type { Canvas, CanvasState, LinkEnd } from "~/canvas/canvas";
 import { linkCurve } from "~/canvas/view";
 import { guard } from "~/errors/errors";
 import type { Action } from "~/input/actions";
@@ -52,8 +55,8 @@ interface GraphCanvasProps {
   presence: Record<string, Presence[]>;
   playtestActive: boolean;
   playtestNodeId: string | null;
-  /** The last one in the playtest. */
-  lastChoice?: { passageId: string; optionId: string };
+  /** The last choice in the playtest, or how its Skill Check went. */
+  lastStep?: { passageId: string; optionId: string; succeeded?: boolean };
   diagnosticNodeIds: Set<string>;
   /** Told what's drawn and how large it is. */
   canvas: Canvas;
@@ -63,7 +66,7 @@ interface GraphCanvasProps {
   bindings: Bindings;
   /** For the buttons. */
   onAction: (action: Action) => void;
-  onDisconnect: (sourceNodeId: string, optionId: string) => void;
+  onDisconnect: (end: LinkEnd) => void;
 }
 
 /** Where things are on a drawn Passage, from its top-left corner. */
@@ -71,9 +74,11 @@ interface Drawn {
   height: number;
   /** The dot that links arrive at. */
   inY: number;
-  /** The dots of its Response Options, by their ids. */
+  /** The dots that links leave from, by `dotKey`. */
   outY: Record<string, number>;
 }
+
+const dotKey = (optionId: string, failure: boolean) => (failure ? `${optionId}/failure` : optionId);
 
 export function GraphCanvas(props: GraphCanvasProps) {
   let containerRef: HTMLDivElement | undefined;
@@ -128,7 +133,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
       const arriving = element.querySelector<HTMLElement>("[data-port=in]");
       const outY: Record<string, number> = {};
       for (const row of element.querySelectorAll<HTMLElement>("[data-option]")) {
-        outY[row.dataset.option!] = row.offsetTop + row.offsetHeight / 2;
+        const outcomes = [...row.querySelectorAll<HTMLElement>("[data-outcome]")];
+        for (const part of outcomes) {
+          outY[dotKey(row.dataset.option!, part.dataset.outcome === "failure")] = row.offsetTop + part.offsetTop + part.offsetHeight / 2;
+        }
+        if (outcomes.length === 0) outY[row.dataset.option!] = row.offsetTop + row.offsetHeight / 2;
       }
       next.set(node.id, {
         height: element.offsetHeight, inY: arriving ? arriving.offsetTop + arriving.offsetHeight / 2 : 42, outY,
@@ -177,9 +186,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const sizes = drawn();
     const list: Array<{
       key: string;
-      sourceNodeId: string;
-      optionId: string;
-      targetNodeId: string;
+      from: LinkEnd;
+      /** Only when a Skill Check decides whether it's followed. */
+      outcome?: "success" | "failure";
       start: Position;
       end: Position;
       path: string;
@@ -188,7 +197,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
       isSelected: boolean;
       isActiveTraversed: boolean;
       isHovered: boolean;
-      option: ResponseOption;
     }> = [];
 
     const nodes = nodeMap();
@@ -197,43 +205,41 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const single = picked.size === 1 ? selection()[0] : undefined;
     const line = selectedLine();
     const hovered = hoveredEdgeKey();
-    const traversed = props.lastChoice;
+    const traversed = props.lastStep;
 
     for (const node of props.graph.nodes) {
       const voice = voices.get(node.voiceId ?? "");
       const baseColor = voice?.color ?? "#cfc5b0";
 
-      node.options.forEach((option, idx) => {
-        if (!option.targetId) return;
-        const target = nodes.get(option.targetId);
+      const addEdge = (optionId: string, idx: number, targetId: string | null, outcome?: "success" | "failure") => {
+        const target = targetId === null ? undefined : nodes.get(targetId);
         if (!target) return;
 
-        const portKey = `${node.id}::${option.id}`;
+        const failure = outcome === "failure";
+        const key = `${node.id}::${dotKey(optionId, failure)}`;
         const [from, to] = [positionOf(node), positionOf(target)];
-        const start = { x: from.x + NODE_WIDTH, y: from.y + (sizes.get(node.id)?.outY[option.id] ?? 172 + idx * 42) };
+        const start = { x: from.x + NODE_WIDTH, y: from.y + (sizes.get(node.id)?.outY[dotKey(optionId, failure)] ?? 172 + idx * 42) };
         const end = { x: to.x, y: to.y + (sizes.get(target.id)?.inY ?? 42) };
-        const { path, mid } = linkCurve(start, end);
-
-        const isActiveTraversed =
-          traversed?.passageId === node.id && traversed?.optionId === option.id;
-        const isSelected =
-          single === node.id || single === target.id;
 
         list.push({
-          key: portKey,
-          sourceNodeId: node.id,
-          optionId: option.id,
-          targetNodeId: target.id,
+          key,
+          from: { cardId: node.id, optionId, failure },
+          outcome,
           start,
           end,
-          path,
-          mid,
+          ...linkCurve(start, end),
           color: baseColor,
-          isSelected,
-          isActiveTraversed,
-          isHovered: hovered === portKey || (line?.cardId === node.id && line.optionId === option.id),
-          option,
+          isSelected: single === node.id || single === target.id,
+          // While its Skill Check has no result, neither has been followed.
+          isActiveTraversed: traversed?.passageId === node.id && traversed.optionId === optionId &&
+            (outcome === undefined || traversed.succeeded === !failure),
+          isHovered: hovered === key || (line?.cardId === node.id && line.optionId === optionId && line.failure === failure),
         });
+      };
+
+      node.options.forEach(({ id, targetId, check }, idx) => {
+        addEdge(id, idx, targetId, check && "success");
+        if (check) addEdge(id, idx, check.failureTargetId, "failure");
       });
     }
 
@@ -243,9 +249,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
   /** The line of a link that's being drawn. */
   const previewCurve = createMemo(() => {
     const link = linking();
-    const node = link && nodeMap().get(link.cardId);
+    const node = link && nodeMap().get(link.end.cardId);
     if (!link || !node) return null;
-    const start = { x: node.position.x + NODE_WIDTH, y: node.position.y + (drawn().get(node.id)?.outY[link.optionId] ?? 180) };
+    const start = { x: node.position.x + NODE_WIDTH, y: node.position.y + (drawn().get(node.id)?.outY[dotKey(link.end.optionId, link.end.failure)] ?? 180) };
     const target = link.target === undefined ? undefined : nodeMap().get(link.target);
     const end = target ? { x: target.position.x, y: target.position.y + (drawn().get(target.id)?.inY ?? 42) } : link.to;
     return { ...linkCurve(start, end), color: voiceMap().get(node.voiceId ?? "")?.color ?? "#cfc5b0", snapped: Boolean(target) };
@@ -344,8 +350,21 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     stroke-opacity={strokeOpacity()}
                     stroke-linecap="round"
                     class={edge().isActiveTraversed ? "spline-flow" : ""}
-                    stroke-dasharray={edge().isActiveTraversed ? "9 7" : undefined}
+                    stroke-dasharray={edge().isActiveTraversed ? "9 7" : edge().outcome === "failure" ? "1 8" : undefined}
                   />
+
+                  {/* Which outcome it's for, close to where it starts */}
+                  <Show when={edge().outcome}>
+                    {(outcome) => (
+                      <g transform={`translate(${edge().start.x + 24}, ${edge().start.y})`} data-testid={`${outcome()}-badge`}>
+                        <circle r="8" fill="var(--node-port-bg)" stroke={edge().isActiveTraversed ? "#d6b25e" : edge().color} stroke-width="1.5" />
+                        <path
+                          d={outcome() === "success" ? "M -3.5 0.5 L -1 3 L 3.5 -2.5" : "M -3 -3 L 3 3 M 3 -3 L -3 3"}
+                          fill="none" stroke="var(--node-port-fg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"
+                        />
+                      </g>
+                    )}
+                  </Show>
 
                   {/* Small diamond/arrowhead anchor at target */}
                   <circle
@@ -363,8 +382,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     stroke="transparent"
                     stroke-width="18"
                     class="pointer-events-auto cursor-pointer"
-                    data-line={edge().sourceNodeId}
-                    data-option={edge().optionId}
+                    data-line={edge().from.cardId}
+                    data-option={edge().from.optionId}
+                    data-failure={edge().from.failure ? "" : undefined}
                   />
 
                   {/* Hover detach button at spline midpoint */}
@@ -374,7 +394,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                       class="pointer-events-auto cursor-pointer"
                       transform={`translate(${edge().mid.x}, ${edge().mid.y})`}
                       onClick={() => {
-                        props.onDisconnect(edge().sourceNodeId, edge().optionId);
+                        props.onDisconnect(edge().from);
                         setHoveredEdgeKey(null);
                       }}
                     >
@@ -522,16 +542,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   </div>
                 </div>
 
-                {/* Optional Skill Check Strip */}
-                <Show when={node().skillCheck}>
-                  <div class="mx-4 mb-2.5 flex items-center gap-1.5 rounded-[2px] border border-bone-400/20 bg-ink-950/75 px-2.5 py-1 font-mono text-sm tracking-wider uppercase"
-                    style={{ color: readableAccent(accent()) }}
-                  >
-                    <span class="h-1.5 w-1.5 rounded-full" style={{ background: accent() }} />
-                    <span class="truncate">{node().skillCheck}</span>
-                  </div>
-                </Show>
-
                 {/* Passage Body Preview */}
                 <div class="border-t border-bone-300/12 px-4 py-3">
                   <p class="line-clamp-3 font-serif text-base leading-[1.48] text-bone-200">
@@ -552,20 +562,92 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   >
                     <For each={node().options} keyed={(option) => option.id}>
                       {(option, idx) => {
-                        const hasLink = () => Boolean(option().targetId);
-                        const targetTitle = () => titles().get(option().targetId ?? "") ?? "a missing Passage";
-                        const targetIsGone = () => hasLink() && !nodeMap().has(option().targetId!);
-                                                const isTraversed = () =>
-                          props.lastChoice?.passageId === node().id &&
-                          props.lastChoice?.optionId === option().id;
+                        const titleOf = (targetId: string) => titles().get(targetId) ?? "a missing Passage";
+                        const isGone = (targetId: string | null) => targetId !== null && !nodeMap().has(targetId);
+                        const isTraversed = () =>
+                          props.lastStep?.passageId === node().id &&
+                          props.lastStep?.optionId === option().id;
+                        const skill = () => option().check && skillOf(option().check!, props.graph.voices);
+
+                        /** The dot to link from, and the button that takes the link away. */
+                        const linkControls = (name: string, failure: boolean, targetId: () => string | null) => (
+                          <>
+                            <button
+                              type="button"
+                              data-port="out"
+                              data-dot={option().id}
+                              data-failure={failure ? "" : undefined}
+                              aria-label={
+                                targetId()
+                                  ? `Option ${idx() + 1} ${name}link handle, connected to ${titleOf(targetId()!)}`
+                                  : `Option ${idx() + 1} ${name}link handle, unconnected`
+                              }
+                              class={`absolute top-1/2 flex -translate-y-1/2 cursor-crosshair pointer-coarse:before:absolute pointer-coarse:before:-inset-3 pointer-coarse:before:content-[''] items-center justify-center border-2 transition-transform hover:scale-125 ${
+                                failure ? "-right-[7px] h-3.5 w-3.5 rotate-45 rounded-[1px] pointer-coarse:before:-rotate-45" : "-right-[8px] h-4 w-4 rounded-full"
+                              }`}
+                              style={{
+                                background: targetId() ? accent() : "var(--node-port-bg)",
+                                "border-color": accent(),
+                              }}
+                              title={
+                                targetId()
+                                  ? `Linked to ${titleOf(targetId()!)} — relink: ${hint("drawLink")}`
+                                  : `Link to another passage: ${hint("drawLink")}`
+                              }
+                            />
+                            <Show when={props.canWrite && targetId()}>
+                              <button
+                                type="button"
+                                aria-label={`Detach ${name}link from option ${idx() + 1}`}
+                                class={`absolute top-1.5 right-2.5 hidden rounded-sm bg-ink-850 p-1 text-bone-300 hover:text-vermilion-400 group-hover:flex ${
+                                  isSelected() ? "pointer-coarse:top-0.5 pointer-coarse:right-5 pointer-coarse:flex pointer-coarse:p-2.5" : ""
+                                }`}
+                                title="Detach spline"
+                                onClick={() => props.onDisconnect({ cardId: node().id, optionId: option().id, failure })}
+                              >
+                                <Unlink class="h-3 w-3" />
+                              </button>
+                            </Show>
+                          </>
+                        );
+
+                        const outcomeRow = (failure: boolean, targetId: () => string | null, effects: () => Outcome | undefined) => (
+                          <div data-outcome={failure ? "failure" : "success"} class="relative flex min-h-10 items-center gap-1.5 pr-14 pl-10 font-mono text-sm">
+                            <Show when={failure} fallback={<Check class="h-3.5 w-3.5 shrink-0 text-bone-100" />}>
+                              <X class="h-3.5 w-3.5 shrink-0 text-bone-100" />
+                            </Show>
+                            <span class="shrink-0 text-bone-200">{failure ? "Failure" : "Success"}</span>
+                            <span class={`min-w-0 truncate ${isGone(targetId()) ? "text-vermilion-400" : "text-bone-400"}`}>
+                              {isGone(targetId())
+                                ? `→ deleted “${titleOf(targetId()!)}”`
+                                : targetId() ? `→ ${titleOf(targetId()!)}` : "ends it here"}
+                            </span>
+                            <Show when={effects()?.mutations.length}>
+                              {(count) => (
+                                <span class="inline-flex shrink-0 items-center gap-0.5 text-intellect-400" title="State Mutations">
+                                  <Database class="h-3 w-3" />{count()}
+                                </span>
+                              )}
+                            </Show>
+                            <Show when={effects()?.signals.length}>
+                              {(count) => (
+                                <span class="inline-flex shrink-0 items-center gap-0.5 text-brass-400" title="Signals">
+                                  <Radio class="h-3 w-3" />{count()}
+                                </span>
+                              )}
+                            </Show>
+                            {linkControls(failure ? "failure " : "success ", failure, targetId)}
+                          </div>
+                        );
 
                         return (
                           <div
                             data-option={option().id}
-                            class={`group relative flex items-start gap-2 px-4 py-2 transition-colors ${
+                            class={`group relative transition-colors ${
                               isTraversed() ? "bg-brass-500/14" : "hover:bg-bone-100/[0.04]"
                             }`}
                           >
+                            <div class="flex items-start gap-2 px-4 py-2">
                             <span
                               class="mt-0.5 shrink-0 font-mono text-sm font-medium"
                               style={{ color: readableAccent(accent()) }}
@@ -577,12 +659,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                 {option().text || "Untitled response…"}
                               </p>
                               {/* Compact effect chips: condition + State Mutations + Signal Hooks */}
-                              <Show when={targetIsGone() || option().condition || option().mutations.length > 0 || option().signals.length > 0 || option().toneTag}>
+                              <Show when={isGone(option().targetId) || option().condition || option().mutations.length > 0 || option().signals.length > 0 || option().toneTag || option().check}>
                                 <div class="mt-1.5 flex flex-wrap gap-1.5">
-                                  <Show when={targetIsGone()}>
+                                  <Show when={isGone(option().targetId) && !option().check}>
                                     <span class="inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border border-vermilion-400/45 bg-vermilion-500/14 px-1.5 py-0.5 font-mono text-sm text-vermilion-400">
                                       <Unlink class="h-3 w-3 shrink-0" />
-                                      <span class="truncate">leads to deleted “{targetTitle()}”</span>
+                                      <span class="truncate">leads to deleted “{titleOf(option().targetId!)}”</span>
                                     </span>
                                   </Show>
                                   <Show when={option().condition}>
@@ -627,45 +709,31 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                       +{option().signals.length - 1}
                                     </span>
                                   </Show>
+                                  <Show when={option().check}>
+                                    {(check) => (
+                                      <span
+                                        class={`inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm ${
+                                          skill() ? "border-bone-200/45 bg-bone-100/[0.07] text-bone-100" : "border-vermilion-400/45 bg-vermilion-500/14 text-vermilion-400"
+                                        }`}
+                                        title={`Skill Check: ${check().name}`}
+                                      >
+                                        <Dices class="h-3.5 w-3.5 shrink-0" />
+                                        <span class="truncate">{skill()?.name ?? "No skill"}</span>
+                                        <span class="shrink-0">· {check().difficulty}</span>
+                                      </span>
+                                    )}
+                                  </Show>
                                 </div>
                               </Show>
                             </div>
 
-                            {/* Outgoing spline drag handle */}
-                            <button
-                              type="button"
-                              data-port="out"
-                              data-dot={option().id}
-                              aria-label={
-                                hasLink()
-                                  ? `Option ${idx() + 1} link handle, connected to ${targetTitle()}`
-                                  : `Option ${idx() + 1} link handle, unconnected`
-                              }
-                              class="absolute top-1/2 -right-[8px] flex h-4 w-4 -translate-y-1/2 cursor-crosshair pointer-coarse:before:absolute pointer-coarse:before:-inset-3 pointer-coarse:before:content-[''] items-center justify-center rounded-full border-2 transition-transform hover:scale-125"
-                              style={{
-                                background: hasLink() ? accent() : "var(--node-port-bg)",
-                                "border-color": accent(),
-                              }}
-                              title={
-                                hasLink()
-                                  ? `Linked to ${targetTitle()} — relink: ${hint("drawLink")}`
-                                  : `Link to another passage: ${hint("drawLink")}`
-                              }
-                            />
+                            </div>
 
-                            {/* Quick disconnect button if linked */}
-                            <Show when={props.canWrite && hasLink()}>
-                              <button
-                                type="button"
-                                aria-label={`Detach link from option ${idx() + 1}`}
-                                class={`absolute top-1.5 right-2.5 hidden rounded-sm bg-ink-850 p-1 text-bone-300 hover:text-vermilion-400 group-hover:flex ${
-                                  isSelected() ? "pointer-coarse:top-0.5 pointer-coarse:right-5 pointer-coarse:flex pointer-coarse:p-2.5" : ""
-                                }`}
-                                title="Detach spline"
-                                onClick={() => props.onDisconnect(node().id, option().id)}
-                              >
-                                <Unlink class="h-3 w-3" />
-                              </button>
+                            <Show when={option().check} fallback={linkControls("", false, () => option().targetId)}>
+                              <div class="pb-1">
+                                {outcomeRow(false, () => option().targetId, () => option().check?.success)}
+                                {outcomeRow(true, () => option().check?.failureTargetId ?? null, () => option().check?.failure)}
+                              </div>
                             </Show>
                           </div>
                         );

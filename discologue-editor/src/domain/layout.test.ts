@@ -8,7 +8,7 @@ const node = (id: string, targetId: string | null = null): PassageNode => ({
 });
 
 const graph = (nodes: PassageNode[]): ConversationGraph => ({
-  schemaVersion: 4, id: "1", deletedPassages: [], title: "Test", identifier: "test", subtitle: "",
+  schemaVersion: 5, id: "1", deletedPassages: [], title: "Test", identifier: "test", subtitle: "",
   startNodeId: "a", stateVariables: [], voices: [], nodes,
 });
 
@@ -19,6 +19,15 @@ describe("computeAutoLayout", () => {
 
     expect(output.nodes.map(({ position }) => position.x)).toEqual([80, 80 + NODE_WIDTH + 160, 80 + 2 * (NODE_WIDTH + 160)]);
     expect(input.nodes[0].position).toEqual({ x: -1, y: -1 });
+  });
+
+  it("follows both outcomes of a Skill Check", () => {
+    const nothing = { mutations: [], signals: [] };
+    const check = { id: "c", name: "try", skillId: "spk", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "c" };
+    const start = { ...node("a", "b"), options: [{ ...node("a", "b").options[0], check }] };
+    const [, b, c, orphan] = computeAutoLayout(graph([start, node("b"), node("c"), node("orphan")]), () => 100).nodes;
+    expect(c.position.x).toBe(b.position.x);
+    expect(orphan.position.x).toBeGreaterThan(c.position.x);
   });
 
   it("places unreachable nodes after the reachable columns", () => {

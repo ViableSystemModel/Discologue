@@ -2,7 +2,8 @@ import { Effect, type Fiber, Layer } from "effect";
 import type { Scene } from "../domain/schema";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
-  type Cell, type Content, type Edit, type OptionRecord, type PassageRecord, applyEdits, createSceneReader, editsBetween, optionsOf, readCell, same, sameCell,
+  type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, checksByOption, createSceneReader,
+  editsBetween, optionsOf, readCell, recordsOf, same, sameCell,
 } from "./content";
 import { type TextOwner, type TextUpdate, createTexts } from "./texts";
 
@@ -56,8 +57,8 @@ type Change = Cell & { before: unknown; after: unknown };
 /** One thing the person did. */
 type Step =
   | { kind: "changes"; changes: Change[]; at: number }
-  /** New Passages and Response Options, as they were made. */
-  | { kind: "created"; created: { of: TextOwner; id: string; as: unknown }[] }
+  /** New Passages, Response Options and Skill Checks, as they were made. */
+  | { kind: "created"; created: { of: Part; id: string; as: unknown }[] }
   /** A burst of typing. What it changed is kept with the text. */
   | { kind: "text"; of: TextOwner; id: string };
 
@@ -220,10 +221,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     }
   };
 
-  /** Everything in a Passage or Response Option that someone could have changed. */
-  const snapshot = (content: Content, of: TextOwner, id: string): unknown => {
-    const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<PassageRecord & OptionRecord>) => rest;
-    const optionAs = (option: OptionRecord & { id: string }) => ({ ...strip(option), text: texts.read("option", option.id) });
+  /** Everything in a Passage, Response Option or Skill Check that someone could have changed. */
+  const snapshot = (content: Content, of: Part, id: string): unknown => {
+    const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<PassageRecord & OptionRecord & CheckRecord>) => rest;
+    if (of === "check") return strip(content.checks.get(id) ?? {});
+    const checks = checksByOption(content);
+    const optionAs = (option: OptionRecord & { id: string }) =>
+      ({ ...strip(option), text: texts.read("option", option.id), check: strip(checks.get(option.id) ?? {}) });
     if (of === "option") {
       const option = content.options.get(id);
       return option && optionAs({ id, ...option });
@@ -233,14 +237,22 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   };
 
   const whoChanged = (content: Content, of: Edit["of"], id: string | undefined) => {
-    const by = of === "conversation" ? undefined : (of === "passage" ? content.passages : content.options).get(id!)?.changedBy;
+    const by = of === "conversation" ? undefined : recordsOf(content, of).get(id!)?.changedBy;
     return by === undefined ? undefined : on.nameOf(by);
   };
 
-  const isGone = (content: Content, of: TextOwner, id: string): boolean => {
-    const record = of === "passage" ? content.passages.get(id) : content.options.get(id);
+  const isGone = (content: Content, of: Part, id: string): boolean => {
+    const record = recordsOf(content, of).get(id);
     if (!record || record.deleted) return true;
+    if ("optionId" in record) return isGone(content, "option", record.optionId);
     return "passageId" in record && isGone(content, "passage", record.passageId);
+  };
+
+  /** Why a Skill Check can't come back, if it can't. */
+  const whyNotBack = (content: Content, id: string): string | undefined => {
+    const { optionId } = content.checks.get(id)!;
+    if (isGone(content, "option", optionId)) return "The Response Option it's in was deleted.";
+    return checksByOption(content).has(optionId) ? "There's another Skill Check now." : undefined;
   };
 
   /** Why each part of a step stays as it is. */
@@ -259,6 +271,11 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         if (now === to) continue;
         if (of === "option" && isGone(content, "passage", content.options.get(id!)!.passageId)) {
           skipped.push("The Passage it's in was deleted.");
+          continue;
+        }
+        const reason = of === "check" && !to ? whyNotBack(content, id!) : undefined;
+        if (reason) {
+          skipped.push(reason);
           continue;
         }
         if (to === true && content.entryPoint === id) {
@@ -285,9 +302,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   const stepCreated = (step: Extract<Step, { kind: "created" }>, back: boolean, skipped: Skipped): Step | undefined => {
     const { content } = current();
     const done = step.created.filter(({ of, id, as }) => {
-      if (!back) return !!(of === "passage" ? content.passages : content.options).get(id)?.deleted;
+      if (!back) {
+        const reason = of === "check" ? whyNotBack(content, id) : undefined;
+        if (reason) skipped.push(reason);
+        return !reason && !!recordsOf(content, of).get(id)?.deleted;
+      }
       if (isGone(content, of, id)) return false;
-      const what = of === "passage" ? "Passage" : "Response Option";
+      const what = { passage: "Passage", option: "Response Option", check: "Skill Check" }[of];
       if (content.entryPoint === id) skipped.push("That Passage is the Entry Point now.");
       else if (!same(snapshot(content, of, id), as)) skipped.push(`Someone else has worked on that new ${what}. You can still delete it.`);
       else return true;
@@ -353,12 +374,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       if (edits.length === 0 && difference.texts.length === 0) return;
 
       const created = edits.filter((edit) => edit.field === "created");
-      const isNew = (of: string, id: string | undefined) =>
+      const isNew = (of: string, id: string | undefined): boolean =>
         created.some((edit) => edit.id === id && edit.of === of) ||
-        (of === "option" && created.some((edit) => edit.of === "passage" && after.options.get(id!)?.passageId === edit.id));
+        (of === "option" && isNew("passage", after.options.get(id!)?.passageId)) ||
+        (of === "check" && isNew("option", after.checks.get(id!)?.optionId));
       queue(edits);
       shown = undefined;
-      for (const edit of created) texts.open(edit.of, edit.id);
+      for (const edit of created) if (edit.of !== "check") texts.open(edit.of, edit.id);
       const after = contentNow();
 
       let typing = true;
@@ -384,8 +406,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
           }));
         typing = created.length === 0 && changes.length === 1 && isTyping(changes[0]);
         if (changes.length > 0) rememberChanges(changes, typing);
-        // Options of a new Passage go away with it.
-        const tops = created.filter((edit) => edit.of === "passage" || !isNew("passage", edit.value));
+        // What's in something new goes away with it.
+        const tops = created.filter((edit) => edit.of === "passage" || !isNew(edit.of === "option" ? "passage" : "option", edit.value));
         if (tops.length > 0) {
           remember({ kind: "created", created: tops.map(({ of, id }) => ({ of, id, as: snapshot(after, of, id) })) });
         }
@@ -454,7 +476,6 @@ const FIELD_NAMES: Record<string, string> = {
   entryPoint: "Entry Point",
   title: "title",
   voiceId: "Voice",
-  skillCheck: "Skill Check",
   position: "position",
   place: "order",
   targetId: "link",
@@ -463,13 +484,21 @@ const FIELD_NAMES: Record<string, string> = {
   hideWhenUnmet: "choice between hidden and locked",
   mutations: "list of State Mutations",
   signals: "list of Signals",
+  skillId: "skill",
+  difficulty: "difficulty",
+  failureTargetId: "link for failure",
+  successMutations: "list of State Mutations",
+  successSignals: "list of Signals",
+  failureMutations: "list of State Mutations",
+  failureSignals: "list of Signals",
 };
 
 /** Whether a change looks like someone typing, who may go on, and not like a click. */
 function isTyping({ field, before, after }: Change): boolean {
   switch (field) {
-    case "name": case "title": case "skillCheck": case "toneTag": return true;
-    case "condition": case "mutations": case "signals": return differsInOneValue(before, after);
+    case "name": case "title": case "toneTag": case "difficulty": return true;
+    case "condition": case "mutations": case "signals":
+    case "successMutations": case "successSignals": case "failureMutations": case "failureSignals": return differsInOneValue(before, after);
     default: return false;
   }
 }

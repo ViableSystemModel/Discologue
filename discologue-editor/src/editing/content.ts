@@ -1,17 +1,17 @@
-import type { PassageNode, Position, ResponseOption, Scene, Signal, StateMutation, ConditionExpr } from "../domain/schema";
+import type { PassageNode, Position, ResponseOption, Scene, Signal, SkillCheck, StateMutation, ConditionExpr } from "../domain/schema";
 
-/** A Conversation as the server keeps it, one record per Passage and Response Option, without texts. */
+/** A Conversation as the server keeps it, one record per Passage, Response Option and Skill Check, without texts. */
 export type Content = {
   readonly name: string;
   readonly entryPoint: string;
   readonly passages: ReadonlyMap<string, PassageRecord>;
   readonly options: ReadonlyMap<string, OptionRecord>;
+  readonly checks: ReadonlyMap<string, CheckRecord>;
 };
 
 export type PassageFields = {
   readonly title: string;
   readonly voiceId: string | null;
-  readonly skillCheck?: string;
   readonly position: Position;
 };
 
@@ -24,6 +24,14 @@ export type OptionFields = {
   readonly hideWhenUnmet?: boolean;
   readonly mutations: ReadonlyArray<StateMutation>;
   readonly signals: ReadonlyArray<Signal>;
+};
+
+/** Success leads where the Response Option does. */
+export type CheckFields = Pick<SkillCheck, "name" | "skillId" | "difficulty" | "failureTargetId"> & {
+  readonly successMutations: ReadonlyArray<StateMutation>;
+  readonly successSignals: ReadonlyArray<Signal>;
+  readonly failureMutations: ReadonlyArray<StateMutation>;
+  readonly failureSignals: ReadonlyArray<Signal>;
 };
 
 type Kept = {
@@ -39,6 +47,9 @@ export type PassageRecord = PassageFields & Kept & {
 
 export type OptionRecord = OptionFields & Kept & { readonly passageId: string };
 
+/** A Response Option has one that isn't deleted at most. */
+export type CheckRecord = CheckFields & Kept & { readonly optionId: string };
+
 type Setting<Of extends string, Fields> = {
   [Field in keyof Fields]-?: { of: Of; id: string; field: Field; value: Fields[Field] };
 }[keyof Fields];
@@ -48,23 +59,37 @@ export type Edit =
   | { of: "conversation"; field: "name" | "entryPoint"; value: string }
   | { of: "passage"; id: string; field: "created"; value: true }
   | { of: "option"; id: string; field: "created"; value: string }
+  | { of: "check"; id: string; field: "created"; value: string }
   | { of: "passage"; id: string; field: "deleted"; value: boolean }
   | { of: "option"; id: string; field: "deleted"; value: boolean }
+  /** Creating or restoring one deletes any other of the same Response Option. */
+  | { of: "check"; id: string; field: "deleted"; value: boolean }
   | Setting<"passage", PassageFields>
-  | Setting<"option", OptionFields>;
+  | Setting<"option", OptionFields>
+  | Setting<"check", CheckFields>;
+
+/** What someone can make, and delete again. */
+export type Part = "passage" | "option" | "check";
 
 /** What an Edit is about, whatever it sets it to. */
 export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
 
-const PASSAGE_FIELDS = ["title", "voiceId", "skillCheck", "position"] as const;
+const PASSAGE_FIELDS = ["title", "voiceId", "position"] as const;
 const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "hideWhenUnmet", "mutations", "signals"] as const;
+const CHECK_FIELDS = [
+  "name", "skillId", "difficulty", "failureTargetId", "successMutations", "successSignals", "failureMutations", "failureSignals",
+] as const;
 
 export const EMPTY_PASSAGE: PassageFields = {
-  title: "", voiceId: null, skillCheck: undefined, position: { x: 0, y: 0 },
+  title: "", voiceId: null, position: { x: 0, y: 0 },
 };
 export const EMPTY_OPTION: OptionFields = {
   place: 0, targetId: null, toneTag: undefined, condition: undefined, hideWhenUnmet: undefined,
   mutations: [], signals: [],
+};
+const EMPTY_CHECK: CheckFields = {
+  name: "", skillId: null, difficulty: 0, failureTargetId: null,
+  successMutations: [], successSignals: [], failureMutations: [], failureSignals: [],
 };
 
 /** Whether two values say the same. Something undefined is the same as something missing. */
@@ -81,6 +106,13 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
   let { name, entryPoint } = content;
   const passages = new Map(content.passages);
   const options = new Map(content.options);
+  const checks = new Map(content.checks);
+  /** One Skill Check at most stays on a Response Option, as on the server. */
+  const makeWay = (id: string, optionId: string) => {
+    for (const [other, check] of checks) {
+      if (other !== id && check.optionId === optionId && !check.deleted) checks.set(other, { ...check, deleted: true });
+    }
+  };
   for (const edit of edits) {
     if (edit.of === "conversation") {
       if (edit.field === "name") name = edit.value;
@@ -90,22 +122,30 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
         if (!passages.has(edit.id)) {
           passages.set(edit.id, { ...EMPTY_PASSAGE, deleted: false, createdAt: Number.MAX_SAFE_INTEGER });
         }
-      } else if (!options.has(edit.id)) {
-        options.set(edit.id, { ...EMPTY_OPTION, deleted: false, passageId: edit.value });
+      } else if (edit.of === "option") {
+        if (!options.has(edit.id)) options.set(edit.id, { ...EMPTY_OPTION, deleted: false, passageId: edit.value });
+      } else if (!checks.has(edit.id)) {
+        makeWay(edit.id, edit.value);
+        checks.set(edit.id, { ...EMPTY_CHECK, deleted: false, optionId: edit.value });
       }
     } else {
-      const records: Map<string, PassageRecord | OptionRecord> = edit.of === "passage" ? passages : options;
+      const records: Map<string, Partial<Kept>> = { passage: passages, option: options, check: checks }[edit.of];
       const record = records.get(edit.id);
-      if (record) records.set(edit.id, { ...record, [edit.field]: edit.value });
+      if (!record) continue;
+      if (edit.of === "check" && edit.field === "deleted" && !edit.value) makeWay(edit.id, checks.get(edit.id)!.optionId);
+      records.set(edit.id, { ...record, [edit.field]: edit.value });
     }
   }
-  return { name, entryPoint, passages, options };
+  return { name, entryPoint, passages, options, checks };
 }
+
+export const recordsOf = (content: Content, of: Part): ReadonlyMap<string, PassageRecord | OptionRecord | CheckRecord> =>
+  ({ passage: content.passages, option: content.options, check: content.checks })[of];
 
 /** What a cell holds, or undefined when what it's in isn't there. */
 export function readCell(content: Content, cell: Cell): unknown {
   if (cell.of === "conversation") return cell.field === "name" ? content.name : content.entryPoint;
-  const record = (cell.of === "passage" ? content.passages : content.options).get(cell.id!);
+  const record = recordsOf(content, cell.of).get(cell.id!);
   return record?.[cell.field as keyof typeof record];
 }
 
@@ -118,6 +158,31 @@ export function optionsOf(content: Content, passageId: string): (OptionRecord & 
     .map(([id, option]) => ({ id, ...option }))
     .sort((a, b) => a.place - b.place || compareIds(a.id, b.id));
 }
+
+/** The Skill Check of each Response Option that has one. */
+export const checksByOption = (content: Content): Map<string, CheckRecord & { id: string }> =>
+  new Map([...content.checks].filter(([, check]) => !check.deleted).map(([id, check]) => [check.optionId, { id, ...check }]));
+
+const fieldsOf = ({ success, failure, ...check }: SkillCheck): CheckFields => ({
+  name: check.name,
+  skillId: check.skillId,
+  difficulty: check.difficulty,
+  failureTargetId: check.failureTargetId,
+  successMutations: success.mutations.map(tidyMutation),
+  successSignals: success.signals,
+  failureMutations: failure.mutations.map(tidyMutation),
+  failureSignals: failure.signals,
+});
+
+const readCheck = (id: string, check: CheckRecord): SkillCheck => ({
+  id,
+  name: check.name,
+  skillId: check.skillId,
+  difficulty: check.difficulty,
+  success: { mutations: check.successMutations, signals: check.successSignals },
+  failure: { mutations: check.failureMutations, signals: check.failureSignals },
+  failureTargetId: check.failureTargetId,
+});
 
 const compareIds = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
 
@@ -137,13 +202,14 @@ export function createSceneReader() {
       if (siblings) siblings.push(entry);
       else options.set(option.passageId, [entry]);
     }
+    const checks = new Map([...content.checks].filter(([, check]) => !check.deleted).map((entry) => [entry[1].optionId, entry]));
     const next: typeof last = new Map();
     const byAge = [...content.passages].sort(([a, one], [b, other]) => one.createdAt - other.createdAt || compareIds(a, b));
     const nodes = byAge.filter(([, passage]) => !passage.deleted).map(([id, passage]) => {
       const own = (options.get(id) ?? []).sort(([a, one], [b, other]) => one.place - other.place || compareIds(a, b));
       const text = textOf("passage", id);
       const from: unknown[] = [passage, text];
-      for (const [optionId, option] of own) from.push(option, textOf("option", optionId));
+      for (const [optionId, option] of own) from.push(option, textOf("option", optionId), checks.get(optionId)?.[1]);
       const known = last.get(id);
       const unchanged = known?.from.length === from.length && known.from.every((each, i) => each === from[i]);
       const node: PassageNode = unchanged ? known.node : {
@@ -151,18 +217,21 @@ export function createSceneReader() {
         title: passage.title,
         voiceId: passage.voiceId,
         text,
-        skillCheck: passage.skillCheck,
         position: passage.position,
-        options: own.map(([optionId, option]): ResponseOption => ({
-          id: optionId,
-          text: textOf("option", optionId),
-          targetId: option.targetId,
-          condition: option.condition,
-          hideWhenUnmet: option.hideWhenUnmet,
-          mutations: option.mutations,
-          signals: option.signals,
-          toneTag: option.toneTag,
-        })),
+        options: own.map(([optionId, option]): ResponseOption => {
+          const check = checks.get(optionId);
+          return {
+            id: optionId,
+            text: textOf("option", optionId),
+            targetId: option.targetId,
+            condition: option.condition,
+            hideWhenUnmet: option.hideWhenUnmet,
+            mutations: option.mutations,
+            signals: option.signals,
+            toneTag: option.toneTag,
+            check: check && readCheck(...check),
+          };
+        }),
       };
       next.set(id, { from, node });
       return node;
@@ -220,6 +289,18 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
         if (field === "place" || same(next[field], previous[field])) continue;
         // Once every Passage they could lead to exists.
         (field === "targetId" ? links : edits).push({ of: "option", id: option.id, field, value: next[field] } as Edit);
+      }
+      const { check } = option;
+      const oldCheck = oldOption?.check;
+      if (oldCheck && check?.id !== oldCheck.id) edits.push({ of: "check", id: oldCheck.id, field: "deleted", value: true });
+      if (check && check !== oldCheck) {
+        const isNew = check.id !== oldCheck?.id;
+        if (isNew) edits.push({ of: "check", id: check.id, field: "created", value: option.id });
+        const [nextFields, oldFields] = [fieldsOf(check), isNew ? EMPTY_CHECK : fieldsOf(oldCheck!)];
+        for (const field of CHECK_FIELDS) {
+          if (same(nextFields[field], oldFields[field])) continue;
+          (field === "failureTargetId" ? links : edits).push({ of: "check", id: check.id, field, value: nextFields[field] } as Edit);
+        }
       }
       if (option.text !== (oldOption?.text ?? "")) {
         texts.push({ of: "option", id: option.id, passageId: node.id, text: option.text });

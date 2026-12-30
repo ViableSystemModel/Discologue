@@ -1,4 +1,4 @@
-import type { Scene } from "./schema";
+import { type Scene, targetsOf } from "./schema";
 
 export const NODE_WIDTH = 420;
 
@@ -26,10 +26,10 @@ export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNode
     const node = nodeMap.get(currentId);
     if (!node) continue;
 
-    for (const option of node.options) {
-      if (option.targetId && nodeMap.has(option.targetId) && !depths.has(option.targetId)) {
-        depths.set(option.targetId, currentDepth + 1);
-        queue.push(option.targetId);
+    for (const targetId of node.options.flatMap(targetsOf)) {
+      if (nodeMap.has(targetId) && !depths.has(targetId)) {
+        depths.set(targetId, currentDepth + 1);
+        queue.push(targetId);
       }
     }
   }

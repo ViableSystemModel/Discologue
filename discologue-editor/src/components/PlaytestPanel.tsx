@@ -1,7 +1,7 @@
 import { readableAccent } from "~/lib/theme";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { Database, Eye, EyeOff, Filter, Lock, Radio, Repeat, RotateCcw, Undo2 } from "@lucide/solid";
-import { type ConversationGraph, buildVariableMap, formatCondition, formatMutationSummary } from "~/domain/schema";
+import { Check, Database, Dices, Eye, EyeOff, Filter, Lock, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
+import { type ConversationGraph, buildVariableMap, formatCondition, formatMutationSummary, skillOf } from "~/domain/schema";
 import type { Action } from "~/input/actions";
 import { type Bindings, isMac, titled } from "~/input/bindings";
 import type { Beat, Look } from "~/playtest/rules";
@@ -13,7 +13,9 @@ interface PlaytestPanelProps {
   path: ReadonlyArray<Beat>;
   now: Look;
   onChoose: (optionId: string) => void;
-  /** Takes back the choice at this place in the path, and those after it. */
+  /** Decides how the Skill Check went that the Conversation waits for. */
+  onAnswer: (checkId: string, succeeded: boolean) => void;
+  /** Takes back the choice or result at this place in the path, and those after it. */
   onGoBackTo: (index: number) => void;
   onJump: (passageId: string) => void;
   onAction: (action: Action) => void;
@@ -21,6 +23,9 @@ interface PlaytestPanelProps {
 }
 
 const SMALL_BUTTON = "inline-flex max-[720px]:min-h-10 items-center gap-1 rounded-[2px] border border-bone-300/20 bg-ink-850 px-2.5 py-1 font-mono text-sm text-bone-200 transition hover:border-brass-400/50 hover:text-bone-100";
+
+const asChoice = (beat: Beat) => (beat.kind === "choice" ? beat : undefined);
+const asCheck = (beat: Beat) => (beat.kind === "check" ? beat : undefined);
 
 /** What a Response Option without text looks like. */
 const NO_TEXT = "Continue…";
@@ -51,7 +56,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   // Follows the conversation, so that what was just said is always in view.
   let opened = false;
   createEffect(
-    () => `${props.path.length} ${props.now.passageId}`,
+    () => `${props.path.length} ${props.now.passageId} ${props.now.standing === "waiting"}`,
     () => {
       const still = !opened || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const top = scroller.scrollTop + current.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
@@ -66,7 +71,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
   const backButton = () => (
     <Show when={props.path.length > 0}>
-      <button type="button" class={SMALL_BUTTON} title={withHint("Take back the last choice, with everything it changed", "undoChoice")} onClick={() => props.onAction("undoChoice")}>
+      <button type="button" class={SMALL_BUTTON} title={withHint("Take back the last choice or Skill Check result, with everything it changed", "undoChoice")} onClick={() => props.onAction("undoChoice")}>
         <Undo2 class="h-3.5 w-3.5" />
         Back
       </button>
@@ -76,7 +81,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   /** What to say when there's nothing to choose. */
   const outcome = () => {
     switch (props.now.standing) {
-      case "open": return undefined;
+      case "open": case "waiting": return undefined;
       case "ended": return { title: "End of conversation", text: "The State tab shows what it changed and which Signals it emitted." };
       case "stuck": return {
         title: "The player can’t go on from here",
@@ -173,19 +178,35 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   title="Go back to this point"
                   onClick={() => props.onGoBackTo(index)}
                 >
-                  <span class="block font-serif text-[19px] leading-[1.55] text-bone-200">
-                    <span
-                      class="mr-1.5 font-sans text-sm font-semibold tracking-[0.08em] uppercase"
-                      style={{ color: readableAccent(beat().voiceColor ?? "#d4b054") }}
-                    >
-                      {beat().voiceName ?? "No Voice"}
-                    </span>
-                    <span class="text-bone-400">—</span>{" "}
-                    <span class="whitespace-pre-wrap">{beat().text}</span>
-                  </span>
-                  <span class="block pl-3 font-sans text-[19px] text-vermilion-400 italic">
-                    ▸ {beat().chosenText || NO_TEXT}
-                  </span>
+                  <Show when={asChoice(beat())} fallback={
+                    <Show when={asCheck(beat())}>
+                      {(check) => (
+                        <span class="flex flex-wrap items-center gap-x-1.5 pl-3 font-mono text-sm text-bone-200">
+                          <Show when={check().succeeded} fallback={<X class="h-3.5 w-3.5" />}><Check class="h-3.5 w-3.5" /></Show>
+                          <span class="font-semibold uppercase" style={{ color: readableAccent(check().skillColor) }}>{check().skillName}</span>
+                          <span>{check().difficulty}: {check().succeeded ? "Success" : "Failure"}</span>
+                        </span>
+                      )}
+                    </Show>
+                  }>
+                    {(choice) => (
+                      <>
+                        <span class="block font-serif text-[19px] leading-[1.55] text-bone-200">
+                          <span
+                            class="mr-1.5 font-sans text-sm font-semibold tracking-[0.08em] uppercase"
+                            style={{ color: readableAccent(choice().voiceColor ?? "#d4b054") }}
+                          >
+                            {choice().voiceName ?? "No Voice"}
+                          </span>
+                          <span class="text-bone-400">—</span>{" "}
+                          <span class="whitespace-pre-wrap">{choice().text}</span>
+                        </span>
+                        <span class="block pl-3 font-sans text-[19px] text-vermilion-400 italic">
+                          ▸ {choice().chosenText || NO_TEXT}
+                        </span>
+                      </>
+                    )}
+                  </Show>
                 </button>
               )}
             </For>
@@ -194,7 +215,42 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
         {/* Where the conversation is now */}
         <div ref={current} tabindex={-1} class="space-y-4 outline-none" data-testid="playtest-now">
-          <Show when={currentNode()}>
+          {/* What was said before it is in the transcript already */}
+          <Show when={props.now.asked}>
+            {(asked) => (
+              <div class="space-y-4 rounded-[2px] border border-bone-300/25 bg-ink-950/65 p-4" role="group" aria-label="Skill Check">
+                <div class="flex items-start gap-3.5">
+                  <Portrait voice={asked().skill} size="xl" />
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <div class="inline-flex items-center gap-1.5 font-mono text-sm text-bone-300 uppercase">
+                      <Dices class="h-3.5 w-3.5" />
+                      Skill Check
+                    </div>
+                    <div class="font-sans text-lg font-semibold" style={{ color: readableAccent(asked().skill.color) }}>
+                      {asked().skill.name} · {asked().check.difficulty}
+                    </div>
+                    <div class="truncate font-mono text-sm text-bone-400" title="What game code calls it">{asked().check.name}</div>
+                  </div>
+                </div>
+                <p class="text-sm leading-relaxed text-bone-300">In the game, this is up to the game’s own rules. Here, you decide.</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <For each={[true, false]}>
+                    {(succeeded) => (
+                      <button
+                        type="button"
+                        class="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border border-bone-300/25 bg-ink-850 px-3 font-medium text-bone-100 transition hover:border-vermilion-400/60 hover:bg-vermilion-500/12"
+                        onClick={() => props.onAnswer(asked().check.id, succeeded)}
+                      >
+                        {succeeded ? <Check class="h-4 w-4" /> : <X class="h-4 w-4" />}
+                        {succeeded ? "Success" : "Failure"}
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </div>
+            )}
+          </Show>
+          <Show when={props.now.asked ? undefined : currentNode()}>
             {(node) => {
               const accent = () => currentVoice()?.color ?? "#dfbd6b";
               return (
@@ -211,18 +267,6 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       <div class="font-mono text-sm text-bone-300">
                         {[currentVoice()?.title, node().title].filter(Boolean).join(" · ")}
                       </div>
-                      <Show when={node().skillCheck}>
-                        <div
-                          class="mt-1 inline-flex items-center gap-1.5 rounded-[2px] border border-bone-400/25 bg-ink-950 px-2 py-0.5 font-mono text-sm uppercase"
-                          style={{ color: readableAccent(accent()) }}
-                        >
-                          <span
-                            class="h-1.5 w-1.5 rounded-full"
-                            style={{ background: accent() }}
-                          />
-                          {node().skillCheck}
-                        </div>
-                      </Show>
                     </div>
                   </div>
 
@@ -239,7 +283,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       <For each={displayedOptions()} keyed={(choice) => choice.option.id}>
                         {(item) => {
                           const opt = () => item().option;
-                          const unlocked = () => item().check.passed;
+                          const unlocked = () => item().availability.passed;
                           return (
                             <button
                               type="button"
@@ -278,7 +322,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
                                   <Show when={!unlocked()}>
                                     <p class="font-mono text-sm text-psyche-400">
-                                      {item().hidden ? "Hidden" : "Locked"}: {item().check.reason}
+                                      {item().hidden ? "Hidden" : "Locked"}: {item().availability.reason}
                                     </p>
                                   </Show>
 
@@ -287,6 +331,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                       opt().condition ||
                                       opt().mutations.length > 0 ||
                                       opt().signals.length > 0 ||
+                                      opt().check ||
                                       !opt().targetId
                                     }
                                   >
@@ -317,7 +362,15 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                           </span>
                                         )}
                                       </For>
-                                      <Show when={!opt().targetId}>
+                                      <Show when={opt().check}>
+                                        {(check) => (
+                                          <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Skill Check: ${check().name}`}>
+                                            <Dices class="h-3.5 w-3.5" />
+                                            {skillOf(check(), props.graph.voices)?.name ?? "No skill"} · {check().difficulty}
+                                          </span>
+                                        )}
+                                      </Show>
+                                      <Show when={!opt().targetId && !opt().check}>
                                         <span class="rounded-[2px] border border-bone-400/25 bg-ink-850 px-1.5 py-0.5 font-mono text-sm text-bone-300 uppercase">
                                           [END]
                                         </span>

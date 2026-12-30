@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { ConversationGraphSchema, StateValueSchema } from "../domain/schema";
-import { type Choice, type Playthrough, BEGINNING, choose, look, setValue, startAgain, startAt } from "./rules";
+import { type Choice, type Playthrough, BEGINNING, answer, choose, look, setValue, startAgain, startAt } from "./rules";
 
 /** What `playthroughs/README.md` describes. */
 const PlaythroughFile = Schema.Struct({
@@ -9,23 +9,33 @@ const PlaythroughFile = Schema.Struct({
   playthroughs: Schema.Array(Schema.Struct({
     name: Schema.String,
     steps: Schema.Array(Schema.Struct({
-      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "set"]),
+      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "answer", "set", "reload"]),
       passage: Schema.optional(Schema.String),
       option: Schema.optional(Schema.String),
       variable: Schema.optional(Schema.String),
       value: Schema.optional(StateValueSchema),
+      check: Schema.optional(Schema.String),
+      succeeded: Schema.optional(Schema.Boolean),
       expect: Schema.optional(Schema.Struct({
-        standing: Schema.optional(Schema.Literals(["open", "stuck", "ended", "missing"])),
+        standing: Schema.optional(Schema.Literals(["open", "waiting", "stuck", "ended", "missing"])),
         passage: Schema.optional(Schema.NullOr(Schema.String)),
+        reachedBy: Schema.optional(Schema.NullOr(Schema.Struct({ check: Schema.String, succeeded: Schema.Boolean }))),
+        asks: Schema.optional(Schema.NullOr(Schema.Struct({
+          check: Schema.String,
+          name: Schema.String,
+          skill: Schema.String,
+          difficulty: Schema.Number,
+        }))),
         available: Schema.optional(Schema.Array(Schema.String)),
         locked: Schema.optional(Schema.Array(Schema.String)),
         hidden: Schema.optional(Schema.Array(Schema.String)),
         values: Schema.optional(Schema.Record(Schema.String, StateValueSchema)),
+        results: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.Boolean))),
         emits: Schema.optional(Schema.Array(Schema.Struct({
           name: Schema.String,
           payload: Schema.Record(Schema.String, StateValueSchema),
         }))),
-        refused: Schema.optional(Schema.Literals(["unavailable", "absent", "value"])),
+        refused: Schema.optional(Schema.Literals(["unavailable", "absent", "value", "waiting", "unasked"])),
       })),
     })),
   })),
@@ -41,11 +51,14 @@ function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refu
     case "startAgain": return startAgain(play, scene);
     case "startAt": return startAt(play, step.passage!);
     case "choose": return choose(play, scene, step.option!, 0);
+    case "answer": return answer(play, scene, step.check!, step.succeeded!, 0);
     case "set": return setValue(play, scene, step.variable!, step.value!) ?? { refused: "value" };
+    // The playtest is never saved, but it does have to consist of plain data.
+    case "reload": return JSON.parse(JSON.stringify(play));
   }
 }
 
-it("finds the files", () => expect(Object.keys(files).length).toBeGreaterThanOrEqual(5));
+it("finds the files", () => expect(Object.keys(files).length).toBeGreaterThanOrEqual(6));
 
 for (const [path, content] of Object.entries(files)) {
   // Anything the format doesn't have, such as a misspelt field, would otherwise go unchecked.
@@ -56,19 +69,25 @@ for (const [path, content] of Object.entries(files)) {
       steps.forEach((step, index) => {
         const next = take(play, scene, step);
         const refused = "refused" in next ? next.refused : undefined;
-        const emitted = "refused" in next || step.do !== "choose" ? [] : next.path.at(-1)!.emitted;
+        const emitted = "refused" in next || !["choose", "answer"].includes(step.do) ? [] : next.path.at(-1)!.emitted;
         if (!("refused" in next)) play = next;
 
         const now = look(play, scene);
+        const reachedBy = play.at.kind === "passage" ? play.at.reachedBy : undefined;
         const expected = step.expect ?? {};
         const optionsThat = (fits: (choice: Choice) => boolean) => now.choices.filter(fits).map(({ option }) => option.id);
         const actual = {
           standing: now.standing,
           passage: now.passageId,
-          available: optionsThat(({ check }) => check.passed),
-          locked: optionsThat(({ check, hidden }) => !check.passed && !hidden),
+          reachedBy: reachedBy ? { check: reachedBy.checkId, succeeded: reachedBy.succeeded } : null,
+          asks: now.asked
+            ? { check: now.asked.check.id, name: now.asked.check.name, skill: now.asked.skill.id, difficulty: now.asked.check.difficulty }
+            : null,
+          available: optionsThat(({ availability }) => availability.passed),
+          locked: optionsThat(({ availability, hidden }) => !availability.passed && !hidden),
           hidden: optionsThat(({ hidden }) => hidden),
           values: Object.fromEntries(Object.keys(expected.values ?? {}).map((id) => [id, now.values[id]])),
+          results: Object.fromEntries(Object.keys(expected.results ?? {}).map((id) => [id, play.results[id] ?? null])),
           emits: emitted.map(({ name, payload }) => ({ name, payload })),
         };
         const checked = Object.fromEntries(Object.entries(actual).filter(([field]) => field in expected));

@@ -41,8 +41,9 @@ import { computeAutoLayout } from "~/domain/layout";
 import { createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard } from "~/errors/errors";
 import { type EmittedSignal, type Playthrough, BEGINNING, look } from "~/playtest/rules";
+import { checkNames, copyOptions, relink } from "~/domain/skill-checks";
 import { GraphCanvas } from "~/components/GraphCanvas";
-import { type CanvasState, createCanvas } from "~/canvas/canvas";
+import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
 import { DEFAULT_BINDINGS, isMac, titled } from "~/input/bindings";
 import { type Choices, STORAGE_KEY, combine, keepChoices, readChoices } from "~/input/choices";
@@ -100,7 +101,7 @@ export default function Home() {
       setMobileInspectorOpen(true);
     },
     moved: (positions) => handleMoveNodes(positions),
-    linked: (cardId, optionId, targetId) => handleLink(cardId, optionId, targetId),
+    linked: (end, targetId) => handleLink(end, targetId),
     wanted: (position) => handleCreateNodeAt(position),
   });
   const [canvasState, setCanvasState] = createSignal<CanvasState>(canvas.state());
@@ -113,7 +114,7 @@ export default function Home() {
   const [playthrough, setPlaythrough] = createSignal<Playthrough>(BEGINNING);
   /** Follows changes to the Conversation, also by others. */
   const playing = createMemo(() => look(playthrough(), graph()));
-  const lastChoice = createMemo(() => playthrough().path.at(-1));
+  const lastStep = createMemo(() => playthrough().path.at(-1));
   /** The ones to show for a moment. */
   const [emitted, setEmitted] = createSignal<ReadonlyArray<EmittedSignal>>([]);
 
@@ -365,10 +366,7 @@ export default function Home() {
       id: newStoredId(),
       title: `${original.title} (copy)`,
       position: { x: original.position.x + 48, y: original.position.y + 48 },
-      options: original.options.map((o) => ({
-        ...structuredClone(o),
-        id: newStoredId(),
-      })),
+      options: copyOptions(original.options, checkNames(graph().nodes)),
     };
     changeNodes((nodes) => [...nodes, copy]);
     select(copy.id);
@@ -388,10 +386,10 @@ export default function Home() {
     if (selection().some((id) => doomed.has(id))) select(startNodeId);
   };
 
-  const handleLink = (sourceNodeId: string, optionId: string, targetId: string | null) =>
-    handleUpdateNode(sourceNodeId, (node) => ({
+  const handleLink = ({ cardId, optionId, failure }: LinkEnd, targetId: string | null) =>
+    handleUpdateNode(cardId, (node) => ({
       ...node,
-      options: node.options.map((option) => (option.id === optionId ? { ...option, targetId } : option)),
+      options: node.options.map((option) => (option.id === optionId ? relink(option, failure, targetId) : option)),
     }));
 
   const handleSetStartNode = (nodeId: string) => session?.change((scene) => ({ ...scene, startNodeId: nodeId }));
@@ -449,26 +447,35 @@ export default function Home() {
     openPlaytest();
   };
 
-  let chosenAt = -Infinity;
-  const handleChoose = (optionId: string) => {
-    // The second click of a double-click would otherwise make a choice at the next Passage.
-    if (performance.now() - chosenAt < 300) return;
-    const result = runtime.tryPlay((playtest) => playtest.choose(graph(), optionId));
-    if (Result.isFailure(result)) {
-      showNote(result.failure._tag === "OptionUnavailable"
-        ? `This answer isn't available: ${result.failure.reason}`
-        : "This answer isn't there anymore.");
-      return;
-    }
-    chosenAt = performance.now();
-    arriveAt(result.success);
+  let decidedAt = -Infinity;
+  /** The second click of a double-click would otherwise decide something at the next Passage too. */
+  const isDoubleClick = () => performance.now() - decidedAt < 300;
+  const decide = (next: Playthrough) => {
+    decidedAt = performance.now();
+    arriveAt(next);
 
-    const signals = result.success.path.at(-1)!.emitted;
+    const signals = next.path.at(-1)!.emitted;
     if (signals.length > 0) {
       setEmitted(signals);
       window.clearTimeout(toastTimer);
       toastTimer = window.setTimeout(guard(() => setEmitted([])), 3200);
     }
+  };
+
+  const handleChoose = (optionId: string) => {
+    if (isDoubleClick()) return;
+    const result = runtime.tryPlay((playtest) => playtest.choose(graph(), optionId));
+    if (Result.isSuccess(result)) return decide(result.success);
+    showNote(result.failure._tag === "OptionUnavailable"
+      ? `This answer isn't available: ${result.failure.reason}`
+      : "This answer isn't there anymore.");
+  };
+
+  const handleAnswer = (checkId: string, succeeded: boolean) => {
+    if (isDoubleClick()) return;
+    const result = runtime.tryPlay((playtest) => playtest.answer(graph(), checkId, succeeded));
+    if (Result.isSuccess(result)) decide(result.success);
+    else showNote("This Skill Check isn't there anymore.");
   };
 
   /** For what's saved straight away. The forms show the message when it fails. */
@@ -682,14 +689,14 @@ export default function Home() {
             presence={presenceByPassage()}
             playtestActive={activeTab() === "playtest"}
             playtestNodeId={playing().passageId}
-            lastChoice={lastChoice()}
+            lastStep={lastStep()}
             diagnosticNodeIds={diagnosticNodeIds()}
             canvas={canvas}
             state={canvasState()}
             input={input}
             bindings={bindings()}
             onAction={perform}
-            onDisconnect={(nodeId, optionId) => handleLink(nodeId, optionId, null)}
+            onDisconnect={(end) => handleLink(end, null)}
           />
 
           <Show when={note()}>
@@ -807,6 +814,7 @@ export default function Home() {
                 path={playthrough().path}
                 now={playing()}
                 onChoose={handleChoose}
+                onAnswer={handleAnswer}
                 onGoBackTo={(index) => arriveAt(runtime.play((playtest) => playtest.goBack(index)))}
                 onJump={handleTestFrom}
                 onAction={perform}

@@ -9,6 +9,9 @@ import {
 /** A Passage on the canvas. The height is known once it has been drawn. */
 export type Card = { id: string; position: Position; height?: number };
 
+/** Where a link comes from: a Response Option, or failure of its Skill Check. */
+export type LinkEnd = { cardId: string; optionId: string; failure: boolean };
+
 export type CanvasState = {
   view: View;
   /** Whether the view should glide to where it is now, and not jump. */
@@ -17,13 +20,13 @@ export type CanvasState = {
   /** On a touch screen, whether tapping Passages adds them to the selection. */
   picking: boolean;
   /** The link that's selected. */
-  line?: { cardId: string; optionId: string };
+  line?: LinkEnd;
   drag?:
     | { kind: "view" }
     /** Where the Passages are shown until they're let go. */
     | { kind: "cards"; positions: ReadonlyMap<string, Position> }
     | { kind: "box"; box: Rect }
-    | { kind: "link"; cardId: string; optionId: string; to: Position; target?: string };
+    | { kind: "link"; end: LinkEnd; to: Position; target?: string };
 };
 
 export type CanvasHandlers = {
@@ -31,7 +34,7 @@ export type CanvasHandlers = {
   /** Someone picked out one Passage, to work on it. */
   opened: (cardId: string) => void;
   moved: (positions: ReadonlyMap<string, Position>) => void;
-  linked: (cardId: string, optionId: string, targetId: string) => void;
+  linked: (end: LinkEnd, targetId: string) => void;
   /** Someone wants a new Passage right here. */
   wanted: (position: Position) => void;
 };
@@ -55,7 +58,7 @@ type Drag =
   | { kind: "view"; at: Position }
   | { kind: "cards"; at: Position; grabbed: Position; from: Map<string, Position> }
   | { kind: "box"; at: Position; grabbed: Position; before: ReadonlyArray<string>; keep: ReadonlyArray<string> }
-  | { kind: "link"; at: Position; cardId: string; optionId: string };
+  | { kind: "link"; at: Position; end: LinkEnd };
 
 /**
  * What a person sees of the canvas and does on it: the view, the selection, and whatever they're
@@ -131,8 +134,8 @@ export function createCanvas(on: CanvasHandlers) {
         return { drag: { kind: "box", box }, selection: [...new Set([...keep, ...inside])], line: undefined };
       }
       case "link": {
-        const { cardId, optionId } = drag;
-        return { drag: { kind: "link", cardId, optionId, to: at, target: cardAt(drag.at, cardId) }, selection, line };
+        const { end } = drag;
+        return { drag: { kind: "link", end, to: at, target: cardAt(drag.at, end.cardId) }, selection, line };
       }
     }
   };
@@ -142,7 +145,7 @@ export function createCanvas(on: CanvasHandlers) {
     drag = undefined;
     set({ drag: undefined });
     if (shown?.kind === "cards") on.moved(shown.positions);
-    if (shown?.kind === "link" && shown.target) on.linked(shown.cardId, shown.optionId, shown.target);
+    if (shown?.kind === "link" && shown.target) on.linked(shown.end, shown.target);
   };
 
   /** Everything goes back to how it was, except the view. */
@@ -220,8 +223,8 @@ export function createCanvas(on: CanvasHandlers) {
       set({ picking: true });
       select(state.selection.length > 1 ? [...new Set([...state.selection, id])] : [id]);
     }),
-    selectLine: withCard((cardId, { on: { optionId } }) =>
-      open(cardId, optionId === undefined ? undefined : { cardId, optionId })),
+    selectLine: withCard((cardId, { on: { optionId, failure = false } }) =>
+      open(cardId, optionId === undefined ? undefined : { cardId, optionId, failure })),
     clearSelection: () => select([]),
     selectBox: dragging(dragBox(() => [])),
     addSelectBox: dragging(dragBox(() => state.selection)),
@@ -235,9 +238,9 @@ export function createCanvas(on: CanvasHandlers) {
       return { kind: "cards", at: moment.at, grabbed: world(moment.from), from };
     }),
     drawLink: dragging((moment) => {
-      const { cardId, optionId } = moment.on;
+      const { cardId, optionId, failure = false } = moment.on;
       if (!mayEdit || cardId === undefined || optionId === undefined) return dragView(moment);
-      return { kind: "link", at: moment.at, cardId, optionId };
+      return { kind: "link", at: moment.at, end: { cardId, optionId, failure } };
     }),
     createHere: ({ at }) => {
       if (!mayEdit) return;
@@ -257,7 +260,7 @@ export function createCanvas(on: CanvasHandlers) {
       if (drag?.kind === "cards") {
         for (const id of lost) drag.from.delete(id);
         if (drag.from.size === 0) drag = undefined;
-      } else if (drag?.kind === "link" && !known(drag.cardId)) {
+      } else if (drag?.kind === "link" && !known(drag.end.cardId)) {
         drag = undefined;
       }
       // A single one stays selected, so that the page can say who deleted it.

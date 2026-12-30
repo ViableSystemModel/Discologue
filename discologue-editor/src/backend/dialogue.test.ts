@@ -73,6 +73,7 @@ describe("what the server stores", () => {
     const id = "9223372036854775807";
     const passage = (change: object) => ({ tag: "Passage", value: { passageId: BigInt(id), change } });
     const option = (change: object) => ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
+    const check = (change: object) => ({ tag: "SkillCheck", value: { skillCheckId: BigInt(id), change } });
     const cases: [Edit, object][] = [
       [{ of: "conversation", field: "name", value: "Pier" }, { tag: "Rename", value: "Pier" }],
       [{ of: "conversation", field: "entryPoint", value: id }, { tag: "SetEntryPoint", value: BigInt(id) }],
@@ -82,7 +83,6 @@ describe("what the server stores", () => {
       [{ of: "passage", id, field: "title", value: "" }, passage({ tag: "Title", value: "" })],
       [{ of: "passage", id, field: "voiceId", value: null }, passage({ tag: "Voice", value: undefined })],
       [{ of: "passage", id, field: "voiceId", value: "7" }, passage({ tag: "Voice", value: 7n })],
-      [{ of: "passage", id, field: "skillCheck", value: undefined }, passage({ tag: "SkillCheck", value: undefined })],
       [{ of: "passage", id, field: "position", value: { x: -1.5, y: 2 } }, passage({ tag: "Position", value: { x: -1.5, y: 2 } })],
       [{ of: "option", id, field: "created", value: "3" }, option({ tag: "Create", value: 3n })],
       [{ of: "option", id, field: "deleted", value: true }, option({ tag: "Delete" })],
@@ -95,6 +95,18 @@ describe("what the server stores", () => {
       [{ of: "option", id, field: "hideWhenUnmet", value: undefined }, option({ tag: "HideWhenUnmet", value: false })],
       [{ of: "option", id, field: "mutations", value: [] }, option({ tag: "Mutations", value: [] })],
       [{ of: "option", id, field: "signals", value: [] }, option({ tag: "Signals", value: [] })],
+      [{ of: "check", id, field: "created", value: "3" }, check({ tag: "Create", value: 3n })],
+      [{ of: "check", id, field: "deleted", value: true }, check({ tag: "Delete" })],
+      [{ of: "check", id, field: "deleted", value: false }, check({ tag: "Restore" })],
+      [{ of: "check", id, field: "name", value: "sway" }, check({ tag: "Name", value: "sway" })],
+      [{ of: "check", id, field: "skillId", value: null }, check({ tag: "Skill", value: undefined })],
+      [{ of: "check", id, field: "skillId", value: "7" }, check({ tag: "Skill", value: 7n })],
+      [{ of: "check", id, field: "difficulty", value: 12.5 }, check({ tag: "Difficulty", value: 12.5 })],
+      [{ of: "check", id, field: "failureTargetId", value: "3" }, check({ tag: "FailureTarget", value: 3n })],
+      [{ of: "check", id, field: "successMutations", value: [] }, check({ tag: "SuccessMutations", value: [] })],
+      [{ of: "check", id, field: "successSignals", value: [] }, check({ tag: "SuccessSignals", value: [] })],
+      [{ of: "check", id, field: "failureMutations", value: [] }, check({ tag: "FailureMutations", value: [] })],
+      [{ of: "check", id, field: "failureSignals", value: [] }, check({ tag: "FailureSignals", value: [] })],
     ];
     for (const [edit, stored] of cases) expect(send(Stored.Edit, storeEdit(edit)), edit.field).toMatchObject(stored);
     const update = new Uint8Array([1, 2]);
