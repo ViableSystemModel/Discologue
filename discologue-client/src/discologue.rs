@@ -356,7 +356,7 @@ impl Discologue {
 
     fn set_locks_of(this: &mut Gd<Self>, skill: &GString, locked: bool) -> bool {
         let id = skill.to_string();
-        // One that was deleted is still there, for as long as a Skill Check has it.
+        // A Pull leaves out one that was deleted. Skill Checks that still have it can't be attempted anyway.
         if this.bind_mut().library().game.voice(&id).is_none() {
             return refuse_unknown("Voice", &id);
         }
