@@ -923,6 +923,56 @@ describe("Skill Checks", () => {
     expect(ola.notes).toEqual(["Nothing was undone. Ana has changed this name since."]);
   });
 
+  it("stay as they are when what they're on was deleted since", async () => {
+    ola.add({ id: "4", check: check("91"), options: [option("41", { check: check("92") })] });
+    ola.setOption("11", { check: check("93") });
+    await pause();
+    const change = (of: PassageNode) => ({
+      check: { ...of.check!, difficulty: 3 }, options: of.options.map((each) => ({ ...each, check: { ...each.check!, difficulty: 3 } })),
+    });
+    ola.setPassage("4", change(ola.passage("4")));
+    setCheck(ola, { difficulty: 3 });
+    await pause();
+    const { saves } = server;
+    const before = saves.length;
+    ana.remove("4");
+    ana.setPassage("1", { options: [] });
+    await pause();
+    ola.undo();
+    ola.undo();
+    await pause();
+    expect(ola.notes).toEqual([
+      "Nothing was undone. What had this difficulty was deleted.",
+      "2 things weren't undone, because they have changed since.",
+    ]);
+    expect(saves.slice(before).flatMap(({ edits }) => edits).filter((edit) => edit.of === "check" && edit.field === "difficulty")).toEqual([]);
+    ana.restorePassage("4");
+    await pause();
+    expect(ola.passage("4")).toMatchObject({ check: { difficulty: 3 }, options: [{ check: { difficulty: 3 } }] });
+  });
+
+  it("only go away with a new Passage, and come back with it when someone else restores that", async () => {
+    ola.add({ id: "4", check: check("91"), options: [option("41", { check: check("92") })] });
+    await pause();
+    ola.undo();
+    await pause();
+    expect(server.saves.at(-1)!.edits).toEqual([{ of: "passage", id: "4", field: "deleted", value: true }]);
+    ana.restorePassage("4");
+    await pause();
+    expect(ola.passage("4")).toMatchObject({ check: { id: "91" }, options: [{ check: { id: "92" } }] });
+  });
+
+  it("keep their new Passage from being taken away once someone else has worked on them", async () => {
+    ola.add({ id: "4", check: check("91") });
+    await pause();
+    ana.setPassage("4", { check: { ...ana.passage("4").check!, difficulty: 3 } });
+    await pause();
+    ola.undo();
+    await pause();
+    expect(ana.passage("4")?.check?.difficulty).toBe(3);
+    expect(ola.notes).toEqual(["Nothing was undone. Someone else has worked on that new Passage. You can still delete it."]);
+  });
+
   it("aren't taken away again once someone else has worked on them", async () => {
     ola.setOption("11", { check: check("91") });
     await pause();

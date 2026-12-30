@@ -429,12 +429,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       if (edits.length === 0 && difference.texts.length === 0) return;
 
       const created = edits.filter((edit) => edit.field === "created");
-      const isNew = (of: string, id: string | undefined): boolean => {
-        if (created.some((edit) => edit.id === id && edit.of === of)) return true;
-        if (of === "option") return isNew("passage", after.options.get(id!)?.passageId);
-        const owner = of === "check" ? after.checks.get(id!)?.owner : undefined;
-        return owner !== undefined && isNew(owner.of, owner.id);
-      };
+      /** What's in something new is new itself. */
+      const isNew = (of: string, id: string | undefined) => created.some((edit) => edit.id === id && edit.of === of);
       queue(edits);
       shown = undefined;
       for (const edit of created) if (edit.of !== "check") texts.open(edit.of, edit.id);
