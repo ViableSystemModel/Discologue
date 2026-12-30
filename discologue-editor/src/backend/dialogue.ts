@@ -211,12 +211,14 @@ export function readOption(row: Stored.PassageOption): OptionRecord {
 
 export function readCheck(row: Stored.SkillCheck): CheckRecord {
   return {
-    // Only a Passive Skill Check has none, and nobody can make those yet.
-    optionId: String(row.passageOptionId),
+    owner: row.passageOptionId === undefined
+      ? { of: "passage", id: String(row.passageId) }
+      : { of: "option", id: String(row.passageOptionId) },
     name: row.name,
+    passive: row.passive || undefined,
     skillId: readId(row.skill),
     difficulty: row.difficulty,
-    failureTargetId: readId(row.failureTarget),
+    failureTargetId: readFailureTarget(row.failureTarget),
     successMutations: row.successMutations.map(readMutation),
     successSignals: row.successSignals.map(readSignal),
     failureMutations: row.failureMutations.map(readMutation),
@@ -225,6 +227,17 @@ export function readCheck(row: Stored.SkillCheck): CheckRecord {
     ...readKept(row),
   };
 }
+
+function readFailureTarget(target: Stored.FailureTarget): string | null | undefined {
+  switch (target.tag) {
+    case "Unchosen": return undefined;
+    case "End": return null;
+    case "Passage": return String(target.value);
+  }
+}
+
+const storeFailureTarget = (id: string | null | undefined): Stored.FailureTarget =>
+  id === undefined ? { tag: "Unchosen" } : id === null ? { tag: "End" } : { tag: "Passage", value: BigInt(id) };
 
 /**
  * In the order they were made, which the server doesn't promise. Yjs holds on to an update until
@@ -293,12 +306,14 @@ function optionChange(edit: Extract<Edit, { of: "option" }>): Stored.ResponseOpt
 
 function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.SkillCheckChange {
   switch (edit.field) {
-    case "created": return { tag: "Create", value: BigInt(edit.value) };
+    case "created":
+      return { tag: "Create", value: { tag: edit.value.of === "passage" ? "Passage" : "ResponseOption", value: BigInt(edit.value.id) } };
     case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
+    case "passive": return { tag: "Passive", value: edit.value ?? false };
     case "name": return { tag: "Name", value: edit.value };
     case "skillId": return { tag: "Skill", value: storeId(edit.value) };
     case "difficulty": return { tag: "Difficulty", value: edit.value };
-    case "failureTargetId": return { tag: "FailureTarget", value: storeId(edit.value) };
+    case "failureTargetId": return { tag: "FailureTarget", value: storeFailureTarget(edit.value) };
     case "successMutations": return { tag: "SuccessMutations", value: edit.value.map(storeMutation) };
     case "successSignals": return { tag: "SuccessSignals", value: edit.value.map(storeSignal) };
     case "failureMutations": return { tag: "FailureMutations", value: edit.value.map(storeMutation) };

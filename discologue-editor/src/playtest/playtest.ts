@@ -14,7 +14,7 @@ import {
   startAt,
 } from "./rules";
 
-/** Its Condition isn't met, or its Skill Check is unfinished. */
+/** Its Condition isn't met, its Skill Check is unfinished, or its Passive one failed. */
 export class OptionUnavailable extends Schema.TaggedError<OptionUnavailable>()("OptionUnavailable", {
   optionId: Schema.String,
   /** Such as which part of its Condition isn't met. */
@@ -26,7 +26,7 @@ export class OptionAbsent extends Schema.TaggedError<OptionAbsent>()("OptionAbse
   optionId: Schema.String,
 }) {}
 
-/** Nothing can be chosen until the Skill Check that was selected has a result. */
+/** Nothing can be chosen until the Skill Check that's asked for has a result. */
 export class CheckPending extends Schema.TaggedError<CheckPending>()("CheckPending", {
   optionId: Schema.String,
 }) {}
@@ -57,9 +57,9 @@ export class Playtest extends Context.Service<Playtest, {
   restart: Effect.Effect<Playthrough>;
   /** The Conversation again in the same playthrough. */
   startAgain(script: Script): Effect.Effect<Playthrough>;
-  startAt(passageId: string): Effect.Effect<Playthrough>;
+  startAt(script: Script, passageId: string): Effect.Effect<Playthrough>;
   setValue(script: Script, variableId: string, value: StateValue): Effect.Effect<Playthrough, ValueRefused>;
-  resetValues: Effect.Effect<Playthrough>;
+  resetValues(script: Script): Effect.Effect<Playthrough>;
   clearSignals: Effect.Effect<Playthrough>;
 }>()("discologue/playtest/Playtest") {
   static readonly layer = Layer.effect(
@@ -85,12 +85,12 @@ export class Playtest extends Context.Service<Playtest, {
         goBack: (index) => update((play) => goBack(play, index)),
         restart: update(() => BEGINNING),
         startAgain: (script) => update((play) => startAgain(play, script)),
-        startAt: (passageId) => update((play) => startAt(play, passageId)),
+        startAt: (script, passageId) => update((play) => startAt(play, script, passageId)),
         setValue: Effect.fnUntraced(function* (script, variableId, value) {
           const next = setValue(yield* Ref.get(playthrough), script, variableId, value);
           return next ? yield* update(() => next) : yield* new ValueRefused({ variableId, value });
         }),
-        resetValues: update(resetValues),
+        resetValues: (script) => update((play) => resetValues(play, script)),
         clearSignals: update(clearSignals),
       });
     })

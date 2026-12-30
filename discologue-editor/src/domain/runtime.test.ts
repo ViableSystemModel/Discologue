@@ -84,6 +84,45 @@ describe("checking and exporting", () => {
     expect(check(checked({ success: wrong, failure: nameless })).map(({ id }) => id)).toEqual(["empty-kv-o-m", "empty-sig-o-s"]);
   });
 
+  const own = (id: string, failureTargetId?: string | null, change: Partial<SkillCheck> = {}) =>
+    passage(id, { check: { ...checked({ id: `c-${id}`, name: id, passive: true, ...change }).check!, failureTargetId } });
+  const messagesOf = (...nodes: PassageNode[]) => start().validateGraph(graph(nodes)).map(({ severity, message }) => `${severity}: ${message}`);
+
+  it("checks a Passage's own Skill Check like those of Response Options", () => {
+    expect(messagesOf(own("a", "b"), passage("b"))).toEqual([]);
+    expect(messagesOf(own("a", null))).toEqual([]);
+    expect(messagesOf(own("a"))).toEqual(['warning: Nobody has chosen where failing the Skill Check "a" of "a" leads. Until then, it ends the Conversation.']);
+    expect(messagesOf(own("a", "gone"))).toEqual(['error: Failing the Skill Check "a" in "a" leads to a Passage that doesn\'t exist.']);
+    expect(messagesOf(own("a", null, { skillId: null }))).toEqual(['error: Skill Check "a" in "a" has no skill yet, so that Passage never appears.']);
+    const wrong = { mutations: [{ id: "m", variableId: null, op: "set" as const, value: 1 }], signals: [{ id: "s", name: "", fields: [] }] };
+    expect(messagesOf(own("a", null, { failure: wrong }))).toEqual([
+      'warning: Skill Check in "a" has a State Mutation without a State Variable.',
+      'warning: Skill Check in "a" emits a Signal Hook with an empty name.',
+    ]);
+  });
+
+  it("doesn't look at where failing a Passive one of a Response Option would lead", () => {
+    expect(check(checked({ passive: true, failureTargetId: "gone" }))).toEqual([]);
+    expect(check(checked({ passive: true, failureTargetId: "b" }), passage("b")).map(({ id }) => id)).toEqual(["unreachable-b"]);
+  });
+
+  it("points out each loop of failing Skill Checks once", () => {
+    const entry = passage("a", { options: ["b", "e", "f"].map((targetId) => ({ ...checked(), check: undefined, id: targetId, targetId })) });
+    expect(messagesOf(entry, own("b", "c"), own("c", "d"), own("d", "c"), own("e", "e"), own("f", "g"), passage("g"))).toEqual([
+      'warning: Failing the Skill Checks of "c" and "d" leads round in a loop. When all of them fail, the Conversation ends.',
+      'warning: Failing the Skill Check "e" leads back to "e", which ends the Conversation.',
+    ]);
+  });
+
+  it("exports what only a Passage's own Skill Check uses", async () => {
+    const failure = { mutations: [{ id: "m", variableId: "5", op: "set" as const, value: 1 }], signals: [] };
+    const node = own("a", undefined, { skillId: "9", failure });
+    const exported = JSON.parse(await start().encodeGraphJson(graph([node])));
+    expect(exported.nodes[0].check).toEqual(JSON.parse(JSON.stringify(node.check)));
+    expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["ready", "unused"]);
+    expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
+  });
+
   it("exports the skills and State Variables of Skill Checks", async () => {
     const failure = { mutations: [{ id: "m", variableId: "5", op: "set" as const, value: 1 }], signals: [] };
     const option = checked({ skillId: "9", failure });

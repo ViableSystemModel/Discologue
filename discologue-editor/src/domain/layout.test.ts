@@ -30,6 +30,16 @@ describe("computeAutoLayout", () => {
     expect(orphan.position.x).toBeGreaterThan(c.position.x);
   });
 
+  it("follows failure from a Passage, but not from a Passive one on a Response Option", () => {
+    const nothing = { mutations: [], signals: [] };
+    const check = { id: "c", name: "try", passive: true, skillId: "spk", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "c" };
+    const xs = (start: PassageNode) => computeAutoLayout(graph([start, node("b"), node("c")]), () => 100).nodes.map(({ position }) => position.x);
+    const [, b, c] = xs({ ...node("a", "b"), check });
+    expect(c).toBe(b);
+    const [, d, e] = xs({ ...node("a", "b"), options: [{ ...node("a", "b").options[0], check }] });
+    expect(e).toBeGreaterThan(d);
+  });
+
   it("isn't confused by Passages that lead back to themselves", () => {
     const twice = { ...node("a", "a"), options: [...node("a", "a").options, { ...node("a", "b").options[0], id: "o2" }] };
     const looping = computeAutoLayout(graph([twice, node("b", "b"), node("orphan", "orphan")]), () => 100);

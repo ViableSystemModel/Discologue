@@ -2,6 +2,8 @@ import { Context, Effect, Layer } from "effect";
 import {
   type ConversationGraph,
   type GraphDiagnostic,
+  type PassageNode,
+  type ResponseOption,
   buildVariableMap,
   effectsOf,
   getAllowedMutationOps,
@@ -48,12 +50,25 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
     const currentId = queue.shift()!;
     const node = nodeMap.get(currentId);
     if (!node) continue;
-    for (const targetId of node.options.flatMap(targetsOf)) {
+    for (const targetId of targetsOf(node)) {
       if (nodeIds.has(targetId) && !reachable.has(targetId)) {
         reachable.add(targetId);
         queue.push(targetId);
       }
     }
+  }
+
+  for (const loop of failureLoops(nodeMap)) {
+    const [first] = loop;
+    const titles = loop.map(({ title }) => `"${title}"`);
+    diagnostics.push({
+      id: `loop-${first.id}`,
+      severity: "warning",
+      nodeId: first.id,
+      message: loop.length === 1
+        ? `Failing the Skill Check "${first.check!.name}" leads back to ${titles[0]}, which ends the Conversation.`
+        : `Failing the Skill Checks of ${titles.slice(0, -1).join(", ")} and ${titles.at(-1)} leads round in a loop. When all of them fail, the Conversation ends.`,
+    });
   }
 
   for (const node of graph.nodes) {
@@ -80,22 +95,25 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       });
     }
 
-    for (const opt of node.options) {
+    const own: Partial<ResponseOption> & Pick<PassageNode, "check"> = { check: node.check };
+    for (const opt of [own, ...node.options]) {
       const { check } = opt;
+      const isOwn = opt === own;
+      const at = { nodeId: node.id, optionId: opt.id };
+      /** What the ids of its problems begin with. */
+      const key = opt.id ?? node.id;
+      const what = isOwn ? "Skill Check" : "Option";
+      const leadsOnFailure = check && (isOwn || !check.passive);
       const links = [
-        { targetId: opt.targetId, which: "" },
-        ...(check ? [{ targetId: check.failureTargetId, which: "-failure" }] : []),
+        { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Skill Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
+        ...(leadsOnFailure ? [{ targetId: check.failureTargetId, from: `Failing the Skill Check "${check.name}"`, which: "-failure" }] : []),
       ];
-      for (const { targetId, which } of links) {
-        if (targetId === null || nodeIds.has(targetId)) continue;
-        const from = check
-          ? `${which ? "Failing" : "Passing"} the Skill Check "${check.name}"`
-          : `Option "${opt.text.slice(0, 28)}"`;
+      for (const { targetId, from, which } of links) {
+        if (targetId == null || nodeIds.has(targetId)) continue;
         diagnostics.push({
-          id: `dangling-${node.id}-${opt.id}${which}`,
+          ...at,
+          id: `dangling-${node.id}-${key}${which}`,
           severity: "error",
-          nodeId: node.id,
-          optionId: opt.id,
           message: `${from} in "${node.title}" leads to ${
             deletedPassages.has(targetId)
               ? `the deleted Passage "${deletedPassages.get(targetId)!.title}"`
@@ -104,20 +122,28 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         });
       }
 
+      if (check && isOwn && check.failureTargetId === undefined) {
+        diagnostics.push({
+          ...at,
+          id: `failure-${node.id}`,
+          severity: "warning",
+          message: `Nobody has chosen where failing the Skill Check "${check.name}" of "${node.title}" leads. Until then, it ends the Conversation.`,
+        });
+      }
+
       if (check && !skillOf(check, graph.voices)) {
         const skill = check.skillId === null ? undefined : voices.get(check.skillId);
         diagnostics.push({
-          id: `skill-${opt.id}`,
+          ...at,
+          id: `skill-${key}`,
           severity: "error",
-          nodeId: node.id,
-          optionId: opt.id,
           message: `Skill Check "${check.name}" in "${node.title}" ${
             skill
               ? `uses the deleted Voice "${skill.name}"`
               : check.skillId === null
                 ? "has no skill yet"
                 : "uses a Voice that doesn't exist"
-          }, so its option is unavailable.`,
+          }, so ${isOwn ? "that Passage never appears" : "its option is unavailable"}.`,
         });
       }
 
@@ -125,23 +151,21 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         const condErrors = validateCondition(opt.condition, variables);
         condErrors.forEach((msg, idx) => {
           diagnostics.push({
-            id: `cond-${opt.id}-${idx}`,
+            ...at,
+            id: `cond-${key}-${idx}`,
             severity: "error",
-            nodeId: node.id,
-            optionId: opt.id,
             message: `In "${node.title}": ${msg}`,
           });
         });
       }
 
       for (const mutation of effectsOf(opt).flatMap(({ mutations }) => mutations)) {
-        const at = { nodeId: node.id, optionId: opt.id };
         if (mutation.variableId === null) {
           diagnostics.push({
             ...at,
-            id: `empty-kv-${opt.id}-${mutation.id}`,
+            id: `empty-kv-${key}-${mutation.id}`,
             severity: "warning",
-            message: `Option in "${node.title}" has a State Mutation without a State Variable.`,
+            message: `${what} in "${node.title}" has a State Mutation without a State Variable.`,
           });
           continue;
         }
@@ -149,7 +173,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         if (!variable || variable.deleted) {
           diagnostics.push({
             ...at,
-            id: `undef-kv-${opt.id}-${mutation.id}`,
+            id: `undef-kv-${key}-${mutation.id}`,
             severity: "error",
             message: variable
               ? `State Mutation in "${node.title}" uses the deleted State Variable "${variable.label}".`
@@ -160,14 +184,14 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         if (!getAllowedMutationOps(variable.type).includes(mutation.op)) {
           diagnostics.push({
             ...at,
-            id: `badop-kv-${opt.id}-${mutation.id}`,
+            id: `badop-kv-${key}-${mutation.id}`,
             severity: "error",
             message: `Operator "${mutation.op}" is invalid for ${variable.type} variable "${variable.label}".`,
           });
         } else if (mutation.op !== "toggle" && !isValueValid(mutation.value, variable)) {
           diagnostics.push({
             ...at,
-            id: `badval-kv-${opt.id}-${mutation.id}`,
+            id: `badval-kv-${key}-${mutation.id}`,
             severity: "error",
             message: `Value ${JSON.stringify(mutation.value)} does not match ${variable.type} variable "${variable.label}".`,
           });
@@ -177,20 +201,18 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       for (const sig of effectsOf(opt).flatMap(({ signals }) => signals)) {
         if (!sig.name.trim()) {
           diagnostics.push({
-            id: `empty-sig-${opt.id}-${sig.id}`,
+            ...at,
+            id: `empty-sig-${key}-${sig.id}`,
             severity: "warning",
-            nodeId: node.id,
-            optionId: opt.id,
-            message: `Option in "${node.title}" emits a Signal Hook with an empty name.`,
+            message: `${what} in "${node.title}" emits a Signal Hook with an empty name.`,
           });
         }
         const names = sig.fields.map((field) => field.name.trim());
         if (names.includes("") || new Set(names).size < names.length) {
           diagnostics.push({
-            id: `field-sig-${opt.id}-${sig.id}`,
+            ...at,
+            id: `field-sig-${key}-${sig.id}`,
             severity: "warning",
-            nodeId: node.id,
-            optionId: opt.id,
             message: `Each field of the Signal "${sig.name}" in "${node.title}" needs a name of its own.`,
           });
         }
@@ -199,4 +221,25 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
   }
 
   return diagnostics;
+}
+
+/**
+ * Those in which each Passage has a Skill Check of its own, and failure leads from one to the next
+ * until it's back at the first.
+ */
+function failureLoops(nodes: ReadonlyMap<string, PassageNode>): PassageNode[][] {
+  const loops: PassageNode[][] = [];
+  const seen = new Set<string>();
+  for (const start of nodes.values()) {
+    const way: PassageNode[] = [];
+    let node: PassageNode | undefined = start;
+    while (node?.check && !seen.has(node.id)) {
+      seen.add(node.id);
+      way.push(node);
+      node = nodes.get(node.check.failureTargetId ?? "");
+    }
+    const from = node ? way.indexOf(node) : -1;
+    if (from >= 0) loops.push(way.slice(from));
+  }
+  return loops;
 }

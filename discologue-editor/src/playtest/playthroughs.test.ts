@@ -19,10 +19,11 @@ const PlaythroughFile = Schema.Struct({
       expect: Schema.optional(Schema.Struct({
         standing: Schema.optional(Schema.Literals(["open", "waiting", "stuck", "ended", "missing"])),
         passage: Schema.optional(Schema.NullOr(Schema.String)),
-        reachedBy: Schema.optional(Schema.NullOr(Schema.Struct({ check: Schema.String, succeeded: Schema.Boolean }))),
+        reachedBy: Schema.optional(Schema.Array(Schema.Struct({ check: Schema.String, succeeded: Schema.Boolean }))),
         asks: Schema.optional(Schema.NullOr(Schema.Struct({
           check: Schema.String,
           name: Schema.String,
+          passive: Schema.Boolean,
           skill: Schema.String,
           difficulty: Schema.Number,
         }))),
@@ -49,7 +50,7 @@ function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refu
   switch (step.do) {
     case "start": return BEGINNING;
     case "startAgain": return startAgain(play, scene);
-    case "startAt": return startAt(play, step.passage!);
+    case "startAt": return startAt(play, scene, step.passage!);
     case "choose": return choose(play, scene, step.option!, 0);
     case "answer": return answer(play, scene, step.check!, step.succeeded!, 0);
     case "set": return setValue(play, scene, step.variable!, step.value!) ?? { refused: "value" };
@@ -73,15 +74,21 @@ for (const [path, content] of Object.entries(files)) {
         if (!("refused" in next)) play = next;
 
         const now = look(play, scene);
-        const reachedBy = play.at.kind === "passage" ? play.at.reachedBy : undefined;
+        const ledHere = play.at.kind === "passage" && play.at.arrived ? play.at.ledHere : [];
         const expected = step.expect ?? {};
         const optionsThat = (fits: (choice: Choice) => boolean) => now.choices.filter(fits).map(({ option }) => option.id);
         const actual = {
           standing: now.standing,
           passage: now.passageId,
-          reachedBy: reachedBy ? { check: reachedBy.checkId, succeeded: reachedBy.succeeded } : null,
+          reachedBy: ledHere.map(({ checkId, succeeded }) => ({ check: checkId, succeeded })),
           asks: now.asked
-            ? { check: now.asked.check.id, name: now.asked.check.name, skill: now.asked.skill.id, difficulty: now.asked.check.difficulty }
+            ? {
+              check: now.asked.check.id,
+              name: now.asked.check.name,
+              passive: now.asked.check.passive ?? false,
+              skill: now.asked.skill.id,
+              difficulty: now.asked.check.difficulty,
+            }
             : null,
           available: optionsThat(({ availability }) => availability.passed),
           locked: optionsThat(({ availability, hidden }) => !availability.passed && !hidden),

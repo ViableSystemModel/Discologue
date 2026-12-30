@@ -59,14 +59,19 @@ export const SkillCheckSchema = Schema.Struct({
   id: Schema.String,
   /** What game code calls it. Unique within the Conversation. */
   name: Schema.String,
+  /** Attempted without anyone choosing it. A Passage's own always is. */
+  passive: Schema.optional(Schema.Boolean),
   /** The Voice that is the skill. Null while unfinished. */
   skillId: Schema.NullOr(Schema.String),
   /** What it means is up to the game. */
   difficulty: Schema.Number,
   success: OutcomeSchema,
   failure: OutcomeSchema,
-  /** Null when failure ends the Conversation. Success leads where the Response Option does. */
-  failureTargetId: Schema.NullOr(Schema.String),
+  /**
+   * Null when failure ends the Conversation. Missing until someone chooses, which ends it too. Means
+   * nothing for a Passive one on a Response Option.
+   */
+  failureTargetId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type SkillCheck = typeof SkillCheckSchema.Type;
 
@@ -81,18 +86,10 @@ export const ResponseOptionSchema = Schema.Struct({
   mutations: Schema.Array(StateMutationSchema),
   signals: Schema.Array(SignalSchema),
   toneTag: Schema.optional(Schema.String),
-  /** Attempted by selecting it. */
+  /** An Active one is attempted by selecting it, and a Passive one before its Passage arrives. */
   check: Schema.optional(SkillCheckSchema),
 });
 export type ResponseOption = typeof ResponseOptionSchema.Type;
-
-/** The Passages it can lead to. */
-export const targetsOf = ({ targetId, check }: Pick<ResponseOption, "targetId" | "check">): string[] =>
-  [targetId, check?.failureTargetId].filter((id) => typeof id === "string");
-
-/** Everything it can change and emit, whatever comes of its Skill Check. */
-export const effectsOf = (option: ResponseOption): Outcome[] =>
-  option.check ? [option, option.check.success, option.check.failure] : [option];
 
 export const PositionSchema = Schema.Struct({
   x: Schema.Number,
@@ -107,9 +104,24 @@ export const PassageNodeSchema = Schema.Struct({
   voiceId: Schema.NullOr(Schema.String),
   text: Schema.String,
   position: PositionSchema,
+  /** A Passive one, attempted before the Passage arrives. Success shows it. */
+  check: Schema.optional(SkillCheckSchema),
   options: Schema.Array(ResponseOptionSchema),
 });
 export type PassageNode = typeof PassageNodeSchema.Type;
+
+/** The Passages that someone at this one, or on the way to it, can come to next. */
+export const targetsOf = ({ check, options }: Pick<PassageNode, "check" | "options">): string[] =>
+  [
+    check?.failureTargetId,
+    ...options.flatMap((option) => [option.targetId, option.check?.passive ? undefined : option.check?.failureTargetId]),
+  ].filter((id) => typeof id === "string");
+
+/** Everything that something with a Skill Check can change and emit, whatever comes of it. */
+export const effectsOf = ({ check, ...own }: Partial<Outcome> & { check?: SkillCheck }): Outcome[] => [
+  { mutations: own.mutations ?? [], signals: own.signals ?? [] },
+  ...(check ? [check.success, check.failure] : []),
+];
 
 /** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
@@ -153,17 +165,18 @@ export type Definitions = Pick<ConversationGraph, "voices" | "stateVariables">;
 /** Leaves out the rest of the Game's Voices and State Variables, which this Conversation doesn't use. */
 export function conversationForExport({ deletedPassages: _, ...graph }: ConversationGraph): ExportedGraph {
   const options = graph.nodes.flatMap((node) => node.options);
-  const usedVariables = new Set(options.flatMap((option) => [
-    ...conditionVariableIds(option.condition),
-    ...effectsOf(option).flatMap(({ mutations }) => mutations.map((mutation) => mutation.variableId)),
-  ]));
+  const usedVariables = new Set([
+    ...options.flatMap((option) => conditionVariableIds(option.condition)),
+    ...[...graph.nodes.map(({ check }) => ({ check })), ...options]
+      .flatMap(effectsOf).flatMap(({ mutations }) => mutations.map((mutation) => mutation.variableId)),
+  ]);
   const stateVariables = graph.stateVariables.filter(
     (variable) => usedVariables.has(variable.id) || (variable.scope === "conversation" && !variable.deleted)
   );
   const usedVoices = new Set([
     ...graph.nodes.map((node) => node.voiceId),
     ...stateVariables.map((variable) => variable.voiceId),
-    ...options.map((option) => option.check?.skillId),
+    ...[...graph.nodes, ...options].map(({ check }) => check?.skillId),
   ]);
   return { ...graph, stateVariables, voices: graph.voices.filter((voice) => usedVoices.has(voice.id)) };
 }

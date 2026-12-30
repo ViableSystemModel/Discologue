@@ -685,6 +685,7 @@ describe("Skill Checks", () => {
       () => setCheck(ola, { difficulty: 14 }),
       () => setCheck(ola, { name: "sway" }),
       () => setCheck(ola, { failureTargetId: "2" }),
+      () => setCheck(ola, { passive: true }),
       () => setCheck(ola, { success: { mutations, signals: [] } }),
       () => setCheck(ola, { failure: { mutations: [], signals: [{ id: "s", name: "laugh", fields: [] }] } }),
       () => ola.setOption("11", { check: undefined }),
@@ -696,6 +697,8 @@ describe("Skill Checks", () => {
       expect(checkOf(ana)).not.toEqual(seen.at(-1));
       seen.push(checkOf(ana));
     }
+    // Making it Passive keeps the rest for when it's Active again.
+    expect(seen[6]).toEqual({ ...seen[5], passive: true });
     for (const before of seen.slice(0, -1).toReversed()) {
       ola.undo();
       await pause();
@@ -759,6 +762,61 @@ describe("Skill Checks", () => {
     await pause();
     expect(ola.notes).toEqual(["Nothing was undone. There's another Skill Check now."]);
     expect(checkOf(ana)?.id).toBe("93");
+  });
+
+  it("can be on a Passage itself, beside those of its Response Options", async () => {
+    const own = (who: typeof ola, id = "1") => who.passage(id)?.check;
+    // Nobody has chosen yet where failure leads.
+    const unchosen = check("91", { passive: true, failureTargetId: undefined });
+    const steps = [
+      () => ola.setPassage("1", { check: unchosen }),
+      () => ola.setPassage("1", { check: { ...own(ola)!, failureTargetId: "2" } }),
+      () => ola.setPassage("1", { check: { ...own(ola)!, failureTargetId: null } }),
+      () => ola.setPassage("1", { check: { ...own(ola)!, failureTargetId: undefined } }),
+      () => ola.setPassage("1", { check: undefined }),
+    ];
+    ola.setOption("11", { check: check("90") });
+    await pause();
+    const seen = [own(ana)];
+    for (const step of steps) {
+      step();
+      await pause();
+      seen.push(own(ana));
+    }
+    expect(seen.map((each) => each && each.failureTargetId)).toEqual([undefined, undefined, "2", null, undefined, undefined]);
+    expect(seen[1]).toEqual(unchosen);
+    for (const before of seen.slice(0, -1).toReversed()) {
+      ola.undo();
+      await pause();
+      expect(own(ana)).toEqual(before);
+    }
+    expect(checkOf(ana)?.id).toBe("90");
+
+    ola.add({ id: "4", check: { ...unchosen, id: "92" } });
+    await pause();
+    for (const [step, isThere] of [["undo", false], ["redo", true]] as const) {
+      ola[step]();
+      await pause();
+      expect(own(ana, "4")?.id).toBe(isThere ? "92" : undefined);
+    }
+    expect(ola.notes).toEqual([]);
+  });
+
+  it("make way on a Passage too when two people add one at once", async () => {
+    ola.setPassage("1", { title: "Gate", check: check("91", { passive: true }) });
+    ana.setPassage("1", { check: check("92", { passive: true }) });
+    await pause();
+    expect(ola.passage("1").check?.id).toBe("92");
+    expect(ola.notes).toEqual(["Ana added a Skill Check to “Gate” at the same time, which replaced yours. It comes back if they undo that."]);
+    ana.undo();
+    await pause();
+    expect(ola.passage("1").check?.id).toBe("91");
+    ana.setPassage("1", { check: undefined });
+    await pause();
+    ana.setPassage("1", { check: check("93", { passive: true }) });
+    await pause();
+    ola.undo();
+    expect(ola.passage("1").check?.id).toBe("93");
   });
 
   it("that make way for another one come back, and nobody loses theirs without being told", async () => {

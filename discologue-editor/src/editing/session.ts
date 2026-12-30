@@ -3,8 +3,8 @@ import type { Scene } from "../domain/schema";
 import { isNumbered } from "../domain/skill-checks";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
-  type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, checksByOption, createSceneReader,
-  editsBetween, optionsOf, readCell, recordsOf, same, sameCell,
+  type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, createSceneReader,
+  editsBetween, findChecks, optionsOf, readCell, recordsOf, same, sameCell,
 } from "./content";
 import { type TextOwner, type TextUpdate, createTexts } from "./texts";
 
@@ -247,12 +247,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
 
   /** Says so when someone else's Skill Check took the place of one that the person worked on. */
   const noticeReplaced = (content: Content) => {
-    for (const [id, { replacedBy, changedBy, optionId }] of content.checks) {
+    for (const [id, { replacedBy, changedBy, owner }] of content.checks) {
       if (!replacedBy || replacedBy === server.checks.get(id)?.replacedBy || !past.concat(future).some(isIn(id))) continue;
       const who = changedBy === undefined ? undefined : on.nameOf(changedBy);
       if (who === undefined) continue;
-      const text = texts.read("option", optionId).trim();
-      on.note(`${who} added a Skill Check to ${text ? `“${text}”` : "the same Response Option"} at the same time, which replaced yours. It comes back if they undo that.`);
+      const name = (owner.of === "option" ? texts.read("option", owner.id) : content.passages.get(owner.id)?.title ?? "").trim();
+      const what = name ? `“${name}”` : `the same ${owner.of === "option" ? "Response Option" : "Passage"}`;
+      on.note(`${who} added a Skill Check to ${what} at the same time, which replaced yours. It comes back if they undo that.`);
     }
   };
 
@@ -264,17 +265,18 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       const check = content.checks.get(id);
       return check && checkAs(id, check);
     }
-    const checks = checksByOption(content);
-    const optionAs = (option: OptionRecord & { id: string }) => {
-      const check = checks.get(option.id);
-      return { ...strip(option), text: texts.read("option", option.id), check: check && checkAs(check.id, check) };
+    const checkOn = findChecks(content);
+    const has = (of: "passage" | "option", id: string) => {
+      const check = checkOn(of, id);
+      return { text: texts.read(of, id), check: check && checkAs(...check) };
     };
+    const optionAs = (option: OptionRecord & { id: string }) => ({ ...strip(option), ...has("option", option.id) });
     if (of === "option") {
       const option = content.options.get(id);
       return option && optionAs({ id, ...option });
     }
     const passage = content.passages.get(id);
-    return passage && { ...strip(passage), text: texts.read("passage", id), options: optionsOf(content, id).map(optionAs) };
+    return passage && { ...strip(passage), ...has("passage", id), options: optionsOf(content, id).map(optionAs) };
   };
 
   const whoChanged = (content: Content, of: Edit["of"], id: string | undefined) => {
@@ -285,15 +287,15 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   const isGone = (content: Content, of: Part, id: string): boolean => {
     const record = recordsOf(content, of).get(id);
     if (!record || record.deleted) return true;
-    if ("optionId" in record) return isGone(content, "option", record.optionId);
+    if ("owner" in record) return isGone(content, record.owner.of, record.owner.id);
     return "passageId" in record && isGone(content, "passage", record.passageId);
   };
 
   /** Why a Skill Check can't come back, if it can't. */
   const whyNotBack = (content: Content, id: string): string | undefined => {
-    const { optionId } = content.checks.get(id)!;
-    if (isGone(content, "option", optionId)) return "The Response Option it's in was deleted.";
-    return checksByOption(content).has(optionId) ? "There's another Skill Check now." : undefined;
+    const { of, id: ownerId } = content.checks.get(id)!.owner;
+    if (isGone(content, of, ownerId)) return `The ${of === "option" ? "Response Option" : "Passage"} it's in was deleted.`;
+    return findChecks(content)(of, ownerId) ? "There's another Skill Check now." : undefined;
   };
 
   /** Why each part of a step stays as it is. */
@@ -424,10 +426,12 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       if (edits.length === 0 && difference.texts.length === 0) return;
 
       const created = edits.filter((edit) => edit.field === "created");
-      const isNew = (of: string, id: string | undefined): boolean =>
-        created.some((edit) => edit.id === id && edit.of === of) ||
-        (of === "option" && isNew("passage", after.options.get(id!)?.passageId)) ||
-        (of === "check" && isNew("option", after.checks.get(id!)?.optionId));
+      const isNew = (of: string, id: string | undefined): boolean => {
+        if (created.some((edit) => edit.id === id && edit.of === of)) return true;
+        if (of === "option") return isNew("passage", after.options.get(id!)?.passageId);
+        const owner = of === "check" ? after.checks.get(id!)?.owner : undefined;
+        return owner !== undefined && isNew(owner.of, owner.id);
+      };
       queue(edits);
       shown = undefined;
       for (const edit of created) if (edit.of !== "check") texts.open(edit.of, edit.id);
@@ -457,7 +461,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         typing = created.length === 0 && changes.length === 1 && isTyping(changes[0]);
         if (changes.length > 0) rememberChanges(changes, typing);
         // What's in something new goes away with it.
-        const tops = created.filter((edit) => edit.of === "passage" || !isNew(edit.of === "option" ? "passage" : "option", edit.value));
+        const tops = created.filter((edit) =>
+          edit.of === "passage" || !(edit.of === "option" ? isNew("passage", edit.value) : isNew(edit.value.of, edit.value.id)));
         if (tops.length > 0) {
           remember({ kind: "created", created: tops.map(({ of, id }) => ({ of, id, as: snapshot(after, of, id) })) });
         }
@@ -536,6 +541,7 @@ const FIELD_NAMES: Record<string, string> = {
   hideWhenUnmet: "choice between hidden and locked",
   mutations: "list of State Mutations",
   signals: "list of Signals",
+  passive: "choice between Active and Passive",
   skillId: "skill",
   difficulty: "difficulty",
   failureTargetId: "link for failure",
