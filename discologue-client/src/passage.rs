@@ -1,7 +1,8 @@
-use discologue_rules::{Availability, Choice, Game, Look, Passage, Voice};
+use discologue_rules::{Availability, Choice, Game, Look, Passage, Standing, Voice};
 use godot::classes::{ResourceLoader, Texture2D};
 use godot::prelude::*;
 
+use crate::check::DiscoCheck;
 use crate::conversation::FOLDER;
 
 /// What the game shows while a Conversation is paused. It doesn't change: when its Response Options
@@ -19,10 +20,12 @@ pub struct DiscoPassage {
     voice: Option<Gd<DiscoVoice>>,
     #[var(no_set)]
     text: GString,
-    /// Says which check the Passage reflects, such as "Empathy, Medium, Success". Often empty.
+    /// The Skill Check that led here, with how it went. Null when none did, and while the
+    /// Conversation waits for another one.
     #[var(no_set)]
-    skill_check: GString,
-    /// What the player sees, including those that are locked.
+    check: Option<Gd<DiscoCheck>>,
+    /// What the player sees, including those that are locked. Empty while the Conversation waits for
+    /// a Skill Check.
     #[var(no_set)]
     options: Array<Gd<DiscoOption>>,
     /// What the player doesn't see, because the writer chose to hide it while it's unavailable. Only
@@ -41,7 +44,7 @@ pub struct DiscoPassage {
 }
 
 impl DiscoPassage {
-    pub fn new(passage: &Passage, look: &Look, game: &Game) -> Gd<Self> {
+    pub fn new(passage: &Passage, look: &Look, check: Option<Gd<DiscoCheck>>, game: &Game) -> Gd<Self> {
         let options = |hidden: bool| {
             look.choices
                 .iter()
@@ -54,11 +57,11 @@ impl DiscoPassage {
             title: passage.title.as_str().into(),
             voice: passage.voice_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
             text: passage.text.as_str().into(),
-            skill_check: passage.skill_check.as_str().into(),
+            check,
             options: options(false),
             hidden_options: options(true),
-            is_last: look.choices.is_empty(),
-            is_stuck: look.standing == discologue_rules::Standing::Stuck,
+            is_last: look.standing == Standing::Ended,
+            is_stuck: look.standing == Standing::Stuck,
             availability: look.choices.iter().map(|choice| choice.availability).collect(),
         })
     }
@@ -131,7 +134,7 @@ impl DiscoVoice {
 }
 
 impl DiscoVoice {
-    fn new(voice: &Voice) -> Gd<Self> {
+    pub fn new(voice: &Voice) -> Gd<Self> {
         Gd::from_object(DiscoVoice {
             id: voice.id.as_str().into(),
             identifier: voice.identifier.as_str().into(),

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "id": "0",
   "name": "Not a real Game, only for tests",
   "stateVariables": [
@@ -14,7 +14,7 @@
     },
     {
       "id": "21",
-      "name": "check_passed",
+      "name": "believed",
       "type": "boolean",
       "scope": "global",
       "defaultValue": false

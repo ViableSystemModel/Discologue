@@ -1,0 +1,65 @@
+use discologue_rules::{Game, SkillCheck};
+use godot::prelude::*;
+
+use crate::passage::DiscoVoice;
+use crate::run::DiscoRun;
+
+/// One attempt at a Skill Check. The game decides how it goes.
+#[derive(GodotClass)]
+#[class(no_init, base=RefCounted)]
+pub struct DiscoCheck {
+    /// `DiscoState` has a constant for it.
+    #[var(no_set)]
+    id: GString,
+    /// No other one in the Conversation has the same.
+    #[var(no_set)]
+    name: GString,
+    /// Null when a writer deleted it after the player attempted the check.
+    #[var(no_set)]
+    skill: Option<Gd<DiscoVoice>>,
+    /// What it means is up to the game.
+    #[var(no_set)]
+    difficulty: f64,
+    #[var(no_set)]
+    run: Gd<DiscoRun>,
+    /// True or false, and null until the game has answered.
+    #[var(no_set)]
+    succeeded: Variant,
+}
+
+#[godot_api]
+impl DiscoCheck {
+    /// Says how it went, right away or whenever the game is ready. The Conversation then goes on. Only
+    /// the first answer counts: gives false, and changes nothing, when the Conversation no longer
+    /// waits for this attempt.
+    #[func(gd_self)]
+    fn answer(this: Gd<Self>, succeeded: bool) -> bool {
+        let run = this.bind().run.clone();
+        DiscoRun::answer(run, this, succeeded)
+    }
+}
+
+impl DiscoCheck {
+    pub fn new(check: &SkillCheck, succeeded: Option<bool>, run: Gd<DiscoRun>, game: &Game) -> Gd<Self> {
+        Gd::from_object(DiscoCheck {
+            id: check.id.as_str().into(),
+            name: check.name.as_str().into(),
+            skill: check.skill_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
+            difficulty: check.difficulty,
+            run,
+            succeeded: succeeded.map(|succeeded| succeeded.to_variant()).unwrap_or_default(),
+        })
+    }
+
+    pub fn id(&self) -> String {
+        self.id.to_string()
+    }
+
+    pub fn name(&self) -> String {
+        self.name.to_string()
+    }
+
+    pub fn set_result(&mut self, succeeded: bool) {
+        self.succeeded = succeeded.to_variant();
+    }
+}

@@ -8,7 +8,7 @@ const Conversations = _Conversations
 
 
 class _Game:
-	const CHECK_PASSED = "21"
+	const BELIEVED = "21"
 
 
 class _Voices:
@@ -27,7 +27,13 @@ class _Conversations:
 
 class _Conversation_gate:
 	const ASKED = "22"
+	const Checks = _Checks_gate
 	const MOOD = "23"
+
+
+class _Checks_gate:
+	const FORCE_DOOR = "30"
+	const LISTEN = "31"
 
 
 class _Conversation_pier:
