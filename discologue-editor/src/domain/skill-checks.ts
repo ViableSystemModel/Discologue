@@ -51,15 +51,19 @@ export function newCheck(option: ResponseOption, passage: PassageNode, taken: Re
   };
 }
 
-/** Copies for another Passage, with ids of their own, and names too. */
-export function copyOptions(options: ReadonlyArray<ResponseOption>, taken: ReadonlyArray<string>): ResponseOption[] {
+/**
+ * Copies for a copy of their Passage, with ids of their own, and names too. What led back to the
+ * Passage leads back to the copy.
+ */
+export function copyOptions(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): ResponseOption[] {
   const names = [...taken];
-  return structuredClone(options).map((option) => {
-    const copy = { ...option, id: newStoredId() };
+  const copied = (targetId: string | null) => (targetId === passage.id ? copyId : targetId);
+  return structuredClone(passage.options).map((option) => {
+    const copy = { ...option, id: newStoredId(), targetId: copied(option.targetId) };
     if (!option.check) return copy;
     const name = freeName(option.check.name, names);
     names.push(name);
-    return { ...copy, check: { ...option.check, id: newStoredId(), name } };
+    return { ...copy, check: { ...option.check, id: newStoredId(), name, failureTargetId: copied(option.check.failureTargetId) } };
   });
 }
 

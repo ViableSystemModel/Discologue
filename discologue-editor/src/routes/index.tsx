@@ -361,12 +361,13 @@ export default function Home() {
   const handleDuplicateNode = (nodeId: string) => {
     const original = graph().nodes.find((n) => n.id === nodeId);
     if (!original || !canEdit()) return;
+    const id = newStoredId();
     const copy: PassageNode = {
       ...structuredClone(original),
-      id: newStoredId(),
+      id,
       title: `${original.title} (copy)`,
       position: { x: original.position.x + 48, y: original.position.y + 48 },
-      options: copyOptions(original.options, checkNames(graph().nodes)),
+      options: copyOptions(original, id, checkNames(graph().nodes)),
     };
     changeNodes((nodes) => [...nodes, copy]);
     select(copy.id);

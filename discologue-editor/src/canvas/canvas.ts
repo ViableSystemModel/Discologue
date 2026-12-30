@@ -49,6 +49,8 @@ type CanvasAction = Extract<
 
 /** For Passages that haven't been drawn yet. */
 const USUAL_HEIGHT = 260;
+/** How far a link has to be pulled before it can lead back to its own Passage, which the dot touches. */
+const OWN_CARD_DISTANCE = 32;
 /** Between a new Passage and the ones around it. */
 const GAP = 40;
 const ZOOM_STEP = 1.25;
@@ -58,7 +60,7 @@ type Drag =
   | { kind: "view"; at: Position }
   | { kind: "cards"; at: Position; grabbed: Position; from: Map<string, Position> }
   | { kind: "box"; at: Position; grabbed: Position; before: ReadonlyArray<string>; keep: ReadonlyArray<string> }
-  | { kind: "link"; at: Position; end: LinkEnd };
+  | { kind: "link"; at: Position; from: Position; end: LinkEnd };
 
 /**
  * What a person sees of the canvas and does on it: the view, the selection, and whatever they're
@@ -82,9 +84,9 @@ export function createCanvas(on: CanvasHandlers) {
   const rectOf = (card: Card): Rect => ({ ...card.position, width: NODE_WIDTH, height: card.height ?? USUAL_HEIGHT });
   const world = (at: Position) => toWorld(state.view, at);
 
-  const cardAt = (at: Position, except: string): string | undefined => {
+  const cardAt = (at: Position): string | undefined => {
     const point = { ...world(at), width: 0, height: 0 };
-    const hits = cards.filter((card) => card.id !== except && overlaps(rectOf(card), point));
+    const hits = cards.filter((card) => overlaps(rectOf(card), point));
     // Selected ones are drawn on top, and otherwise later ones are.
     return (hits.findLast((card) => state.selection.includes(card.id)) ?? hits.at(-1))?.id;
   };
@@ -134,8 +136,10 @@ export function createCanvas(on: CanvasHandlers) {
         return { drag: { kind: "box", box }, selection: [...new Set([...keep, ...inside])], line: undefined };
       }
       case "link": {
-        const { end } = drag;
-        return { drag: { kind: "link", end, to: at, target: cardAt(drag.at, end.cardId) }, selection, line };
+        const { end, from } = drag;
+        const card = cardAt(drag.at);
+        const isSlip = card === end.cardId && Math.hypot(drag.at.x - from.x, drag.at.y - from.y) < OWN_CARD_DISTANCE;
+        return { drag: { kind: "link", end, to: at, target: isSlip ? undefined : card }, selection, line };
       }
     }
   };
@@ -240,7 +244,7 @@ export function createCanvas(on: CanvasHandlers) {
     drawLink: dragging((moment) => {
       const { cardId, optionId, failure = false } = moment.on;
       if (!mayEdit || cardId === undefined || optionId === undefined) return dragView(moment);
-      return { kind: "link", at: moment.at, end: { cardId, optionId, failure } };
+      return { kind: "link", at: moment.at, from: moment.from, end: { cardId, optionId, failure } };
     }),
     createHere: ({ at }) => {
       if (!mayEdit) return;

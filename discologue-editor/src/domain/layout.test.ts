@@ -30,6 +30,13 @@ describe("computeAutoLayout", () => {
     expect(orphan.position.x).toBeGreaterThan(c.position.x);
   });
 
+  it("isn't confused by Passages that lead back to themselves", () => {
+    const twice = { ...node("a", "a"), options: [...node("a", "a").options, { ...node("a", "b").options[0], id: "o2" }] };
+    const looping = computeAutoLayout(graph([twice, node("b", "b"), node("orphan", "orphan")]), () => 100);
+    const straight = computeAutoLayout(graph([node("a", "b"), node("b"), node("orphan")]), () => 100);
+    expect(looping.nodes.map(({ position }) => position)).toEqual(straight.nodes.map(({ position }) => position));
+  });
+
   it("places unreachable nodes after the reachable columns", () => {
     const output = computeAutoLayout(graph([node("a"), node("orphan")]), () => 100);
     expect(output.nodes[1].position.x).toBe(80 + NODE_WIDTH + 160);

@@ -36,7 +36,7 @@ import {
 } from "~/domain/schema";
 import { NODE_WIDTH } from "~/domain/layout";
 import type { Canvas, CanvasState, LinkEnd } from "~/canvas/canvas";
-import { linkCurve } from "~/canvas/view";
+import { linkCurve, linkLoop } from "~/canvas/view";
 import { guard } from "~/errors/errors";
 import type { Action } from "~/input/actions";
 import { type Bindings, isMac, titled, waysTo } from "~/input/bindings";
@@ -210,6 +210,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     for (const node of props.graph.nodes) {
       const voice = voices.get(node.voiceId ?? "");
       const baseColor = voice?.color ?? "#cfc5b0";
+      let loops = 0;
 
       const addEdge = (optionId: string, idx: number, targetId: string | null, outcome?: "success" | "failure") => {
         const target = targetId === null ? undefined : nodes.get(targetId);
@@ -227,7 +228,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           outcome,
           start,
           end,
-          ...linkCurve(start, end),
+          ...(target === node ? linkLoop(start, end, to.y, loops++) : linkCurve(start, end)),
           color: baseColor,
           isSelected: single === node.id || single === target.id,
           // While its Skill Check has no result, neither has been followed.
@@ -254,8 +255,16 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const start = { x: node.position.x + NODE_WIDTH, y: node.position.y + (drawn().get(node.id)?.outY[dotKey(link.end.optionId, link.end.failure)] ?? 180) };
     const target = link.target === undefined ? undefined : nodeMap().get(link.target);
     const end = target ? { x: target.position.x, y: target.position.y + (drawn().get(target.id)?.inY ?? 42) } : link.to;
-    return { ...linkCurve(start, end), color: voiceMap().get(node.voiceId ?? "")?.color ?? "#cfc5b0", snapped: Boolean(target) };
+    const line = target === node ? linkLoop(start, end, node.position.y, 0) : linkCurve(start, end);
+    return { ...line, color: voiceMap().get(node.voiceId ?? "")?.color ?? "#cfc5b0", snapped: Boolean(target) };
   });
+
+  /** So that people notice when they got hold of the other dot. */
+  const outcomeLinking = () => {
+    const end = linking()?.end;
+    const option = end && nodeMap().get(end.cardId)?.options.find((each) => each.id === end.optionId);
+    return !option?.check ? "" : end!.failure ? "Failure: " : "Success: ";
+  };
 
   const mac = isMac();
   const hint = (action: Action) => waysTo(props.bindings, action, mac);
@@ -754,7 +763,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
           aria-live="polite"
           class="pointer-events-none absolute top-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-sm border border-brass-400/55 bg-ink-900/95 px-3.5 py-2 font-mono text-sm text-brass-400 shadow-xl backdrop-blur"
         >
-          <span>Drop onto any passage node to connect spline</span>
+          <span>
+            {outcomeLinking()}Drop onto any passage node to connect spline
+          </span>
           <span class="text-bone-500">·</span>
           <span class="inline-flex items-center gap-1 text-bone-200">
             <X class="h-3.5 w-3.5" /> release over nothing to cancel

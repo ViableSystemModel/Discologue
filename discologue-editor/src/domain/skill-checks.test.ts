@@ -33,11 +33,17 @@ describe("a Skill Check's name", () => {
     const nodes = [passage([original, option("Stay")])];
     expect(checkNames(nodes)).toEqual(["go"]);
     expect(checkNames(nodes, original.check!.id)).toEqual([]);
-    const copies = copyOptions([original, original, option("Stay")], checkNames(nodes));
+    const copies = copyOptions(passage([original, original, option("Stay")]), "b", checkNames(nodes));
     expect(copies.map(({ check }) => check?.name)).toEqual(["go2", "go3", undefined]);
     const ids = [original, ...copies.slice(0, 2)].flatMap(({ id, check }) => [id, check!.id]);
     expect(new Set(ids).size).toBe(6);
   });
+});
+
+it("leads a copy back to itself where the original led back to itself", () => {
+  const again = option("Again", { targetId: "a", check: { ...newCheck(option("Again"), passage([]), []), failureTargetId: "a" } });
+  const copies = copyOptions(passage([again, option("On", { targetId: "z" })]), "b", []);
+  expect(copies.map(({ targetId, check }) => [targetId, check?.failureTargetId])).toEqual([["b", "b"], ["z", undefined]]);
 });
 
 it("links either outcome", () => {

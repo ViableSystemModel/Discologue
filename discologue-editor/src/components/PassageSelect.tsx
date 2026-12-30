@@ -44,19 +44,19 @@ export function PassageSelect(props: PassageSelectProps) {
               </option>
             )}
           </Show>
-          <For each={props.graph.nodes.filter((node) => node.id !== props.from)} keyed={(target) => target.id}>
+          <For each={props.graph.nodes} keyed={(target) => target.id}>
             {(target) => (
               <option
                 value={target().id}
                 selected={props.value === target().id}
               >
-                {target().title || "Untitled Passage"}
+                {target().title || "Untitled Passage"}{target().id === props.from ? " (this Passage)" : ""}
               </option>
             )}
           </For>
         </select>
       </PresenceField>
-      <Show when={props.graph.nodes.some((node) => node.id === props.value) && props.value}>
+      <Show when={props.value !== props.from && props.graph.nodes.some((node) => node.id === props.value) && props.value}>
         {(tid) => (
           <button
             type="button"
