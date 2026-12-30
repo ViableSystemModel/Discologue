@@ -1,5 +1,5 @@
 import { Cause, Logger } from "effect";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { alsoLogTo } from "../errors/errors";
 import type { PassageText } from "../spacetime_bindings/types";
@@ -10,15 +10,20 @@ const fake = vi.hoisted(() => {
   const table = () => {
     const rows: any[] = [];
     let inserted = (_ctx: unknown, _row: any) => {};
+    let deleted = () => {};
     return {
       rows,
       iter: () => rows.values(),
       onInsert: (callback: typeof inserted) => { inserted = callback; },
-      onDelete: () => {},
+      onDelete: (callback: typeof deleted) => { deleted = callback; },
       /** Every row of a message is there before the first is announced. */
       insert: (...added: any[]) => {
         rows.push(...added);
         for (const row of added) inserted({}, row);
+      },
+      clear: () => {
+        rows.length = 0;
+        deleted();
       },
     };
   };
@@ -34,11 +39,12 @@ const fake = vi.hoisted(() => {
       /** What the server sends once a subscription to texts applies. */
       texts: [] as any[],
       connected: (_conn: any) => {},
+      disconnected: (_ctx: unknown, _error?: Error, _nextAttempt?: number) => {},
       connectionId: { toHexString: () => "me" },
       reducers: {
         setProfile: async () => {},
         publishPresence: async () => {},
-        editConversation: async () => {},
+        editConversation: async (): Promise<void> => {},
       },
       subscriptionBuilder: () => {
         const builder = {
@@ -68,6 +74,7 @@ vi.mock("../spacetime_bindings", () => ({
       const builder: Record<string, unknown> = new Proxy({}, {
         get: (_target, name) => name === "build" ? () => connection : (value: any) => {
           if (name === "onConnect") connection.connected = value;
+          if (name === "onDisconnect") connection.disconnected = value;
           return builder;
         },
       });
@@ -222,4 +229,154 @@ it("reports what goes wrong in saving, but not what's refused or lost", async ()
   await new Promise((resolve) => setTimeout(resolve, 1200));
   expect(errors.slice(1)).toEqual([broken]);
   expect(notes).toHaveLength(2);
+});
+
+describe("letting go of a Conversation", () => {
+  const conversationRow = {
+    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, userId: 1n, gameId: 1n,
+    access: { tag: "Write" }, gameAccess: { tag: "Write" },
+  };
+  const sdkError = (name: string) => Object.assign(new Error("No."), { name });
+  const moment = () => vi.advanceTimersByTimeAsync(0);
+
+  /** Someone who has it open, and a server that answers when it's told to. */
+  const open = async () => {
+    const page = { phase: "", notes: [] as string[] };
+    const session = openConversation(
+      { uri: "http://fake", database: "fake", token: "", conversationId: 1n, profile: {} },
+      { changed: ({ phase }) => { page.phase = phase; }, presence: () => {}, note: (message) => page.notes.push(message), error: () => {} },
+    );
+    close = session.close;
+    const connection = fake.current;
+    const answers: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    const save = vi.fn(() => new Promise<void>((resolve, reject) => { answers.push({ resolve, reject }); }));
+    connection.reducers.editConversation = save;
+    const disconnect = vi.spyOn(connection, "disconnect");
+    connection.db.openConversation.rows.push(conversationRow);
+    connection.db.conversationPassages.rows.push(passageRow(1n));
+    connection.connected(connection);
+    await moment();
+    expect(page.phase).toBe("open");
+    const set = (to: { title?: string; position?: { x: number; y: number } }) =>
+      session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, ...to })) }));
+    return {
+      page, session, connection, answers, save, disconnect,
+      type: (title: string) => set({ title }),
+      move: (x: number) => set({ position: { x, y: 0 } }),
+    };
+  };
+
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("saves what was being typed first, starting at once", async () => {
+    const { session, type, save, answers, disconnect, page } = await open();
+    type("Last words");
+    expect(save).not.toHaveBeenCalled();
+    session.close();
+    expect(save).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(disconnect).not.toHaveBeenCalled();
+    answers[0].resolve();
+    await moment();
+    expect(disconnect).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(page.notes).toEqual([]);
+  });
+
+  it("waits for the save under way, and saves the rest after it", async () => {
+    const { session, move, type, save, answers, disconnect } = await open();
+    move(1);
+    type("Last words");
+    session.close();
+    expect(save).toHaveBeenCalledTimes(1);
+    answers[0].resolve();
+    await moment();
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(disconnect).not.toHaveBeenCalled();
+    answers[1].resolve();
+    await moment();
+    expect(disconnect).toHaveBeenCalled();
+  });
+
+  it("disconnects right away with nothing to save, also before it's open", async () => {
+    const { session, disconnect } = await open();
+    session.close();
+    await moment();
+    expect(disconnect).toHaveBeenCalled();
+
+    const early = openConversation(
+      { uri: "http://fake", database: "fake", token: "", conversationId: 1n, profile: {} },
+      { changed: () => {}, presence: () => {}, note: () => {}, error: () => {} },
+    );
+    const earlyDisconnect = vi.spyOn(fake.current, "disconnect");
+    early.close();
+    await moment();
+    expect(earlyDisconnect).toHaveBeenCalled();
+  });
+
+  it.each(["while offline", "without an answer"])("gives up after three seconds %s", async (when) => {
+    const { session, connection, type, move, save, disconnect, page } = await open();
+    if (when === "while offline") connection.disconnected({}, undefined, 500);
+    else move(1);
+    type("Last words");
+    session.close();
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(disconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(disconnect).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(save).toHaveBeenCalledTimes(when === "while offline" ? 0 : 1);
+    expect(page.notes).toEqual([]);
+  });
+
+  it("tries the last save again when it's lost, and doesn't when it's refused", async () => {
+    const { session, move, save, answers, disconnect, page } = await open();
+    move(1);
+    session.close();
+    answers[0].reject(sdkError("UnknownCallResultError"));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(disconnect).not.toHaveBeenCalled();
+    answers[1].reject(sdkError("SenderError"));
+    await moment();
+    expect(disconnect).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(page.notes).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it("stops when Access is lost, and reports a save that breaks after that", async () => {
+    const { connection, move, type, save, answers, page } = await open();
+    move(1);
+    type("Typed");
+    connection.db.openConversation.clear();
+    await moment();
+    expect(page.phase).toBe("shut");
+    const crash = sdkError("InternalError");
+    answers[0].reject(crash);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(errors).toEqual([crash]);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(page).toEqual({ phase: "shut", notes: [] });
+
+    // Let back in, it goes on as if just opened.
+    connection.db.openConversation.insert(conversationRow);
+    await moment();
+    expect(page.phase).toBe("open");
+    move(2);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a crash of the server once, and says that it isn't saved", async () => {
+    const { move, answers, page } = await open();
+    move(1);
+    const crash = sdkError("InternalError");
+    answers[0].reject(crash);
+    await moment();
+    expect(errors).toEqual([crash]);
+    expect(page.notes).toEqual(["This couldn't be saved: No."]);
+  });
 });
