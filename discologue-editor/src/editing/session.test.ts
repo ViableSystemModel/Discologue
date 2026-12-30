@@ -29,6 +29,8 @@ function createServer() {
     sent: 0,
     /** Set to keep every save waiting until this is done. */
     hold: undefined as Promise<void> | undefined,
+    /** Set to let saves happen, but have everyone hear of them only when this is done. */
+    news: undefined as Promise<void> | undefined,
     content: () => content,
     /** Set to make every save fail. `after` is when it did arrive, but nobody heard. */
     failure: undefined as { with: Error; after?: boolean } | undefined,
@@ -59,6 +61,7 @@ function createServer() {
             records.set(edit.id, { ...records.get(edit.id), changedBy: userId });
           }
           texts.push(...updates);
+          if (server.news) yield* Effect.promise(async () => server.news);
           for (const { session } of everyone) {
             session.receive(content);
             for (const { of, id, update } of updates) session.receiveText(of, id, update);
@@ -888,6 +891,24 @@ describe("Skill Checks", () => {
     }
     expect([checkOf(ana), checkOf(ana, "12")]).toEqual([undefined, undefined]);
     expect([ola.notes, ana.notes]).toEqual([[], []]);
+  });
+
+  it("can be undone when they were numbered and replaced before the person heard of either", async () => {
+    ola.setOption("12", { check: check("90", { name: "sway" }) });
+    await pause();
+    let tellEveryone = () => {};
+    server.news = new Promise((resolve) => { tellEveryone = resolve; });
+    ola.setOption("11", { check: check("91", { name: "sway" }) });
+    ana.setOption("11", { check: check("92", { name: "sway" }) });
+    await pause();
+    tellEveryone();
+    await pause();
+    ana.undo();
+    await pause();
+    expect(checkOf(ola)).toMatchObject({ id: "91", name: "sway2" });
+    ola.undo();
+    await pause();
+    expect(checkOf(ana)).toBeUndefined();
   });
 
   it("keep a name that someone else gave them, also one with a number", async () => {

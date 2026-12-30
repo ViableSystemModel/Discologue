@@ -233,10 +233,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   /** What came of the names in what's being saved. */
   const noticeNumbers = (content: Content) => {
     if (!sending) return;
-    const expected = applyEdits(server, sending.edits).checks;
+    const { edits } = sending;
+    const expected = applyEdits(server, edits).checks;
     for (const [id, { name, changedBy }] of content.checks) {
       const asked = expected.get(id)?.name;
-      const isOwn = changedBy !== undefined && on.nameOf(changedBy) === undefined;
+      // Someone else may have changed or replaced it before this arrived.
+      const isOwn = (changedBy !== undefined && on.nameOf(changedBy) === undefined) ||
+        edits.some((edit) => edit.of === "check" && edit.id === id && edit.field === "name");
       if (asked !== undefined && isOwn && isNumbered(name, asked)) numbered.set(id, { asked: askedName(id, asked), got: name });
     }
   };
