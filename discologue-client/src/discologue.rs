@@ -356,19 +356,21 @@ impl Discologue {
 
     fn set_locks_of(this: &mut Gd<Self>, skill: &GString, locked: bool) -> bool {
         let id = skill.to_string();
-        let any = Self::set_locks(this, locked, |check| check.skill_id.as_ref() == Some(&id));
-        // Skill Checks may still have a Voice that was deleted, and a Voice may be no skill.
-        any || this.bind_mut().library().game.voice(&id).is_some() || refuse_unknown("Voice", &id)
+        // One that was deleted is still there, for as long as a Skill Check has it.
+        if this.bind_mut().library().game.voice(&id).is_none() {
+            return refuse_unknown("Voice", &id);
+        }
+        Self::set_locks(this, locked, |check| check.skill_id.as_ref() == Some(&id));
+        true
     }
 
-    /// Every one that fits at once, so what's on screen changes no more than once. Gives whether any did.
-    fn set_locks(this: &mut Gd<Self>, locked: bool, fits: impl Fn(&Listed) -> bool) -> bool {
+    /// Every one that fits at once, so what's on screen changes no more than once.
+    fn set_locks(this: &mut Gd<Self>, locked: bool, fits: impl Fn(&Listed) -> bool) {
         let found: Vec<String> = {
             let mut me = this.bind_mut();
             me.library().skill_checks.iter().filter(|(_, check)| fits(check)).map(|(id, _)| id.clone()).collect()
         };
         Self::change(this, |_, values| found.iter().for_each(|id| values.set_locked(id, locked)));
-        !found.is_empty()
     }
 
     fn library(&mut self) -> &mut Library {
