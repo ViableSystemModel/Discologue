@@ -696,6 +696,8 @@ fn what_makes_no_sense_or_is_too_much_is_refused() {
         passage(scene.passage, PassageChange::Title(long.clone())),
         passage(scene.passage, PassageChange::Position(Position { x: f64::NAN, y: 0.0 })),
         passage(scene.passage, PassageChange::Text(vec![0; 100_001])),
+        passage(scene.passage, PassageChange::Text(vec![])),
+        option(ResponseOptionChange::Text(vec![])),
         option(ResponseOptionChange::ToneTag(Some(long))),
         option(ResponseOptionChange::Place(f64::INFINITY)),
         condition(vec![]),

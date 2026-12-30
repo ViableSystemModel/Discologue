@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use spacetimedb::{ReducerContext, SpacetimeType, Table, reducer};
 
 use super::access::{NO_ACCESS, Writing, game_of, write_conversation};
@@ -411,11 +413,12 @@ impl Editing<'_> {
         if self.ctx.db.check().check_id().find(check_id).is_some() {
             return self.check(check_id).map(|_| ());
         }
+        let taken = self.taken_check_names(check_id);
         let check = Check {
             check_id,
             passage_id,
             passage_option_id,
-            name: identifier_from("", "check", |each| self.is_check_name_taken(check_id, each)),
+            name: identifier_from("", "check", |each| taken.contains(&each.to_ascii_lowercase())),
             voice_id: None,
             passive: passage_option_id.is_none(),
             once_only: false,
@@ -454,7 +457,8 @@ impl Editing<'_> {
     /// Two people may pick the same name at once, or restore something whose name was given away. That
     /// shouldn't cost them their edit either.
     fn free_name(&self, check: &Check, name: String) -> String {
-        free_identifier(name, |each| self.is_check_name_taken(check.check_id, each))
+        let taken = self.taken_check_names(check.check_id);
+        free_identifier(name, |each| taken.contains(&each.to_ascii_lowercase()))
     }
 
     /// For the Checks that came back with a Passage or Response Option.
@@ -467,11 +471,14 @@ impl Editing<'_> {
         }
     }
 
-    fn is_check_name_taken(&self, by_other_than: u64, name: &str) -> bool {
+    /// In lowercase, as names that differ only in that are the same.
+    fn taken_check_names(&self, by_other_than: u64) -> HashSet<String> {
         let passages = self.ctx.db.passage().conversation_id().filter(self.conversation_id);
         passages
             .flat_map(|passage| self.live_checks(passage.passage_id))
-            .any(|check| check.check_id != by_other_than && check.name.eq_ignore_ascii_case(name))
+            .filter(|check| check.check_id != by_other_than)
+            .map(|check| check.name.to_ascii_lowercase())
+            .collect()
     }
 
     /// Those that a player could meet.
@@ -499,6 +506,11 @@ impl Editing<'_> {
     }
 
     fn add_text(&self, passage_id: u64, passage_option_id: Option<u64>, update: Vec<u8>) -> Result<(), String> {
+        // No Yjs update is empty, and the Conversation wouldn't open anymore. An editor from before Checks
+        // that's still connected sends one when someone moves a Passage, as its changes are numbered otherwise.
+        if update.is_empty() {
+            return Err("That isn't a text.".to_string());
+        }
         if update.len() > MAX_TEXT_UPDATE_BYTES {
             return Err("That's too much text at once.".to_string());
         }
