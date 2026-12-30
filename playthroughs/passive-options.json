@@ -797,6 +797,37 @@
       ]
     },
     {
+      "name": "asks for those of the Response Options when a saved game was already at a Passage that has its own since",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "loadOld",
+          "passage": "desk",
+          "expect": {
+            "standing": "waiting",
+            "passage": "desk",
+            "asks": {"check": "read-check", "name": "read", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "read-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "decode-check", "name": "decode", "passive": true, "skill": "perception", "difficulty": 9},
+            "results": {"desk-check": null}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "decode-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "passage": "desk", "reachedBy": [], "asks": null}
+        }
+      ]
+    },
+    {
       "name": "forgets what it asked for when it starts again or goes straight to a Passage",
       "steps": [
         {"do": "start"},

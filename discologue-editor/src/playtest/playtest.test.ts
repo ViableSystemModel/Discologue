@@ -199,6 +199,56 @@ describe("the playtest", () => {
       expect(look(waiting, unfinished)).toMatchObject({ standing: "ended", passageId: "c", skipped: ["enter"] });
     });
 
+    it("only waits for one that was chosen while it's Active, and for others while they're Passive", () => {
+      const unmet = { condition: { kind: "compare" as const, variableId: "1", op: "gt" as const, value: 4 } };
+      const [on, seen] = guarded.nodes[0].options;
+      const asPassive = change("a", { options: [on, { ...seen, ...unmet }] });
+      const asActive = change("a", { options: [on, { ...seen, ...unmet, check: passive("see", { passive: undefined }) }] });
+      const set = (value: number, script: Script) => Result.getOrThrow(runtime.tryPlay((playtest) => playtest.setValue(script, "1", value)));
+      const waiting = set(5, asPassive);
+      expect(look(waiting, asPassive).standing).toBe("waiting");
+      expect(look(waiting, asActive)).toMatchObject({ standing: "open", choices: [{}, { availability: { passed: true } }] });
+
+      runtime.play((playtest) => playtest.restart);
+      set(5, asActive);
+      Result.getOrThrow(attempt("seen", asActive));
+      const chosen = set(0, asActive);
+      expect(look(chosen, asActive).standing).toBe("waiting");
+      expect(look(chosen, asPassive)).toMatchObject({ standing: "open", choices: [{}, { availability: { passed: false } }] });
+    });
+
+    it("forgets results with the values, but not what it waits for", () => {
+      const trusting = (op: "gt" | "lt") => ({ condition: { kind: "compare" as const, variableId: "1", op, value: 4 } });
+      const seen = (op: "gt" | "lt") => change("a", { options: [option("seen", null, { ...trusting(op), check: passive("see") }), option("end", null)] });
+      const reset = (on: Script) => runtime.play((playtest) => playtest.resetValues(on));
+
+      // Asked because of a value that it puts back.
+      const above = seen("gt");
+      set("1", 5);
+      runtime.play((playtest) => playtest.startAgain(above));
+      expect(look(reset(above), above)).toMatchObject({ standing: "waiting", asked: { check: { id: "see" } }, values: { 1: 1 } });
+      const failed = answer("see", false, above);
+      expect(failed.results).toEqual({ see: false });
+      expect(reset(above).results).toEqual({});
+
+      // Asked because of the default, after which it no longer follows the Entry Point.
+      runtime.play((playtest) => playtest.restart);
+      set("1", 5);
+      const below = seen("lt");
+      runtime.play((playtest) => playtest.startAgain(below));
+      expect(look(reset(below), { ...below, startNodeId: "c" })).toMatchObject({ standing: "waiting", asked: { check: { id: "see" } } });
+    });
+
+    it("still says what it passed over after another one fails", () => {
+      const unfinished = passive("blank", { skillId: null, failureTargetId: "b" });
+      const passing = { ...guarded, nodes: [{ ...passage("d"), check: unfinished }, ...guarded.nodes] };
+      runtime.play((playtest) => playtest.startAt(passing, "d"));
+      expect(look(answer("enter", false, passing), passing)).toMatchObject({ passageId: "c", skipped: ["blank"] });
+      const ending = { ...passing, nodes: passing.nodes.map((node) => (node.id === "b" ? { ...node, check: passive("enter", { failureTargetId: null }) } : node)) };
+      runtime.play((playtest) => playtest.startAt(ending, "d"));
+      expect(look(answer("enter", false, ending), ending)).toMatchObject({ standing: "ended", skipped: ["blank"] });
+    });
+
     it("says why it ended when failure leads round", () => {
       const round = change("b", { check: passive("enter", { failureTargetId: "b" }) });
       runtime.play((playtest) => playtest.startAt(round, "b"));
