@@ -10,7 +10,7 @@ Each file has a `scene`, in the format the editor exports, and `playthroughs` wi
 | --- | --- | --- |
 | `start` | | A new playthrough: every value at its default, at the Entry Point. |
 | `startAgain` | | The Conversation starts again in the same playthrough. |
-| `startAt` | `passage` | Goes straight to a Passage. Values stay as they are. |
+| `startAt` | `passage` | Goes straight to a Passage. Values stay as they are, and a Skill Check that was waited for is forgotten. A game can't do that with `go_to` in Godot, only by loading. |
 | `choose` | `option` | Selects a Response Option. |
 | `set` | `variable`, `value` | The game changes a State Variable by itself. |
 | `answer` | `check`, `succeeded` | The game says how a Skill Check went. |

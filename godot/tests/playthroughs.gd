@@ -22,7 +22,7 @@ func test_playthroughs() -> void:
 		for playthrough in content.playthroughs:
 			_play(conversation, playthrough.steps, "%s, %s" % [name, playthrough.name])
 			played += 1
-	expect(played >= 28, true, "found the files")
+	expect(played >= 36, true, "found the files")
 	Discologue.signal_emitted.disconnect(_on_signal)
 	Discologue.check_attempted.disconnect(_on_check)
 
@@ -52,7 +52,14 @@ func _play(conversation: DiscoConversation, steps: Array, about: String) -> void
 				run.end()
 				run = Discologue.start(conversation)
 			"startAt":
-				worked = run.go_to(step.passage)
+				var waited := run.check != null
+				worked = run.go_to(step.passage) or waited
+				if waited:
+					expect(run.passage.id == step.passage, false, "%s: going elsewhere while it waits" % about)
+					var saved := Discologue.save_data()
+					saved.conversations = {saved.conversations.keys()[0]: {"passage": step.passage}}
+					Discologue.load_data(saved)
+					run = Discologue.get_run(conversation)
 			"choose":
 				worked = run.choose(step.option)
 			"set":

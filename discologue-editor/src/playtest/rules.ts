@@ -102,7 +102,7 @@ export const BEGINNING: Playthrough = { at: { kind: "start" }, values: {}, resul
 
 /** The Conversation again in the same playthrough, as when the player comes back to it. */
 export function startAgain(play: Playthrough, script: Script): Playthrough {
-  const resetting = new Set(script.stateVariables.filter((variable) => variable.autoReset).map(({ id }) => id));
+  const resetting = new Set(script.stateVariables.filter(({ scope, autoReset }) => scope === "conversation" && autoReset).map(({ id }) => id));
   const values = Object.fromEntries(Object.entries(play.values).filter(([id]) => !resetting.has(id)));
   return { ...play, at: { kind: "start" }, values, path: [] };
 }

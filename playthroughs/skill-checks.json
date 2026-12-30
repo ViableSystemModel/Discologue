@@ -8,7 +8,8 @@
     "startNodeId": "gate",
     "stateVariables": [
       {"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1},
-      {"id": "tried", "name": "tried", "type": "boolean", "scope": "global", "defaultValue": false}
+      {"id": "tried", "name": "tried", "type": "boolean", "scope": "global", "defaultValue": false},
+      {"id": "tries", "name": "tries", "type": "number", "scope": "conversation", "defaultValue": 0, "autoReset": true}
     ],
     "voices": [
       {"id": "guard", "name": "Guard", "identifier": "guard", "color": "#5cb0d6"},
@@ -174,6 +175,49 @@
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
               "failureTargetId": null
+            }
+          }
+        ]
+      },
+      {
+        "id": "ledge",
+        "title": "ledge",
+        "voiceId": "guard",
+        "text": "This is ledge.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "jump",
+            "text": "jump",
+            "targetId": "inside",
+            "condition": {"kind": "compare", "variableId": "trust", "op": "eq", "value": 1},
+            "hideWhenUnmet": true,
+            "mutations": [{"id": "jump-m", "variableId": "tries", "op": "increment", "value": 1}],
+            "signals": [],
+            "check": {
+              "id": "jump-check",
+              "name": "jump",
+              "skillId": "rhetoric",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "deleted"
+            }
+          },
+          {
+            "id": "climb",
+            "text": "climb",
+            "targetId": "inside",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "climb-check",
+              "name": "climb",
+              "skillId": "rhetoric",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "unfinished"
             }
           }
         ]
@@ -431,6 +475,100 @@
             "results": {"persuade-check": true}
           }
         }
+      ]
+    },
+    {
+      "name": "hides a finished check whose Condition isn't met",
+      "steps": [
+        {"do": "startAt", "passage": "ledge", "expect": {"available": ["jump", "climb"], "hidden": []}},
+        {"do": "set", "variable": "trust", "value": 2, "expect": {"standing": "open", "available": ["climb"], "locked": [], "hidden": ["jump"]}},
+        {"do": "choose", "option": "jump", "expect": {"refused": "unavailable", "asks": null, "values": {"tries": 0}}}
+      ]
+    },
+    {
+      "name": "still waits when the Condition is no longer met",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "jump", "expect": {"standing": "waiting"}},
+        {
+          "do": "set",
+          "variable": "trust",
+          "value": 2,
+          "expect": {
+            "standing": "waiting",
+            "passage": "ledge",
+            "asks": {"check": "jump-check", "name": "jump", "skill": "rhetoric", "difficulty": 5}
+          }
+        },
+        {"do": "answer", "check": "jump-check", "succeeded": true, "expect": {"passage": "inside", "results": {"jump-check": true}}}
+      ]
+    },
+    {
+      "name": "can lead to a deleted Passage by failing",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "jump"},
+        {
+          "do": "answer",
+          "check": "jump-check",
+          "succeeded": false,
+          "expect": {"standing": "missing", "passage": "deleted", "results": {"jump-check": false}}
+        }
+      ]
+    },
+    {
+      "name": "can lead to where nothing is available",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "climb"},
+        {
+          "do": "answer",
+          "check": "climb-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "stuck",
+            "passage": "unfinished",
+            "reachedBy": {"check": "climb-check", "succeeded": false},
+            "available": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "waits first, whatever someone tries to choose",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {"do": "choose", "option": "nowhere", "expect": {"refused": "waiting", "standing": "waiting"}}
+      ]
+    },
+    {
+      "name": "forgets what it waited for when going straight to a Passage",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {
+          "do": "startAt",
+          "passage": "outside",
+          "expect": {
+            "standing": "open",
+            "passage": "outside",
+            "reachedBy": null,
+            "asks": null,
+            "values": {"trust": 10},
+            "results": {"persuade-check": null},
+            "emits": []
+          }
+        },
+        {"do": "answer", "check": "persuade-check", "succeeded": true, "expect": {"refused": "unasked", "passage": "outside"}}
+      ]
+    },
+    {
+      "name": "puts back what's set to Auto-reset when it starts again while it waits",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "jump", "expect": {"standing": "waiting", "values": {"tries": 1}}},
+        {"do": "startAgain", "expect": {"standing": "open", "passage": "gate", "asks": null, "values": {"tries": 0}}}
       ]
     }
   ]

@@ -8,6 +8,7 @@
     "startNodeId": "greeting",
     "stateVariables": [
       {"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1},
+      {"id": "days", "name": "days", "type": "number", "scope": "global", "defaultValue": 0, "autoReset": true},
       {"id": "met", "name": "met", "type": "boolean", "scope": "conversation", "defaultValue": false},
       {"id": "asked", "name": "asked", "type": "boolean", "scope": "conversation", "defaultValue": false, "autoReset": true}
     ],
@@ -64,6 +65,16 @@
         },
         {"do": "choose", "option": "ask", "expect": {"values": {"trust": 3}}},
         {"do": "start", "expect": {"passage": "greeting", "values": {"trust": 1, "met": false, "asked": false}}}
+      ]
+    },
+    {
+      "name": "only puts back what belongs to the Conversation",
+      "steps": [
+        {"do": "start"},
+        {"do": "set", "variable": "days", "value": 3},
+        {"do": "set", "variable": "asked", "value": true},
+        {"do": "startAgain", "expect": {"values": {"days": 3, "asked": false}}},
+        {"do": "start", "expect": {"values": {"days": 0}}}
       ]
     },
     {
