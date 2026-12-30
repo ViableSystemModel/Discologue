@@ -1,10 +1,12 @@
-import { For, Show } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import { AlertTriangle, Check, Dices, Trash2, X } from "@lucide/solid";
 import type { Place, Presence } from "~/backend/conversation";
 import {
   type ConversationGraph, type Outcome, type PassageNode, type ResponseOption, type SkillCheck, type VariableMap, skillOf, usable, voiceLabel,
 } from "~/domain/schema";
 import { MAX_CHECK_NAME_LENGTH, checkNames, freeName, nameInCode, newCheck } from "~/domain/skill-checks";
+import { ChoiceBar } from "./ChoiceBar";
+import { WHEN_UNAVAILABLE } from "./ConditionBuilder";
 import { MutationEditor } from "./MutationEditor";
 import { PassageSelect } from "./PassageSelect";
 import { PresenceField } from "./PresenceField";
@@ -13,11 +15,14 @@ import { SignalEditor } from "./SignalEditor";
 interface SkillCheckEditorProps {
   graph: ConversationGraph;
   passage: PassageNode;
-  option: ResponseOption;
+  /** The one that it's on. Without one, it's the Passage's own. */
+  option?: ResponseOption;
   variables: VariableMap;
-  onChange: (update: (option: ResponseOption) => ResponseOption) => void;
+  onChange: (update: (check: SkillCheck | undefined) => SkillCheck | undefined) => void;
+  /** For the rest of the Response Option. */
+  onOptionChange?: (change: Partial<ResponseOption>) => void;
   onSelectNode: (nodeId: string) => void;
-  /** Of a field of this Response Option. */
+  /** Of a field of what it's on. */
   placeOf: (field: string) => Place | undefined;
   presence: ReadonlyArray<Presence>;
   onPlace: (place: Place | undefined) => void;
@@ -26,12 +31,61 @@ interface SkillCheckEditorProps {
 const INPUT = "w-full rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-brass-400/70";
 const LABEL = "block font-mono text-sm text-bone-400";
 
-/** The Skill Check that selecting a Response Option attempts, and what follows success and failure. */
+const KINDS = [
+  { value: false, label: "Active", meaning: "Attempted by choosing the option." },
+  { value: true, label: "Passive", meaning: "Attempted when players get to this Passage, by itself." },
+];
+
+/** The Skill Check of a Response Option or a Passage, and what follows success and failure. */
 export function SkillCheckEditor(props: SkillCheckEditorProps) {
+  const check = () => (props.option ?? props.passage).check;
   const change = (update: Partial<SkillCheck> | ((check: SkillCheck) => Partial<SkillCheck>)) =>
-    props.onChange((option) => option.check
-      ? { ...option, check: { ...option.check, ...(typeof update === "function" ? update(option.check) : update) } }
-      : option);
+    props.onChange((check) => check && { ...check, ...(typeof update === "function" ? update(check) : update) });
+
+  /** Where success or failure leads, as far as that's for the Skill Check to say. */
+  const consequence = (failure: boolean, prefix: string) => {
+    const link = (label: string, value: () => string | null | undefined, onChange: (targetId: string | null) => void) => (
+      <PassageSelect
+        graph={props.graph}
+        from={props.passage.id}
+        label={label}
+        value={value()}
+        onChange={onChange}
+        onSelectNode={props.onSelectNode}
+        place={props.placeOf(`${prefix}/link`)}
+        presence={props.presence}
+        onPlace={props.onPlace}
+      />
+    );
+    return (
+      <Switch>
+        <Match when={failure && !(props.option && check()?.passive)}>
+          {link("Passage that failure leads to", () => check()?.failureTargetId, (failureTargetId) => change({ failureTargetId }))}
+        </Match>
+        <Match when={failure}>
+          <PresenceField place={props.placeOf(`${prefix}/hide`)} presence={props.presence} onPlace={props.onPlace}>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+              <ChoiceBar
+                label="When the Skill Check fails"
+                choices={WHEN_UNAVAILABLE}
+                value={props.option?.hideWhenUnmet ?? false}
+                onChange={(hides) => props.onOptionChange?.({ hideWhenUnmet: hides || undefined })}
+              />
+            </div>
+          </PresenceField>
+        </Match>
+        <Match when={!props.option}>
+          <p class="text-sm text-bone-400">Shows this Passage.</p>
+        </Match>
+        <Match when={check()?.passive}>
+          <p class="text-sm text-bone-400">Players can choose the option.</p>
+        </Match>
+        <Match when={true}>
+          {link("Passage that success leads to", () => props.option?.targetId, (targetId) => props.onOptionChange?.({ targetId }))}
+        </Match>
+      </Switch>
+    );
+  };
 
   const outcome = (which: "success" | "failure", prefix: string, value: () => Outcome) => {
     const changeOutcome = (update: (outcome: Outcome) => Partial<Outcome>) =>
@@ -43,18 +97,7 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
           <Show when={failure} fallback={<Check class="h-3.5 w-3.5" />}><X class="h-3.5 w-3.5" /></Show>
           {failure ? "Failure" : "Success"}
         </span>
-        <PassageSelect
-          graph={props.graph}
-          from={props.passage.id}
-          label={`Passage that ${which} leads to`}
-          value={(failure ? props.option.check?.failureTargetId : props.option.targetId) ?? null}
-          onChange={(targetId) =>
-            failure ? change({ failureTargetId: targetId }) : props.onChange((option) => ({ ...option, targetId }))}
-          onSelectNode={props.onSelectNode}
-          place={props.placeOf(`${prefix}/link`)}
-          presence={props.presence}
-          onPlace={props.onPlace}
-        />
+        {consequence(failure, prefix)}
         <PresenceField place={props.placeOf(`${prefix}/state`)} presence={props.presence} onPlace={props.onPlace}>
           <MutationEditor
             mutations={value().mutations}
@@ -77,17 +120,15 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
       <div class="flex items-center justify-between">
         <span class="inline-flex items-center gap-1 font-mono text-sm text-bone-200 uppercase">
           <Dices class="h-3.5 w-3.5" />
-          Skill Check
+          {props.option ? "" : "Passive "}Skill Check
         </span>
         <Show
-          when={props.option.check}
+          when={check()}
           fallback={
             <button
               type="button"
               class="font-mono text-sm text-bone-200 hover:underline"
-              onClick={() => props.onChange((option) => ({
-                ...option, check: newCheck(option, props.passage, checkNames(props.graph.nodes)),
-              }))}
+              onClick={() => props.onChange(() => newCheck(props.passage, props.option, checkNames(props.graph.nodes)))}
             >
               + skill check
             </button>
@@ -98,21 +139,37 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
             class="rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-vermilion-400 pointer-coarse:p-2.5"
             title="Remove Skill Check"
             aria-label="Remove Skill Check"
-            onClick={() => props.onChange((option) => ({ ...option, check: undefined }))}
+            onClick={() => props.onChange(() => undefined)}
           >
             <Trash2 class="h-3 w-3" />
           </button>
         </Show>
       </div>
 
-      <Show when={props.option.check}>
+      <Show when={check()}>
         {(check) => {
           const skill = () => skillOf(check(), props.graph.voices);
           /** Set when it can't be chosen again. */
           const deletedSkill = () => props.graph.voices.find((voice) => voice.deleted && voice.id === check().skillId);
           return (
             <div class="space-y-2.5">
-              <p class="text-sm text-bone-400">The State Mutations and Signals above happen before the check, whatever its result.</p>
+              <Show when={props.option}>
+                <PresenceField place={props.placeOf("check/kind")} presence={props.presence} onPlace={props.onPlace}>
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                    <ChoiceBar
+                      label="Kind of Skill Check"
+                      choices={KINDS}
+                      value={check().passive ?? false}
+                      onChange={(passive) => change({ passive: passive || undefined })}
+                    />
+                  </div>
+                </PresenceField>
+              </Show>
+              <p class="text-sm text-bone-400">
+                {!props.option ? "Attempted on the way here, before players see any of this Passage."
+                  : check().passive ? "The State Mutations and Signals above happen when players choose the option, and not because of the check."
+                  : "The State Mutations and Signals above happen before the check, whatever its result."}
+              </p>
               <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-2">
                 <PresenceField place={props.placeOf("check/skill")} presence={props.presence} onPlace={props.onPlace}>
                   <label class={LABEL}>
@@ -148,7 +205,7 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
                         const { value } = e.currentTarget;
                         if (value !== "" && Number.isFinite(Number(value))) change({ difficulty: Number(value) });
                       }}
-                      onBlur={(e) => { e.currentTarget.value = String(props.option.check?.difficulty ?? ""); }}
+                      onBlur={(e) => { e.currentTarget.value = String((props.option ?? props.passage).check?.difficulty ?? ""); }}
                       class={`${INPUT} mt-1`}
                     />
                   </label>
@@ -157,7 +214,9 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
               <Show when={!skill()}>
                 <p class="flex items-start gap-1.5 text-sm text-vermilion-400">
                   <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  Until this has a skill, players can’t choose the option.
+                  {props.option
+                    ? "Until this has a skill, players can’t choose the option."
+                    : "Until this has a skill, players go where failure leads and never see this Passage."}
                 </p>
               </Show>
               <PresenceField place={props.placeOf("check/name")} presence={props.presence} onPlace={props.onPlace}>

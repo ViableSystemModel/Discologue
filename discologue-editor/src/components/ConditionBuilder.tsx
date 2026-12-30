@@ -17,6 +17,7 @@ import {
   getAllowedCompareOps,
   usable,
 } from "~/domain/schema";
+import { ChoiceBar } from "./ChoiceBar";
 import { StateVariableSelect } from "./StateVariableSelect";
 
 interface ConditionBuilderProps {
@@ -28,10 +29,11 @@ interface ConditionBuilderProps {
   onHidesChange: (hides: boolean) => void;
 }
 
-const WHEN_UNMET = [
-  { hides: false, label: "Locked", icon: Lock, meaning: "Players see it, but can’t choose it." },
-  { hides: true, label: "Hidden", icon: EyeOff, meaning: "Players don’t know it’s there." },
-] as const;
+/** What players see of a Response Option that's unavailable, by whether it's hidden. */
+export const WHEN_UNAVAILABLE = [
+  { value: false, label: "Locked", icon: Lock, meaning: "Players see it, but can’t choose it." },
+  { value: true, label: "Hidden", icon: EyeOff, meaning: "Players don’t know it’s there." },
+];
 
 interface GroupEditorProps {
   group: GroupExpr;
@@ -382,26 +384,13 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
             </div>
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
               <span class="font-mono text-sm text-bone-400">Otherwise</span>
-              <div role="group" aria-label="When the Condition isn’t met" class="flex overflow-hidden rounded-[2px] border border-psyche-400/35 bg-ink-950">
-                <For each={WHEN_UNMET}>
-                  {(choice) => (
-                    <button
-                      type="button"
-                      aria-pressed={props.hides === choice.hides ? "true" : "false"}
-                      class={`inline-flex items-center gap-1 px-2 py-0.5 font-mono text-sm transition max-[720px]:min-h-10 ${
-                        props.hides === choice.hides ? "bg-psyche-400/25 text-psyche-400" : "text-bone-400 hover:text-bone-200"
-                      }`}
-                      onClick={() => props.onHidesChange(choice.hides)}
-                    >
-                      <choice.icon class="h-3 w-3" />
-                      {choice.label}
-                    </button>
-                  )}
-                </For>
-              </div>
-              <span class="text-sm text-bone-400">
-                {WHEN_UNMET.find((choice) => choice.hides === props.hides)!.meaning}
-              </span>
+              <ChoiceBar
+                label="When the Condition isn’t met"
+                choices={WHEN_UNAVAILABLE}
+                value={props.hides}
+                onChange={props.onHidesChange}
+                tone="psyche"
+              />
             </div>
           </>
         )}

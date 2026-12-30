@@ -2,24 +2,26 @@
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { expect, it, vi } from "vitest";
-import type { ConversationGraph, ResponseOption } from "~/domain/schema";
+import type { ConversationGraph, ResponseOption, SkillCheck } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { DEFAULT_BINDINGS } from "~/input/bindings";
-import { BEGINNING, type Playthrough, choose, look } from "~/playtest/rules";
+import { BEGINNING, type Playthrough, answer, choose, look } from "~/playtest/rules";
 import { PlaytestPanel } from "./PlaytestPanel";
 
 // Its thousands of files take seconds to load, and no icon is drawn here.
 vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, name) => name === "then" ? undefined : () => null }));
 
+const nothing = { mutations: [], signals: [] };
+const voices = [{ id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" }];
+const at = { voiceId: null, text: "", position: { x: 0, y: 0 } };
+
 it("says how a Skill Check went as the button says", () => {
-  const nothing = { mutations: [], signals: [] };
   const option: ResponseOption = {
     id: "o", text: "Go", targetId: null, ...nothing,
     check: { id: "c", name: "try", skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null },
   };
   const graph: ConversationGraph = {
-    ...EMPTY_GRAPH, startNodeId: "a", voices: [{ id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" }],
-    nodes: [{ id: "a", title: "a", voiceId: null, text: "", position: { x: 0, y: 0 }, options: [option] }],
+    ...EMPTY_GRAPH, startNodeId: "a", voices, nodes: [{ id: "a", title: "a", ...at, options: [option] }],
   };
   const play = choose(BEGINNING, graph, "o", 0) as Playthrough;
   const answers: unknown[] = [];
@@ -35,4 +37,37 @@ it("says how a Skill Check went as the button says", () => {
   }
   expect(answers).toEqual([["c", true], ["c", false]]);
   stop();
+});
+
+it("says what a Passive Skill Check decides, and what became of it", () => {
+  const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
+    ({ id, name: id, passive: true, skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "a", ...change });
+  const option: ResponseOption = { id: "o", text: "Go", targetId: null, ...nothing, check: check("notice") };
+  const graph: ConversationGraph = {
+    ...EMPTY_GRAPH, startNodeId: "blank", voices,
+    nodes: [
+      { id: "blank", title: "Blank", ...at, check: check("blank", { skillId: null }), options: [] },
+      { id: "a", title: "Gate", ...at, check: check("enter"), options: [option] },
+    ],
+  };
+  const shown = (...answers: [string, boolean][]) => {
+    const play = answers.reduce((now, [id, succeeded]) => answer(now, graph, id, succeeded, 0) as Playthrough, BEGINNING);
+    const stop = render(() => (
+      <PlaytestPanel
+        graph={graph} path={play.path} now={look(play, graph)} bindings={DEFAULT_BINDINGS}
+        onChoose={() => {}} onAnswer={() => {}} onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
+      />
+    ), document.body);
+    flush();
+    const text = document.body.textContent!;
+    stop();
+    return text;
+  };
+  expect(shown()).toContain("Passive Skill Check");
+  expect(shown()).toContain("Decides whether “Gate” is shown.");
+  expect(shown()).toContain("this Skill Check is unfinished: blank");
+  expect(shown(["enter", true])).toContain("Decides whether “Go” can be chosen in “Gate”.");
+  expect(shown(["enter", true])).toContain("1: Successbefore “Gate”");
+  expect(shown(["enter", true], ["notice", false])).toContain("Locked: its Skill Check failed");
+  expect(shown(["enter", false])).toContain("Failure led round to a Skill Check that had failed already");
 });

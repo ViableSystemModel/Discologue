@@ -461,7 +461,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                     {formatGdscriptEmit(signal().name, signal().payload)}
                   </code>
                   <div class="truncate font-mono text-sm text-bone-400">
-                    from "{(signal().optionText || "Continue…").slice(0, 34)}"
+                    from "{(signal().from || "Continue…").slice(0, 34)}"
                   </div>
                 </div>
               )}

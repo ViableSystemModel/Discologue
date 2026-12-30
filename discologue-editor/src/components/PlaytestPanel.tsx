@@ -1,6 +1,6 @@
 import { readableAccent } from "~/lib/theme";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { Check, Database, Dices, Eye, EyeOff, Filter, Lock, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
+import { AlertTriangle, Check, Database, Dices, Eye, EyeOff, Filter, Lock, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
 import { type ConversationGraph, buildVariableMap, formatCondition, formatMutationSummary, skillOf } from "~/domain/schema";
 import type { Action } from "~/input/actions";
 import { type Bindings, isMac, titled } from "~/input/bindings";
@@ -82,7 +82,12 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   const outcome = () => {
     switch (props.now.standing) {
       case "open": case "waiting": return undefined;
-      case "ended": return { title: "End of conversation", text: "The State tab shows what it changed and which Signals it emitted." };
+      case "ended": return {
+        title: "End of conversation",
+        text: props.now.wentRound
+          ? "Failure led round to a Skill Check that had failed already, which ends it."
+          : "The State tab shows what it changed and which Signals it emitted.",
+      };
       case "stuck": return {
         title: "The player can’t go on from here",
         text: "Every answer is locked or hidden. The Conversation stays paused, and what happens next is up to the game.",
@@ -93,6 +98,9 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
       }
     }
   };
+
+  /** What happened without anyone being asked. */
+  const skipped = createMemo(() => [...new Set(props.now.skipped)]);
 
   const notice = () => (
     <Show when={outcome()}>
@@ -134,7 +142,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   ? "border-psyche-400/50 bg-psyche-400/15 text-psyche-400"
                   : "border-bone-300/20 bg-ink-850 text-bone-300 hover:text-bone-100"
               }`}
-              title="Show the answers that players don’t see, because their Condition isn’t met"
+              title="Show the answers that players don’t see"
               onClick={() => setShowHidden((v) => !v)}
             >
               <Show when={showHidden()} fallback={<Eye class="h-3 w-3" />}>
@@ -185,6 +193,9 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                           <Show when={check().succeeded} fallback={<X class="h-3.5 w-3.5" />}><Check class="h-3.5 w-3.5" /></Show>
                           <span class="font-semibold uppercase" style={{ color: readableAccent(check().skillColor) }}>{check().skillName}</span>
                           <span>{check().difficulty}: {check().succeeded ? "Success" : "Failure"}</span>
+                          <Show when={check().passive}>
+                            <span class="min-w-0 truncate text-bone-400">{check().optionId === undefined ? "before" : "for"} “{check().from || NO_TEXT}”</span>
+                          </Show>
                         </span>
                       )}
                     </Show>
@@ -215,6 +226,12 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
         {/* Where the conversation is now */}
         <div ref={current} tabindex={-1} class="space-y-4 outline-none" data-testid="playtest-now">
+          <Show when={skipped().length > 0}>
+            <p class="flex items-start gap-1.5 text-sm text-vermilion-400">
+              <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>Went where failure leads without asking, as {skipped().length === 1 ? "this Skill Check is" : "these Skill Checks are"} unfinished: {skipped().join(", ")}</span>
+            </p>
+          </Show>
           {/* What was said before it is in the transcript already */}
           <Show when={props.now.asked}>
             {(asked) => (
@@ -224,7 +241,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   <div class="min-w-0 flex-1 space-y-1">
                     <div class="inline-flex items-center gap-1.5 font-mono text-sm text-bone-300 uppercase">
                       <Dices class="h-3.5 w-3.5" />
-                      Skill Check
+                      {asked().check.passive ? "Passive " : ""}Skill Check
                     </div>
                     <div class="font-sans text-lg font-semibold" style={{ color: readableAccent(asked().skill.color) }}>
                       {asked().skill.name} · {asked().check.difficulty}
@@ -232,6 +249,13 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                     <div class="truncate font-mono text-sm text-bone-400" title="What game code calls it">{asked().check.name}</div>
                   </div>
                 </div>
+                <Show when={asked().check.passive}>
+                  <p class="text-sm leading-relaxed text-bone-100">
+                    <Show when={asked().option} fallback={<>Decides whether “{asked().passage.title || "Untitled Passage"}” is shown.</>}>
+                      {(option) => <>Decides whether “{option().text || NO_TEXT}” can be chosen{props.now.passage === asked().passage ? "" : ` in “${asked().passage.title || "Untitled Passage"}”`}.</>}
+                    </Show>
+                  </p>
+                </Show>
                 <p class="text-sm leading-relaxed text-bone-300">In the game, this is up to the game’s own rules. Here, you decide.</p>
                 <div class="grid grid-cols-2 gap-2">
                   <For each={[true, false]}>
@@ -366,11 +390,11 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                         {(check) => (
                                           <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Skill Check: ${check().name}`}>
                                             <Dices class="h-3.5 w-3.5" />
-                                            {skillOf(check(), props.graph.voices)?.name ?? "No skill"} · {check().difficulty}
+                                            {skillOf(check(), props.graph.voices)?.name ?? "No skill"} · {check().difficulty}{check().passive ? " · Passive" : ""}
                                           </span>
                                         )}
                                       </Show>
-                                      <Show when={!opt().targetId && !opt().check}>
+                                      <Show when={!opt().targetId && (!opt().check || opt().check!.passive)}>
                                         <span class="rounded-[2px] border border-bone-400/25 bg-ink-850 px-1.5 py-0.5 font-mono text-sm text-bone-300 uppercase">
                                           [END]
                                         </span>

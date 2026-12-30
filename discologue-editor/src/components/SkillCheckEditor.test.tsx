@@ -2,7 +2,7 @@
 import { render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type ConversationGraph, type ResponseOption, buildVariableMap } from "~/domain/schema";
+import { type ConversationGraph, type ResponseOption, type SkillCheck, buildVariableMap } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { SkillCheckEditor } from "./SkillCheckEditor";
 
@@ -11,9 +11,13 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 
 const plain: ResponseOption = { id: "o", text: "Talk your way in", targetId: "b", mutations: [], signals: [] };
 const [option, setOption] = createSignal<ResponseOption>(plain);
+/** That of the Passage itself. */
+const [own, setOwn] = createSignal<SkillCheck>();
 const graph = (): ConversationGraph => ({
   ...EMPTY_GRAPH,
-  nodes: ["a", "b", "c"].map((id) => ({ id, title: id, voiceId: null, text: "", position: { x: 0, y: 0 }, options: id === "a" ? [option()] : [] })),
+  nodes: ["a", "b", "c"].map((id) => ({
+    id, title: id, voiceId: null, text: "", position: { x: 0, y: 0 }, ...(id === "a" ? { check: own(), options: [option()] } : { options: [] }),
+  })),
   voices: [
     { id: "7", name: "Rhetoric", identifier: "rhetoric", color: "#5cb0d6" },
     { id: "8", name: "Logic", identifier: "logic", color: "#5cb0d6", deleted: true },
@@ -35,18 +39,31 @@ const fill = (element: HTMLInputElement | HTMLSelectElement, value: string, even
 const field = <Kind extends Element>(label: string) =>
   [...document.querySelectorAll("label")].find((each) => each.textContent!.trim().startsWith(label))!.querySelector("input, select") as unknown as Kind;
 
+const shared = { onSelectNode: () => {}, placeOf: () => undefined, presence: [], onPlace: () => {} };
 beforeEach(() => {
   setOption(plain);
+  setOwn(undefined);
   flush();
   stop = render(() => (
     <SkillCheckEditor
-      graph={graph()} passage={graph().nodes[0]} option={option()} variables={buildVariableMap(graph())}
-      onChange={(update) => { setOption(update(option())); }} onSelectNode={() => {}} placeOf={() => undefined} presence={[]} onPlace={() => {}}
+      {...shared} graph={graph()} passage={graph().nodes[0]} option={option()} variables={buildVariableMap(graph())}
+      onChange={(update) => { setOption({ ...option(), check: update(option().check) }); }}
+      onOptionChange={(change) => { setOption({ ...option(), ...change }); }}
     />
   ), document.body);
   flush();
 });
 afterEach(() => { stop(); document.body.innerHTML = ""; });
+const showOwn = () => {
+  stop();
+  stop = render(() => (
+    <SkillCheckEditor
+      {...shared} graph={graph()} passage={graph().nodes[0]} variables={buildVariableMap(graph())}
+      onChange={(update) => { setOwn(update(own())); }}
+    />
+  ), document.body);
+  flush();
+};
 
 it("adds one, which says that it's unfinished until it has a skill", () => {
   press("+ skill check");
@@ -91,4 +108,41 @@ it("tidies a name, and never empties the difficulty", () => {
   expect(option().check!.difficulty).toBe(10);
   fill(difficulty, "-2.5", "input");
   expect(option().check!.difficulty).toBe(-2.5);
+});
+
+it("becomes Passive and Active again without losing anything", () => {
+  press("+ skill check");
+  fill(find("[aria-label='Passage that failure leads to']"), "c", "change");
+  const active = option();
+  press("Passive");
+  expect(option()).toEqual({ ...active, check: { ...active.check, passive: true } });
+  // Neither outcome leads anywhere, and what players see when it fails is up to the writer.
+  expect(find("[aria-label='Passage that success leads to']")).toBeNull();
+  expect(find("[aria-label='Passage that failure leads to']")).toBeNull();
+  press("Hidden");
+  expect(option().hideWhenUnmet).toBe(true);
+  press("Active");
+  expect(option()).toEqual({ ...active, hideWhenUnmet: true, check: { ...active.check, passive: undefined } });
+  press("Passive");
+  press("Locked");
+  expect(option().hideWhenUnmet).toBeUndefined();
+});
+
+it("asks where failure leads on a Passage, until someone chooses", () => {
+  showOwn();
+  press("+ skill check");
+  expect(own()).toMatchObject({ name: "a", passive: true });
+  expect(own()!.failureTargetId).toBeUndefined();
+  expect(button("Active")).toBeUndefined();
+  expect(text()).toContain("never see this Passage");
+  const leads = find<HTMLSelectElement>("[aria-label='Passage that failure leads to']");
+  expect([leads.value, leads.options[0].text]).toEqual(["", "— Choose where this leads —"]);
+
+  fill(leads, "b", "change");
+  expect(own()!.failureTargetId).toBe("b");
+  fill(leads, "end", "change");
+  expect(own()!.failureTargetId).toBeNull();
+  expect([leads.value, leads.options[0].text]).toEqual(["end", "— None (end conversation) —"]);
+  press("Remove Skill Check");
+  expect(own()).toBeUndefined();
 });

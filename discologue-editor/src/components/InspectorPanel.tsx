@@ -511,6 +511,19 @@ export function InspectorPanel(props: InspectorPanelProps) {
             </div>
 
             <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
+            <div class="mt-4">
+              <SkillCheckEditor
+                graph={props.graph}
+                passage={nodeAccessor()}
+                variables={variables()}
+                onChange={(change) => props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, check: change(n.check) }))}
+                onSelectNode={props.onSelectNode}
+                placeOf={place}
+                presence={props.presence}
+                onPlace={props.onPlace}
+              />
+            </div>
+
             {/* Response Options (0 or more) */}
             <div class="mt-5 space-y-2.5 border-t border-bone-300/10 pt-3.5">
               <div class="flex items-center justify-between">
@@ -625,8 +638,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         </Textarea>
                         </PresenceField>
 
-                        {/* With a Skill Check, this is where success leads */}
-                        <Show when={!option().check}>
+                        {/* With an Active Skill Check, this is where success leads */}
+                        <Show when={!option().check || option().check!.passive}>
                           <PassageSelect
                             graph={props.graph}
                             from={nodeAccessor().id}
@@ -650,7 +663,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                               ...o,
                               condition: nextCondition,
                               // So that a later Condition doesn't start out hiding it.
-                              hideWhenUnmet: nextCondition && o.hideWhenUnmet,
+                              hideWhenUnmet: nextCondition || o.check?.passive ? o.hideWhenUnmet : undefined,
                             }))
                           }
                           hides={option().hideWhenUnmet ?? false}
@@ -685,7 +698,13 @@ export function InspectorPanel(props: InspectorPanelProps) {
                           passage={nodeAccessor()}
                           option={option()}
                           variables={variables()}
-                          onChange={(change) => updateOption(option().id, change)}
+                          onChange={(change) =>
+                            updateOption(option().id, (o) => {
+                              const check = change(o.check);
+                              return { ...o, check, hideWhenUnmet: check || o.condition ? o.hideWhenUnmet : undefined };
+                            })
+                          }
+                          onOptionChange={(change) => updateOption(option().id, (o) => ({ ...o, ...change }))}
                           onSelectNode={props.onSelectNode}
                           placeOf={(field) => place(field, option().id)}
                           presence={props.presence}
