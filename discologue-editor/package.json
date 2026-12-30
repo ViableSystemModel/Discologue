@@ -29,9 +29,11 @@
     "yjs": "^13.6.33"
   },
   "devDependencies": {
+    "@posthog/rollup-plugin": "^2.0.1",
     "@solidjs/vite-plugin": "^3.0.1",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "^26.6.12",
+    "happy-dom": "^21.0.4",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.4.4",

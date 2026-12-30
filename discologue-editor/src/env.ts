@@ -7,6 +7,9 @@ export const env = createEnv({
   clientPrefix: "VITE_",
   client: {
     VITE_CLERK_PUBLISHABLE_KEY: v.pipe(v.string(), v.minLength(1)),
+    /** Where errors are reported. Without both, they're only logged. See docs/error-reporting.md. */
+    VITE_POSTHOG_HOST: v.optional(v.pipe(v.string(), v.url())),
+    VITE_POSTHOG_KEY: v.optional(v.pipe(v.string(), v.minLength(1))),
     VITE_SPACETIME_DATABASE: v.pipe(v.string(), v.minLength(1)),
     VITE_SPACETIME_URI: v.pipe(v.string(), v.url()),
   },

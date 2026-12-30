@@ -3,10 +3,12 @@ import { fileURLToPath, URL } from "node:url";
 import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
+import { loadEnv, type Plugin } from "vite";
+import posthog from "@posthog/rollup-plugin";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
   },
   resolve: {
     tsconfigPaths: true,
@@ -18,5 +20,22 @@ export default defineConfig({
     tailwindcss(),
     solid({ start: true, ssr: true }),
     nitro({ serverEntry: false }),
+    uploadSourceMaps(loadEnv(mode, process.cwd(), ["POSTHOG_", "VITE_POSTHOG_"])),
   ],
-});
+}));
+
+/** So that the stack traces of reported errors can be read. See docs/error-reporting.md. */
+function uploadSourceMaps(env: Record<string, string>): Plugin | undefined {
+  if (!env.POSTHOG_API_KEY || !env.POSTHOG_PROJECT_ID || !env.VITE_POSTHOG_HOST) return;
+  return {
+    ...posthog({
+      personalApiKey: env.POSTHOG_API_KEY,
+      projectId: env.POSTHOG_PROJECT_ID,
+      host: env.VITE_POSTHOG_HOST,
+      // The site can go out without them.
+      sourcemaps: { failOnError: false, releaseMode: "symbol-set" },
+    }),
+    // Only what's sent to browsers.
+    applyToEnvironment: ({ name }) => name === "client",
+  } as unknown as Plugin; // It's typed for Rollup, whose plugins Vite takes too.
+}
