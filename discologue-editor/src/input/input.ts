@@ -265,8 +265,10 @@ export function createHands<Meaning extends string>(
 /** Turns keys, pointers and scrolling into actions, without knowing what the actions mean. */
 export function createInput(bindings: Bindings, perform: (action: Action, moment: Performed) => void) {
   let find = createLookup(bindings);
+  /** Cancelling works whatever else is held, as that may be for what's being cancelled. */
+  const cancels = (what: string, where?: Where) => (find([], what, where) === "cancel" ? "cancel" : undefined);
   return {
-    ...createHands<Action>((...input) => find(...input), (action, moment) => {
+    ...createHands<Action>((held, what, where) => find(held, what, where) ?? cancels(what, where), (action, moment) => {
       if (!moment.again || infoOf(action).repeats) perform(action, moment);
     }),
     /** From now on, inputs do what these say. */

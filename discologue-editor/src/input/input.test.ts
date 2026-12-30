@@ -128,6 +128,21 @@ describe("with a mouse", () => {
     expect(done()).toEqual(["cancel"]);
   });
 
+  it("cancels whatever else is held, unless that means something itself", () => {
+    const { press, move, keyDown, rebind, done } = setup();
+    const shift = { ...NONE, shift: true };
+    press(background, { held: shift });
+    move(1, { x: 50, y: 0 });
+    expect(keyDown("Escape", shift)).toBe(true);
+    expect(done()).toEqual(["addSelectBox start", "cancel"]);
+    expect(keyDown("f", shift)).toBe(false);
+
+    rebind({ ...DEFAULT_BINDINGS, fitView: ["Shift+Escape"] });
+    keyDown("Escape", shift);
+    keyDown("Escape", { ...shift, mod: true });
+    expect(done()).toEqual(["fitView", "cancel"]);
+  });
+
   it("knows which way it scrolls, and a pinch on a trackpad from Ctrl", () => {
     const { scroll, keyDown, keyUp, seen } = setup();
     const ctrl = { ...NONE, mod: true };
