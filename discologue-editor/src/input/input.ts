@@ -42,7 +42,7 @@ const isModKey = (name: string) => name === "Control" || name === "Meta";
 const nowhere: Target = { on: "background" };
 const still: Point = { x: 0, y: 0 };
 
-type Press = {
+type Press<Meaning> = {
   id: number;
   touch: boolean;
   button: number;
@@ -52,18 +52,20 @@ type Press = {
   held: Modifier[];
   /** Spent when a long press did something, so letting go does nothing more. */
   phase: "pressed" | "long" | "dragging" | "spent";
-  action?: Action;
+  action?: Meaning;
 };
 
 /**
- * Turns keys, pointers and scrolling into actions. Knows what people do with their hands, and
- * nothing about what the actions mean.
+ * Tells what people do with their hands: which keys, clicks and gestures. What each one means is up
+ * to `find`, which says nothing for those that mean nothing.
  */
-export function createInput(bindings: Bindings, perform: (action: Action, moment: Performed) => void) {
-  const find = createLookup(bindings);
+export function createHands<Meaning extends string>(
+  find: (held: ReadonlyArray<Modifier>, what: string, where?: Where) => Meaning | undefined,
+  perform: (action: Meaning, moment: Performed) => void,
+) {
   const fingers = new Map<number, Point>();
-  let press: Press | undefined;
-  let pinch: { action?: Action; at: Point; spread: number } | undefined;
+  let press: Press<Meaning> | undefined;
+  let pinch: { action?: Meaning; at: Point; spread: number } | undefined;
   let longPress: ReturnType<typeof setTimeout> | undefined;
   let last: { what: string; time: number; at: Point; on: Target } | undefined;
   let space: { on?: Target; used: boolean } | undefined;
@@ -76,7 +78,7 @@ export function createInput(bindings: Bindings, perform: (action: Action, moment
     ...(space ? ["Space" as const] : []),
   ];
 
-  const tell = (action: Action | undefined, moment: Partial<Performed> & Pick<Performed, "phase" | "at">) => {
+  const tell = (action: Meaning | undefined, moment: Partial<Performed> & Pick<Performed, "phase" | "at">) => {
     if (action) perform(action, { from: moment.at, on: nowhere, by: still, scale: 1, ...moment });
     return action !== undefined;
   };
@@ -200,6 +202,7 @@ export function createInput(bindings: Bindings, perform: (action: Action, moment
         return;
       }
       const modifiers = heldNow(held);
+      if (space) space.used = true;
       // Holding Shift makes some browsers scroll sideways by themselves, and others not.
       const sideways = !held.shift && Math.abs(by.x) > Math.abs(by.y);
       tell(find(modifiers, sideways ? "ScrollSideways" : "Scroll"), {
@@ -242,4 +245,15 @@ export function createInput(bindings: Bindings, perform: (action: Action, moment
   };
 }
 
+/** Turns keys, pointers and scrolling into actions, without knowing what the actions mean. */
+export function createInput(bindings: Bindings, perform: (action: Action, moment: Performed) => void) {
+  let find = createLookup(bindings);
+  return {
+    ...createHands<Action>((...input) => find(...input), perform),
+    /** From now on, inputs do what these say. */
+    rebind: (next: Bindings): void => { find = createLookup(next); },
+  };
+}
+
+export type Hands = ReturnType<typeof createHands>;
 export type EditorInput = ReturnType<typeof createInput>;

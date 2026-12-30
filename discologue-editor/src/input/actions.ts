@@ -1,9 +1,12 @@
+import type { Where } from "./bindings";
+
 /**
  * Everything a person can do in the editor with a key, click or gesture. What triggers each one is
  * up to the bindings, so nothing else should look at keys, buttons or fingers.
  *
  * `takes` is the kind of input it needs: a single press, something held and moved, a scroll, or two
- * fingers. `button` is for actions that also have a button on the screen.
+ * fingers. `button` is for actions that also have a button on the screen, and `on` for those that
+ * can only be done in one place.
  */
 export const ACTIONS = {
   undo: { label: "Undo", takes: "press", button: true },
@@ -17,19 +20,19 @@ export const ACTIONS = {
   zoomIn: { label: "Zoom in", takes: "press", button: true },
   zoomOut: { label: "Zoom out", takes: "press", button: true },
   fitView: { label: "Fit everything in view", takes: "press", button: true },
-  focusCard: { label: "Zoom to a Passage", takes: "press" },
+  focusCard: { label: "Zoom to a Passage", takes: "press", on: "card" },
 
-  selectCard: { label: "Select a Passage", takes: "press" },
-  toggleCard: { label: "Add a Passage to the selection, or take it out", takes: "press" },
-  pickCards: { label: "Start picking several Passages", takes: "press" },
-  selectLine: { label: "Select a link", takes: "press" },
+  selectCard: { label: "Select a Passage", takes: "press", on: "card" },
+  toggleCard: { label: "Add a Passage to the selection, or take it out", takes: "press", on: "card" },
+  pickCards: { label: "Start picking several Passages", takes: "press", on: "card" },
+  selectLine: { label: "Select a link", takes: "press", on: "line" },
   clearSelection: { label: "Select nothing", takes: "press", button: true },
   selectBox: { label: "Select what's in a box", takes: "drag" },
   addSelectBox: { label: "Add what's in a box to the selection", takes: "drag" },
 
-  moveCards: { label: "Move Passages", takes: "drag" },
-  drawLink: { label: "Link a Response Option", takes: "drag" },
-  createHere: { label: "Add a Passage here", takes: "press" },
+  moveCards: { label: "Move Passages", takes: "drag", on: "card" },
+  drawLink: { label: "Link a Response Option", takes: "drag", on: "dot" },
+  createHere: { label: "Add a Passage here", takes: "press", on: "background" },
   addPassage: { label: "Add a Passage", takes: "press", button: true },
   deleteSelected: { label: "Delete what's selected", takes: "press", button: true },
   autoLayout: { label: "Arrange Passages left to right", takes: "press", button: true },
@@ -38,7 +41,7 @@ export const ACTIONS = {
   undoChoice: { label: "Take back the last choice in the playtest", takes: "press", button: true },
   playAgain: { label: "Play the Conversation again", takes: "press", button: true },
   restartPlaytest: { label: "Start a new playthrough", takes: "press", button: true },
-} as const satisfies Record<string, { label: string; takes: Takes; button?: true }>;
+} as const satisfies Record<string, { label: string; takes: Takes; button?: true; on?: Where }>;
 
 export type Takes = "press" | "drag" | "scroll" | "pinch";
 export type Action = keyof typeof ACTIONS;
