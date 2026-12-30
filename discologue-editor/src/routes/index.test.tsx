@@ -39,6 +39,10 @@ const press = (name: string) => {
   button(name).click();
   flush();
 };
+const appears = (name: string) => vi.waitFor(() => {
+  flush();
+  expect(button(name)).toBeDefined();
+});
 const key = (name: string, { on = document.body as Element, repeat = false } = {}) => {
   const e = new KeyboardEvent("keydown", { key: name, code: `Key${name.toUpperCase()}`, repeat, bubbles: true, cancelable: true });
   on.dispatchEvent(e);
@@ -225,6 +229,7 @@ it("shows on the canvas where the playtest is, and what led there", async () => 
   const lit = () => [["a", "go"], ["a", "see"], ["b"], ["c"]].filter(([node, option]) => isLit(node, option)).map((each) => each.join());
 
   press("Playtest");
+  await appears("Success");
   // It comes before the Passage.
   expect([at(), lit()]).toEqual([["a"], []]);
   press("Success");
@@ -237,4 +242,19 @@ it("shows on the canvas where the playtest is, and what led there", async () => 
   // It only shows the Passage that failure led to already.
   press("Success");
   expect([at(), lit()]).toEqual([["c"], ["b"]]);
+});
+
+it("goes on without the playtest when that can't be loaded, and can try again", async () => {
+  await load();
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+  press("Playtest");
+  await appears("Try again");
+  expect(find("[role=tabpanel]").textContent).toContain("The playtest couldn’t be loaded.");
+  const before = passages();
+  press("Passage");
+  expect(passages()).toBe(before + 1);
+
+  vi.mocked(fetch).mockRestore();
+  press("Playtest");
+  await appears("Restart");
 });

@@ -10,6 +10,8 @@ import { readBuildEnv } from "./build-env";
 export default defineConfig(({ mode }) => ({
   test: {
     include: ["src/**/*.test.{ts,tsx}"],
+    // There's no site to load it from.
+    alias: [{ find: /discologue_rules\.wasm\?url$/, replacement: "inline.mjs" }],
   },
   resolve: {
     tsconfigPaths: true,
@@ -17,6 +19,8 @@ export default defineConfig(({ mode }) => ({
       "~": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  // While developing. The rules for playing are built there.
+  server: { fs: { allow: [".", "../discologue-rules/web"] } },
   plugins: [
     tailwindcss(),
     solid({ start: true, ssr: true }),

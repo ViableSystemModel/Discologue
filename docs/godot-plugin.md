@@ -217,7 +217,7 @@ This works at any time, also right after `load_data` or `start`: `run.check` sta
 
 ## Working on the plugin
 
-`discologue-rules` decides how Conversations play, and `discologue-pull` signs in and Pulls. Neither knows anything of Godot. `discologue-client` is the plugin. Its `editor` feature has everything that finished games leave out, including `discologue-pull`. `godot` is a project that tests it:
+`discologue-rules` decides how Conversations play, and `discologue-pull` signs in and Pulls. Neither knows anything of Godot. The editor's playtest uses `discologue-rules` too, so after changing it, run `./discocli build-rules` and commit what that builds. `discologue-client` is the plugin. Its `editor` feature has everything that finished games leave out, including `discologue-pull`. `godot` is a project that tests it:
 
 ```sh
 GODOT=~/path/to/godot ./discocli check-godot

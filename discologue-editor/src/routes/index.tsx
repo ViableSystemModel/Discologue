@@ -5,9 +5,10 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { Result } from "effect";
+import { type Effect, Result } from "effect";
 import {
   AlertTriangle,
   Database,
@@ -38,9 +39,10 @@ import {
 } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { computeAutoLayout } from "~/domain/layout";
-import { createEditorRuntime } from "~/domain/runtime";
+import { type OpenPlaytest, createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard } from "~/errors/errors";
-import { type EmittedSignal, type Playthrough, BEGINNING, look } from "~/playtest/rules";
+import type { Playtest } from "~/playtest/playtest";
+import { type EmittedSignal, type Playthrough, BEGINNING } from "~/playtest/rules";
 import { checkNames, copyContents, relink } from "~/domain/skill-checks";
 import { GraphCanvas } from "~/components/GraphCanvas";
 import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
@@ -54,6 +56,7 @@ import { PlaytestPanel } from "~/components/PlaytestPanel";
 import { StateAndSignalsPanel } from "~/components/StateAndSignalsPanel";
 import { ExportModal } from "~/components/ExportModal";
 import { InputSettings } from "~/components/InputSettings";
+import { ErrorNote } from "~/components/StatusNote";
 import { SaveStatus } from "~/components/SaveStatus";
 import { AuthControls } from "~/components/AuthControls";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
@@ -111,14 +114,17 @@ export default function Home() {
   const [activeTab, setActiveTab] = createSignal<SidebarTab>("inspector");
   const [mobileInspectorOpen, setMobileInspectorOpen] = createSignal(false);
 
+  /** Undefined until someone uses it, as its rules are only loaded then. */
+  const [playtest, setPlaytest] = createSignal<OpenPlaytest>();
+  const [playtestProblem, setPlaytestProblem] = createSignal("");
   const [playthrough, setPlaythrough] = createSignal<Playthrough>(BEGINNING);
   /** Follows changes to the Conversation, also by others. */
-  const playing = createMemo(() => look(playthrough(), graph()));
+  const playing = createMemo(() => playtest()?.look(playthrough(), graph()));
   /** The last that led somewhere. */
   const lastStep = createMemo(() => playthrough().path.findLast((beat) =>
     beat.kind === "choice" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
   /** The one that the playtest is at, or that a Skill Check comes before. */
-  const playedPassage = () => playing().asked?.passage ?? playing().passage;
+  const playedPassage = () => playing()?.asked?.passage ?? playing()?.passage;
   /** The ones to show for a moment. */
   const [emitted, setEmitted] = createSignal<ReadonlyArray<EmittedSignal>>([]);
 
@@ -175,7 +181,8 @@ export default function Home() {
 
   const showNothing = () => {
     canvas.reset();
-    setPlaythrough(runtime.play((playtest) => playtest.restart));
+    untrack(playtest)?.play((playtest) => playtest.restart);
+    setPlaythrough(BEGINNING);
     setEmitted([]);
     setPresence([]);
     setExportOpen(false);
@@ -416,9 +423,9 @@ export default function Home() {
       if (activeTab() === "playtest" && visible) setActiveTab("inspector");
       else openPlaytest();
     },
-    undoChoice: () => arriveAt(runtime.play((playtest) => playtest.goBack())),
-    playAgain: () => arriveAt(runtime.play((playtest) => playtest.startAgain(graph()))),
-    restartPlaytest: () => arriveAt(runtime.play((playtest) => playtest.restart)),
+    undoChoice: () => go((playtest) => playtest.goBack()),
+    playAgain: () => go((playtest) => playtest.startAgain(graph())),
+    restartPlaytest: () => go((playtest) => playtest.restart),
   };
   const input = createInput(DEFAULT_BINDINGS, guard((action, moment) => actions[action](moment)));
   createEffect(bindings, input.rebind);
@@ -430,8 +437,31 @@ export default function Home() {
 
   // ---- Playtest ----
 
+  let opening: Promise<OpenPlaytest | undefined> | undefined;
+  /** Undefined when it can't be loaded, after saying so. */
+  const loadPlaytest = async () => {
+    setPlaytestProblem("");
+    try {
+      const opened = await runtime.openPlaytest();
+      setPlaytest(() => opened);
+      return opened;
+    } catch {
+      const problem = "The playtest couldn’t be loaded. Check your connection, or reload the page.";
+      setPlaytestProblem(problem);
+      showNote(problem);
+    } finally {
+      opening = undefined;
+    }
+  };
+  /** Does something with the playtest, once it's there. */
+  const withPlaytest = async (work: (playtest: OpenPlaytest) => void) => {
+    const ready = untrack(playtest) ?? await (opening ??= loadPlaytest());
+    if (ready) work(ready);
+  };
+  createEffect(activeTab, (tab) => { if (tab === "playtest") void withPlaytest(() => {}); });
+
   /** Shows the Passage that a step in the playtest led to, or that a Skill Check comes before. */
-  const arriveAt = (next: Playthrough) => {
+  const arriveAt = (next: Playthrough, { look }: OpenPlaytest) => {
     setPlaythrough(next);
     const { asked, passage: current } = look(next, graph());
     const passage = asked?.passage ?? current;
@@ -440,22 +470,25 @@ export default function Home() {
     canvas.reveal(passage.id);
   };
 
+  const go = (step: (playtest: Playtest["Service"]) => Effect.Effect<Playthrough>) =>
+    withPlaytest((playtest) => arriveAt(playtest.play(step), playtest));
+
   const openPlaytest = () => {
     setActiveTab("playtest");
     setMobileInspectorOpen(true);
   };
 
   const handleTestFrom = (passageId: string) => {
-    arriveAt(runtime.play((playtest) => playtest.startAt(graph(), passageId)));
+    void go((playtest) => playtest.startAt(graph(), passageId));
     openPlaytest();
   };
 
   let decidedAt = -Infinity;
   /** The second click of a double-click would otherwise decide something at the next Passage too. */
   const isDoubleClick = () => performance.now() - decidedAt < 300;
-  const decide = (next: Playthrough) => {
+  const decide = (next: Playthrough, playtest: OpenPlaytest) => {
     decidedAt = performance.now();
-    arriveAt(next);
+    arriveAt(next, playtest);
 
     const signals = next.path.at(-1)!.emitted;
     if (signals.length > 0) {
@@ -465,24 +498,24 @@ export default function Home() {
     }
   };
 
-  const handleChoose = (optionId: string) => {
+  const handleChoose = (optionId: string) => withPlaytest((playtest) => {
     if (isDoubleClick()) return;
-    const result = runtime.tryPlay((playtest) => playtest.choose(graph(), optionId));
-    if (Result.isSuccess(result)) return decide(result.success);
+    const result = playtest.tryPlay((playtest) => playtest.choose(graph(), optionId));
+    if (Result.isSuccess(result)) return decide(result.success, playtest);
     showNote(result.failure._tag === "OptionUnavailable"
       ? `This answer isn't available: ${result.failure.reason}`
       : "This answer isn't there anymore.");
-  };
+  });
 
-  const handleAnswer = (checkId: string, succeeded: boolean) => {
+  const handleAnswer = (checkId: string, succeeded: boolean) => withPlaytest((playtest) => {
     if (isDoubleClick()) return;
-    const result = runtime.tryPlay((playtest) => playtest.answer(graph(), checkId, succeeded));
-    if (Result.isSuccess(result)) decide(result.success);
+    const result = playtest.tryPlay((playtest) => playtest.answer(graph(), checkId, succeeded));
+    if (Result.isSuccess(result)) decide(result.success, playtest);
     else showNote("This Skill Check isn't there anymore.");
-  };
+  });
 
   const setLocked = (checkId: string, locked: boolean) =>
-    setPlaythrough(runtime.play((playtest) => playtest.setLocked(graph(), checkId, locked)));
+    withPlaytest(({ play }) => setPlaythrough(play((playtest) => playtest.setLocked(graph(), checkId, locked))));
 
   /** For what's saved straight away. The forms show the message when it fails. */
   const defining = () => {
@@ -815,18 +848,29 @@ export default function Home() {
             </Show>
 
             <Show when={activeTab() === "playtest"}>
-              <PlaytestPanel
+              <Show when={playing()} fallback={
+                <div class="space-y-3 p-5 text-sm">
+                  <Show when={playtestProblem()} fallback={<p role="status" class="text-bone-300">Loading the playtest…</p>}>
+                    {(problem) => <>
+                      <ErrorNote message={problem()} />
+                      <Button variant="outline" onClick={() => withPlaytest(() => {})}>Try again</Button>
+                    </>}
+                  </Show>
+                </div>
+              }>
+              {(now) => <PlaytestPanel
                 graph={graph()}
                 path={playthrough().path}
-                now={playing()}
+                now={now()}
                 onChoose={handleChoose}
                 onAnswer={handleAnswer}
                 onSetLocked={setLocked}
-                onGoBackTo={(index) => arriveAt(runtime.play((playtest) => playtest.goBack(index)))}
+                onGoBackTo={(index) => go((playtest) => playtest.goBack(index))}
                 onJump={handleTestFrom}
                 onAction={perform}
                 bindings={bindings()}
-              />
+              />}
+              </Show>
             </Show>
 
             <Show when={activeTab() === "state"}>
@@ -836,7 +880,7 @@ export default function Home() {
                 identifier={graph().identifier}
                 onSetIdentifier={async (identifier) => defining().setIdentifier(identifier)}
                 graph={graph()}
-                state={playing()}
+                state={playing() ?? playthrough()}
                 signals={playthrough().signals}
                 diagnostics={diagnostics()}
                 presence={presence()}
@@ -845,14 +889,14 @@ export default function Home() {
                 onUpdateVariable={async (id, change) => defining().updateStateVariable(id, change)}
                 onDeleteVariable={async (id) => defining().deleteStateVariable(id)}
                 onRestoreVariable={async (id) => defining().restoreStateVariable(id)}
-                onSetValue={(id, value) => {
+                onSetValue={(id, value) => withPlaytest(({ tryPlay }) => {
                   // The field then still shows what someone typed, until they type something that fits.
-                  const result = runtime.tryPlay((playtest) => playtest.setValue(graph(), id, value));
+                  const result = tryPlay((playtest) => playtest.setValue(graph(), id, value));
                   if (Result.isSuccess(result)) setPlaythrough(result.success);
-                }}
+                })}
                 onSetLocked={setLocked}
-                onResetValues={() => setPlaythrough(runtime.play((playtest) => playtest.resetValues(graph())))}
-                onClearSignals={() => setPlaythrough(runtime.play((playtest) => playtest.clearSignals))}
+                onResetValues={() => withPlaytest(({ play }) => setPlaythrough(play((playtest) => playtest.resetValues(graph()))))}
+                onClearSignals={() => withPlaytest(({ play }) => setPlaythrough(play((playtest) => playtest.clearSignals)))}
                 onSelectNode={(id) => {
                   select(id);
                   setActiveTab("inspector");

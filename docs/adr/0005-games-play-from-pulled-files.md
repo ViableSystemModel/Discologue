@@ -6,7 +6,7 @@ Later, a game started from the Godot editor may also follow writers' changes liv
 
 A Pull takes the Game as it is at that moment, finished or not. Releases of a whole Game are planned, and choosing one will replace that. Until then, a Pull covers the **Conversations** the Developer has **Access** to, and leaves files for any others alone, because the server doesn't say whether one is missing or off limits. A release that holds every Conversation would show people ones they have no Access to, so ADR-0002 has to be looked at again by then.
 
-**The rules for playing a Conversation are a Rust library of their own**, which knows nothing of Godot or the network, and is tested against `playthroughs/`. The plugin uses it directly. The editor keeps its rules in TypeScript for now, tested against the same files.
+**The rules for playing a Conversation are a Rust library of their own**, which knows nothing of Godot or the network, and is tested against `playthroughs/`. The plugin uses it directly, and the editor's playtest runs it as WebAssembly. What that's built to is kept in the repository, as the site is built where there's no Rust.
 
 **The running game's values live in the plugin**, in one `Discologue` object that hands them over as plain data for the game's own save file. That includes where each running Conversation is. Several Conversations can run at once and share the values, but one Conversation can't run twice at once. When a **Response Option** is selected, its **State Mutations** apply, then its **Signals** reach the game, and only then does the next **Passage** arrive. A game can therefore do a check when it gets a Signal, and set a **State Variable** that the next Passage's **Conditions** use.
 

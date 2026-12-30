@@ -339,10 +339,6 @@ export function formatMutationSummary(m: StateMutation, known: References): stri
   return `${name} = ${formatted}`;
 }
 
-export function signalPayload(signal: Signal): Record<string, StateValue> {
-  return Object.fromEntries(signal.fields.map((field) => [field.name.trim(), field.value]).filter(([name]) => name));
-}
-
 export function formatGdscriptEmit(name: string, payload: Record<string, StateValue>): string {
   const serialized = Object.keys(payload).length === 0 ? "" : `, ${JSON.stringify(payload)}`;
   return `emit_signal("${name || "event"}"${serialized})`;
