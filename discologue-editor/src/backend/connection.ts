@@ -13,6 +13,9 @@ export const RECONNECT = { minDelayMs: 500, maxDelayMs: 5000 };
 export const lostForGood = (error: Error | undefined) =>
   `The connection was lost${error ? ` (${error.message})` : ""}. Reload the page to go on.`;
 
+/** For when the first connection failed, which the SDK doesn't try again. */
+export const neverConnected = (error: Error) => `SpacetimeDB connection failed: ${error.message}. Reload the page to try again.`;
+
 /** Reports why the connection broke if that's a bug, and only logs it if it's something like being offline. */
 export function reportConnection(error: Error | undefined) {
   report(error?.message === UNREADABLE ? error : new ExpectedError("The connection to SpacetimeDB failed.", { cause: error }));

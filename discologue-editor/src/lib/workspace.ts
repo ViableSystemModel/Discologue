@@ -2,16 +2,18 @@ import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Profile } from "~/backend/profile";
 import { server } from "~/backend/server";
 import { connectWorkspace, EMPTY_WORKSPACE, type Workspace, type WorkspaceSession } from "~/backend/workspace";
-import { ExpectedError } from "~/errors/errors";
-import { useAccount } from "./account";
+import { ExpectedError, report } from "~/errors/errors";
+import { NOT_CONFIRMED, useAccount } from "./account";
 
 /** The signed-in person's Games, Teams and Conversations, kept live while the page is open. */
 export function useWorkspace() {
   const { account, profile, freshToken } = useAccount();
   const [data, setData] = createSignal<Workspace>(EMPTY_WORKSPACE);
+  const [loaded, setLoaded] = createSignal(false);
   const [ready, setReady] = createSignal(false);
   const [error, setError] = createSignal("");
   let session: WorkspaceSession | undefined;
+  let connecting = 0;
   let latestProfile: Profile = {};
 
   // Before connecting, so that the connection starts with it.
@@ -21,15 +23,24 @@ export function useWorkspace() {
   });
 
   createEffect(account, (current) => {
-    session?.close();
-    session = undefined;
+    disconnect();
+    setLoaded(false);
     setReady(false);
     setData(EMPTY_WORKSPACE);
-    setError(current.status === "failed" ? "Could not confirm your sign-in. Reload the page to try again." : "");
+    setError(current.status === "failed" ? NOT_CONFIRMED : "");
     if (current.status !== "signed-in") return;
-    session = connectWorkspace({ ...server, token: current.token, freshToken, profile: latestProfile }, {
+    void connect(connecting);
+  });
+
+  const connect = async (turn: number) => {
+    const token = await freshToken().catch(report);
+    // The page was left, or someone else signed in.
+    if (turn !== connecting) return;
+    if (!token) return setError(NOT_CONFIRMED);
+    session = connectWorkspace({ ...server, token, freshToken, profile: latestProfile }, {
       data: (next) => {
         setData(next);
+        setLoaded(true);
         setReady(true);
         setError("");
       },
@@ -38,9 +49,14 @@ export function useWorkspace() {
         setReady(false);
       },
     });
-  });
+  };
+  const disconnect = () => {
+    connecting++;
+    session?.close();
+    session = undefined;
+  };
 
-  onCleanup(() => session?.close());
+  onCleanup(disconnect);
 
   return {
     games: () => data().games,
@@ -48,9 +64,14 @@ export function useWorkspace() {
     conversations: () => data().conversations,
     members: () => data().members,
     invites: () => data().invites,
-    /** Connected, and up to date. What was there stays while reconnecting. */
+    /** Whether what's there is from the server. It stays while reconnecting. */
+    loaded,
+    /** Connected, and up to date. Nothing can be changed otherwise. */
     ready,
     error,
+    /** For next to the buttons that need it. */
+    connection: () =>
+      ready() ? "Connected to SpacetimeDB" : error() ? "Not connected to SpacetimeDB" : "Connecting to SpacetimeDB…",
     /** Asks the server to change something. Rejects with its reason if it refuses. */
     run: async (ask: (reducers: WorkspaceSession["reducers"]) => Promise<void>) => {
       if (!session) throw new ExpectedError("Sign in and wait for SpacetimeDB to connect.");
