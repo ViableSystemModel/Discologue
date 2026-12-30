@@ -41,6 +41,8 @@ export type EditingHandlers = {
 export type EditingStatus = {
   /** Paused is when it has taken so long to reconnect that nothing more can be changed. */
   saving: "saved" | "saving" | "reconnecting" | "paused";
+  /** Whether anything the person did would be lost if they left now. */
+  unsaved: boolean;
   canEdit: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -488,6 +490,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     scene: () => current().scene,
     status: (): EditingStatus => ({
       saving: paused ? "paused" : !connected ? "reconnecting" : allSaved() ? "saved" : "saving",
+      unsaved: !allSaved(),
       canEdit: canEdit(),
       canUndo: canEdit() && past.length > 0,
       canRedo: canEdit() && future.length > 0,

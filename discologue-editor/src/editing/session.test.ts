@@ -535,11 +535,12 @@ describe("saving everything now", () => {
 
   it("waits for the connection", async () => {
     ola.setConnected(false);
+    expect(ola.status()).toMatchObject({ saving: "reconnecting", unsaved: false });
     ola.setPassage("1", { title: "Typed" });
     const flushed = vi.fn();
     void ola.flush().then(flushed);
     await pause();
-    expect([server.sent, flushed.mock.calls.length]).toEqual([0, 0]);
+    expect([server.sent, flushed.mock.calls.length, ola.status().unsaved]).toEqual([0, 0, true]);
     ola.setConnected(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(ana.passage("1").title).toBe("Typed");

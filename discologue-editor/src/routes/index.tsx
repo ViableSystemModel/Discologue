@@ -7,7 +7,7 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { useLocation, useNavigate } from "@solidjs/router";
+import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
 import { type Effect, Result } from "effect";
 import {
   AlertTriangle,
@@ -186,6 +186,23 @@ export default function Home() {
     session?.close();
     session = undefined;
   };
+
+  let leavings = 0;
+  useBeforeLeave((leave) => {
+    const turn = ++leavings;
+    if (!session || !opened()?.unsaved) return;
+    leave.preventDefault();
+    // The browser has gone back or forward already. The router returns from there, which takes a moment.
+    const returned = typeof leave.to === "number" &&
+      new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
+    guard(async (session: ConversationSession) => {
+      const isSaved = await session.isSaved();
+      await returned;
+      // They're on their way somewhere else by now.
+      if (turn !== leavings) return;
+      if (isSaved || window.confirm("Your last changes aren’t saved yet. If you leave now, you’ll lose them.")) leave.retry(true);
+    })(session);
+  });
   let latestProfile: Profile = {};
 
   // Before connecting, so that the connection starts with it.
@@ -325,7 +342,7 @@ export default function Home() {
 
     // The browser then asks whether to leave anyway.
     const onBeforeUnload = guard((e: BeforeUnloadEvent) => {
-      if (!opened() || opened()!.saving === "saved") return;
+      if (!opened()?.unsaved) return;
       session?.flush();
       e.preventDefault();
     });

@@ -20,6 +20,7 @@ test("two people write together until one of them loses access", async () => {
   await waitFor(() => expect(olasEditor.passages()).toHaveLength(1));
   const passageId = olasEditor.passages()[0].id;
   olasEditor.setText(passageId, "The harbor sleeps.");
+  await expect(olasEditor.isSaved()).resolves.toBe(true);
   await waitFor(() => expect(anasEditor.text()).toBe("The harbor sleeps."));
   olasEditor.setText(passageId, "Tonight, the harbor sleeps.".replace("the", "The"));
   anasEditor.setText(passageId, "The harbor sleeps. 🌊");
@@ -401,7 +402,8 @@ test("work goes on through a broken connection", async () => {
     ...scene, nodes: [...scene.nodes, { id: added, title: "New", voiceId: null, text: "Fog", position: { x: 0, y: 0 }, options: [] }],
   }));
   line.cut();
-  await waitFor(() => expect(dis.open()).toMatchObject({ saving: "reconnecting", canEdit: true }));
+  await waitFor(() => expect(dis.open()).toMatchObject({ saving: "reconnecting", canEdit: true, unsaved: true }));
+  expect(await dis.isSaved()).toBe(false);
   dis.setText(passageId, "Typed while away. ");
   eds.setText(passageId, "Meanwhile.");
   eds.setPassage(passageId, { title: "Ed's" });
@@ -410,7 +412,7 @@ test("work goes on through a broken connection", async () => {
 
   line.mend();
   await waitFor(() => {
-    expect(dis.open().saving).toBe("saved");
+    expect(dis.open()).toMatchObject({ saving: "saved", unsaved: false });
     expect(eds.passages()).toEqual(dis.passages());
     expect(eds.passages()[0].title).toBe("Ed's");
     expect(eds.passages()[0].text).toContain("Typed while away.");
