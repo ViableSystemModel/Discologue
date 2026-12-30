@@ -110,11 +110,15 @@ export type CheckBeat = CheckResult & {
 
 export type Beat = ChoiceBeat | CheckBeat;
 
-export type Moment = {
-  at: Spot;
+/** What a playthrough's Conversations share, and what decides what's available. */
+export type State = {
   /** Only of State Variables that aren't at their default. May hold some that no longer fit. */
   values: Values;
   results: Results;
+};
+
+export type Moment = State & {
+  at: Spot;
   /** Newest first. */
   signals: ReadonlyArray<EmittedSignal>;
 };
@@ -150,18 +154,18 @@ export function goBack(play: Playthrough, index = play.path.length - 1): Playthr
 export function setValue(play: Playthrough, script: Script, variableId: string, value: StateValue): Playthrough | undefined {
   const variable = usable(script.stateVariables).find((each) => each.id === variableId);
   if (!variable || !isValueValid(value, variable)) return undefined;
-  return withValues(play, script, { ...play.values, [variableId]: value });
+  return withState(play, script, { ...play, values: { ...play.values, [variableId]: value } });
 }
 
 /** Puts every value back at its default and forgets the results, without going anywhere. */
-export const resetValues = (play: Playthrough, script: Script): Playthrough => ({ ...withValues(play, script, {}), results: {} });
+export const resetValues = (play: Playthrough, script: Script): Playthrough => withState(play, script, { values: {}, results: {} });
 
 /** What's asked already stays asked, and a Passage that arrived stays so, whatever the values are now. */
-function withValues(play: Playthrough, script: Script, values: Values): Playthrough {
+function withState(play: Playthrough, script: Script, { values, results }: State): Playthrough {
   const before = settledIn(play, script);
-  const at = settle(before, script, values);
+  const at = settle(before, script, { values, results });
   const followsEntryPoint = play.at.kind === "start" && !waitsFor(before) && !waitsFor(at);
-  return { ...play, at: followsEntryPoint ? play.at : at, values };
+  return { ...play, at: followsEntryPoint ? play.at : at, values, results };
 }
 
 const waitsFor = (at: Spot) => at.kind === "passage" && at.asks !== undefined;
@@ -261,7 +265,7 @@ const passageIn = (script: Script, id: string | undefined) => script.nodes.find(
 const resultIn = (results: ReadonlyArray<CheckResult>, check: SkillCheck): boolean | undefined =>
   results.find(({ checkId }) => checkId === check.id)?.succeeded;
 
-const settledIn = (play: Playthrough, script: Script) => settle(play.at, script, play.values);
+const settledIn = (play: Playthrough, script: Script) => settle(play.at, script, play);
 
 /**
  * Goes on for as long as that doesn't take the game: until a Skill Check needs a result, or the
@@ -270,7 +274,7 @@ const settledIn = (play: Playthrough, script: Script) => settle(play.at, script,
  * On the way from one Passage to the next, each one's own Skill Check fails at most once. Coming back
  * to it ends the Conversation, as it would otherwise go round and round.
  */
-function settle(at: Spot, script: Script, values: Values): Exclude<Spot, { kind: "start" }> {
+function settle(at: Spot, script: Script, state: State): Exclude<Spot, { kind: "start" }> {
   if (at.kind === "end") return at;
   let visit: Visit = at.kind === "start" ? { kind: "passage", id: script.startNodeId, ledHere: [], tried: [] } : at;
   const passedOver = new Set<string>();
@@ -296,7 +300,7 @@ function settle(at: Spot, script: Script, values: Values): Exclude<Spot, { kind:
       }
     }
 
-    const current = currentValues(values, script.stateVariables);
+    const current = currentValues(state.values, script.stateVariables);
     const variables = buildVariableMap(script);
     const due = passage.options.find(({ condition, check }) =>
       check?.passive && skillOf(check, script.voices) && resultIn(visit.tried, check) === undefined
@@ -346,7 +350,7 @@ export function choose(play: Playthrough, script: Script, optionId: string, now:
   const to: Spot = option.check && !option.check.passive
     ? { ...at, asks: { checkId: option.check.id, chosen: true } }
     : leadingTo(at, option.targetId, []);
-  return take(play, script, option, option.text, to, now, {
+  return take(play, play, script, option, option.text, to, now, {
     kind: "choice",
     passageId: passage.id,
     optionId,
@@ -365,7 +369,9 @@ export function answer(play: Playthrough, script: Script, checkId: string, succe
 
   const { check, skill, passage, option } = asked;
   const from = option ? option.text : passage.title;
-  const next = take(play, script, succeeded ? check.success : check.failure, from, afterResult(at, asked, succeeded), now, {
+  // Before anything it does or leads to, as Conditions can use it.
+  const state = { ...play, results: { ...play.results, [checkId]: succeeded } };
+  return take(play, state, script, succeeded ? check.success : check.failure, from, afterResult(at, asked, succeeded), now, {
     checkId,
     succeeded,
     kind: "check",
@@ -378,7 +384,6 @@ export function answer(play: Playthrough, script: Script, checkId: string, succe
     skillColor: skill.color,
     difficulty: check.difficulty,
   });
-  return { ...next, results: { ...play.results, [checkId]: succeeded } };
 }
 
 function afterResult(at: Visit, { check, option }: Asked, succeeded: boolean): Spot {
@@ -396,9 +401,10 @@ function leadingTo(from: Spot, targetId: string | null | undefined, ledHere: Rea
   return { kind: "passage", id: targetId, before, ledHere, tried: [], skipped };
 }
 
-/** Applies what a choice or a result does, and adds it to the path. */
+/** Applies what a choice or a result does to the state, and adds it to the path. */
 function take(
   play: Playthrough,
+  state: State,
   script: Script,
   { mutations, signals }: Outcome,
   from: string,
@@ -415,11 +421,12 @@ function take(
     time: now,
     from,
   }));
-  const values = { ...play.values, ...mutate(currentValues(play.values, script.stateVariables), mutations, script.stateVariables) };
+  const values = { ...state.values, ...mutate(currentValues(state.values, script.stateVariables), mutations, script.stateVariables) };
+  const { results } = state;
   return {
-    at: settle(to, script, values),
+    at: settle(to, script, { values, results }),
     values,
-    results: play.results,
+    results,
     signals: [...emitted.toReversed(), ...play.signals].slice(0, MAX_SIGNALS),
     path: [...path, { ...beat, emitted, before }],
   };
