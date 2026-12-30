@@ -240,7 +240,7 @@ pub struct Check {
     /// Attempted without anyone choosing it. A Passage's own always is.
     #[serde(default, skip_serializing_if = "is_false")]
     pub passive: bool,
-    /// It gets a Check Lock as soon as it was attempted.
+    /// It can be attempted once in a playthrough, whatever unlocks it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub once_only: bool,
     /// None unless a writer picks one.

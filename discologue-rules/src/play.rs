@@ -101,6 +101,15 @@ impl Values {
         }
     }
 
+    /// A Once Only Check that was attempted. Unlocking doesn't change that.
+    fn is_used_up(&self, check: &Check) -> bool {
+        check.once_only && self.results.contains_key(&check.id)
+    }
+
+    fn can_attempt(&self, check: &Check) -> bool {
+        !self.is_locked(&check.id) && !self.is_used_up(check)
+    }
+
     /// One that no longer fits gives way to the default.
     pub fn current<'a>(&'a self, variable: &'a StateVariable) -> &'a Value {
         self.set.get(&variable.id).filter(|value| variable.allows(value)).unwrap_or(&variable.default_value)
@@ -194,6 +203,8 @@ pub enum Obstacle {
     Condition,
     /// The Passive Check failed in this visit.
     Failed,
+    /// The Check is Once Only, and was attempted before.
+    UsedUp,
     /// The Check has a Check Lock.
     Locked,
 }
@@ -277,7 +288,7 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
                 Some(true) => {}
                 Some(false) => return Place::End(Detours { skipped: visit.skipped, went_round: true }),
                 None => {
-                    if !values.is_locked(&check.id) {
+                    if values.can_attempt(check) {
                         visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false });
                         return Place::Passage(visit);
                     }
@@ -293,7 +304,7 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
         }
 
         let due = passage.options.iter().find_map(|option| {
-            let check = option.check.as_ref().filter(|check| check.passive && !values.is_locked(&check.id))?;
+            let check = option.check.as_ref().filter(|check| check.passive && values.can_attempt(check))?;
             (is_met(option, conversation, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
         });
         match due {
@@ -406,8 +417,10 @@ fn choice<'a>(option: &'a ResponseOption, visit: &Visit, conversation: &Conversa
             Some(true) => None,
             Some(false) => Some(Obstacle::Failed),
             // It would have been attempted before the Passage arrived.
+            None if values.is_used_up(check) => Some(Obstacle::UsedUp),
             None => Some(Obstacle::Locked),
         },
+        Some(check) if values.is_used_up(check) => Some(Obstacle::UsedUp),
         Some(check) => values.is_locked(&check.id).then_some(Obstacle::Locked),
         None => None,
     };
@@ -485,10 +498,6 @@ pub fn answer(
     let asked = look(conversation, place, game, values).asked.filter(|asked| asked.check.id == check_id);
     let (Some(Asked { check, option, .. }), Place::Passage(visit)) = (asked, place) else { return Err(Refusal::Unasked) };
     values.results.insert(check.id.clone(), succeeded);
-    // Before what follows from it, which may unlock it again.
-    if check.once_only {
-        values.set_locked(&check.id, true);
-    }
     let outcome = if succeeded { &check.success } else { &check.failure };
     let with = |results: &[CheckResult]| [results, &[CheckResult { check_id: check.id.clone(), succeeded }]].concat();
     let to = match option {

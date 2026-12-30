@@ -199,7 +199,7 @@
   },
   "playthroughs": [
     {
-      "name": "locks an Active one that succeeded",
+      "name": "can't attempt an Active one again that succeeded",
       "steps": [
         {"do": "start", "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "checkLocks": {"talk-check": false}}},
         {"do": "choose", "option": "talk", "expect": {"standing": "waiting", "checkLocks": {"talk-check": false}}},
@@ -213,7 +213,7 @@
             "values": {"courage": 1},
             "results": {"talk-check": true},
             "emits": [{"name": "liked", "payload": {}}],
-            "checkLocks": {"talk-check": true},
+            "checkLocks": {"talk-check": false},
             "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "perception", "difficulty": 5}
           }
         },
@@ -227,7 +227,7 @@
       ]
     },
     {
-      "name": "locks an Active one that failed, and unlocking allows one more attempt",
+      "name": "can't attempt an Active one again that failed, also after unlocking it",
       "steps": [
         {"do": "start"},
         {"do": "choose", "option": "talk"},
@@ -239,7 +239,7 @@
             "values": {"courage": -1},
             "results": {"talk-check": false},
             "emits": [{"name": "disliked", "payload": {}}],
-            "checkLocks": {"talk-check": true}
+            "checkLocks": {"talk-check": false}
           }
         },
         {"do": "answer", "check": "spot-check", "succeeded": false},
@@ -247,68 +247,56 @@
         {
           "do": "unlock",
           "check": "talk-check",
-          "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "locked": [], "results": {"talk-check": false}}
+          "expect": {"available": ["beg", "sing", "free", "go", "enter"], "locked": ["talk"], "results": {"talk-check": false}}
         },
-        {"do": "choose", "option": "talk", "expect": {"standing": "waiting"}},
-        {
-          "do": "answer",
-          "check": "talk-check",
-          "succeeded": true,
-          "expect": {"results": {"talk-check": true}, "checkLocks": {"talk-check": true}}
-        },
-        {"do": "answer", "check": "tent-check", "succeeded": true},
-        {"do": "choose", "option": "rest", "expect": {"locked": ["talk"]}}
+        {"do": "choose", "option": "talk", "expect": {"refused": "unavailable"}},
+        {"do": "lock", "check": "talk-check"},
+        {"do": "unlock", "check": "talk-check", "expect": {"locked": ["talk"], "checkLocks": {"talk-check": false}}}
       ]
     },
     {
-      "name": "can be unlocked by its own State Mutations",
+      "name": "can be locked and unlocked until it's attempted",
+      "steps": [
+        {"do": "start"},
+        {"do": "lock", "check": "talk-check", "expect": {"locked": ["talk"], "checkLocks": {"talk-check": true}}},
+        {"do": "unlock", "check": "talk-check", "expect": {"locked": [], "checkLocks": {"talk-check": false}}},
+        {"do": "choose", "option": "talk", "expect": {"standing": "waiting"}}
+      ]
+    },
+    {
+      "name": "isn't given back by its own State Mutations",
       "steps": [
         {"do": "start"},
         {"do": "choose", "option": "beg"},
         {
           "do": "answer",
           "check": "beg-check",
-          "succeeded": false,
-          "expect": {"passage": "camp", "hidden": ["beg"], "checkLocks": {"beg-check": true}}
-        },
-        {"do": "unlock", "check": "beg-check"},
-        {"do": "choose", "option": "beg"},
-        {
-          "do": "answer",
-          "check": "beg-check",
           "succeeded": true,
-          "expect": {"passage": "camp", "hidden": [], "checkLocks": {"beg-check": false}}
+          "expect": {"passage": "camp", "hidden": ["beg"], "checkLocks": {"beg-check": false}}
         },
-        {"do": "choose", "option": "beg"},
-        {"do": "answer", "check": "beg-check", "succeeded": true, "expect": {"checkLocks": {"beg-check": false}}},
         {"do": "choose", "option": "sing"},
         {
           "do": "answer",
           "check": "sing-check",
           "succeeded": false,
-          "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "checkLocks": {"sing-check": false}}
-        },
-        {"do": "choose", "option": "sing"},
-        {"do": "answer", "check": "sing-check", "succeeded": true, "expect": {"locked": ["sing"], "checkLocks": {"sing-check": true}}}
+          "expect": {"available": ["talk", "free", "go", "enter"], "locked": ["sing"], "checkLocks": {"sing-check": false}}
+        }
       ]
     },
     {
-      "name": "can be unlocked by another Response Option",
+      "name": "isn't given back by another Response Option",
       "steps": [
         {"do": "start"},
         {"do": "choose", "option": "talk"},
         {"do": "answer", "check": "talk-check", "succeeded": false},
         {"do": "answer", "check": "spot-check", "succeeded": false},
         {"do": "choose", "option": "return"},
-        {
-          "do": "choose",
-          "option": "free",
-          "expect": {"available": ["talk", "beg", "sing", "free", "go", "enter"], "checkLocks": {"talk-check": false, "spot-check": false}}
-        }
+        {"do": "choose", "option": "free", "expect": {"available": ["beg", "sing", "free", "go", "enter"], "locked": ["talk"]}},
+        {"do": "choose", "option": "go", "expect": {"standing": "open", "passage": "path", "locked": ["spot"]}}
       ]
     },
     {
-      "name": "is only locked once it was attempted",
+      "name": "isn't used up before it's answered",
       "steps": [
         {"do": "start"},
         {"do": "choose", "option": "talk"},
@@ -343,7 +331,7 @@
             "locked": [],
             "emits": [{"name": "spotted", "payload": {}}],
             "values": {"courage": 10},
-            "checkLocks": {"spot-check": true}
+            "checkLocks": {"spot-check": false}
           }
         },
         {
@@ -362,19 +350,8 @@
         {
           "do": "unlock",
           "check": "spot-check",
-          "expect": {
-            "standing": "waiting",
-            "passage": "path",
-            "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "perception", "difficulty": 5}
-          }
-        },
-        {
-          "do": "answer",
-          "check": "spot-check",
-          "succeeded": false,
-          "expect": {"standing": "open", "locked": ["spot"], "checkLocks": {"spot-check": true}}
-        },
-        {"do": "choose", "option": "again", "expect": {"standing": "open", "locked": ["spot"], "results": {"spot-check": false}}}
+          "expect": {"standing": "open", "passage": "path", "locked": ["spot"], "results": {"spot-check": true}}
+        }
       ]
     },
     {
@@ -405,7 +382,7 @@
             "passage": "tent",
             "reachedBy": [{"check": "tent-check", "succeeded": true}],
             "emits": [{"name": "cosy", "payload": {}}],
-            "checkLocks": {"tent-check": true}
+            "checkLocks": {"tent-check": false}
           }
         },
         {"do": "choose", "option": "rest"},
@@ -420,8 +397,9 @@
         {
           "do": "choose",
           "option": "enter",
-          "expect": {"standing": "waiting", "asks": {"check": "tent-check", "name": "tent", "passive": true, "voice": "perception", "difficulty": 5}}
-        }
+          "expect": {"standing": "waiting", "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "perception", "difficulty": 5}}
+        },
+        {"do": "answer", "check": "spot-check", "succeeded": true, "expect": {"passage": "path", "reachedBy": []}}
       ]
     },
     {
@@ -440,7 +418,7 @@
             "reachedBy": [{"check": "tent-check", "succeeded": false}],
             "values": {"courage": -5},
             "emits": [{"name": "torn", "payload": {}}],
-            "checkLocks": {"tent-check": true}
+            "checkLocks": {"tent-check": false}
           }
         },
         {"do": "choose", "option": "return"},
@@ -463,7 +441,7 @@
             "standing": "open",
             "passage": "tent",
             "reachedBy": [{"check": "tent-check", "succeeded": true}],
-            "checkLocks": {"tent-check": true}
+            "results": {"tent-check": true}
           }
         },
         {"do": "choose", "option": "rest"},
@@ -492,7 +470,7 @@
           "expect": {
             "standing": "waiting",
             "asks": {"check": "maze-2-check", "name": "maze_2", "passive": true, "voice": "perception", "difficulty": 5},
-            "checkLocks": {"maze-1-check": true}
+            "checkLocks": {"maze-1-check": false}
           }
         },
         {
@@ -504,7 +482,7 @@
       ]
     },
     {
-      "name": "ends when the second time round is all locked",
+      "name": "ends when the second time round is all used up",
       "steps": [
         {"do": "start"},
         {"do": "startAt", "passage": "maze-1"},
@@ -528,8 +506,8 @@
         {"do": "start"},
         {"do": "choose", "option": "beg"},
         {"do": "answer", "check": "beg-check", "succeeded": false},
-        {"do": "startAgain", "expect": {"hidden": ["beg"], "checkLocks": {"beg-check": true}}},
-        {"do": "start", "expect": {"hidden": [], "checkLocks": {"beg-check": false}, "results": {"beg-check": null}}}
+        {"do": "startAgain", "expect": {"hidden": ["beg"], "results": {"beg-check": false}}},
+        {"do": "start", "expect": {"hidden": [], "results": {"beg-check": null}}}
       ]
     }
   ]

@@ -259,7 +259,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           <Show when={skipped().length > 0}>
             <p class="flex items-start gap-1.5 text-sm text-psyche-400">
               <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>Went where failure leads without asking, as {skipped().length === 1 ? "this Check is" : "these Checks are"} locked: {skipped().join(", ")}</span>
+              <span>Went where failure leads without asking, as {skipped().length === 1 ? "this Check" : "these Checks"} can’t be attempted: {skipped().join(", ")}</span>
             </p>
           </Show>
           {/* What was said before it is in the transcript already */}

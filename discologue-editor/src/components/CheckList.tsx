@@ -17,12 +17,13 @@ export function CheckList(props: CheckListProps) {
       <For each={checksOf(props.graph.nodes)} keyed={(check) => check.id}>
         {(check) => {
           const isLocked = () => props.state.locked.includes(check().id);
+          const result = () => props.state.results[check().id];
           return (
             <li class="flex items-center gap-2 px-3 py-2">
               <div class="min-w-0 flex-1">
                 <p class="truncate font-mono text-sm text-bone-100" title={check().name}>{check().name}</p>
                 <p class="truncate text-sm text-bone-400">
-                  {[voiceOf(check(), props.graph.voices)?.name, CHECK_OUTCOME_LABELS[outcomeOf(props.state.results[check().id])]].filter(Boolean).join(" · ")}
+                  {[voiceOf(check(), props.graph.voices)?.name, CHECK_OUTCOME_LABELS[outcomeOf(result())], check().onceOnly && (result() === undefined ? "Once Only" : "Used up")].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <button

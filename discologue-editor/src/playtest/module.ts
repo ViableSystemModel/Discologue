@@ -21,7 +21,7 @@ export type Step =
   | { do: "start" };
 
 /** What's in the way of a Response Option. */
-export type Obstacle = "condition" | "failed" | "locked";
+export type Obstacle = "condition" | "failed" | "usedUp" | "locked";
 
 export type Seen = {
   /** Where that leads: until a Check needs a result, or the Passage arrives. */
