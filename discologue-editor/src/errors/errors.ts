@@ -22,24 +22,46 @@ export const alsoLogTo = (logger: Logger.Logger<unknown, void> | undefined) => {
 const toConsole = Logger.consolePretty();
 /** The same error can come by several times: when Effect throws it, and when the page then catches it. */
 const known = new WeakSet<object>();
+/** Strings and such look the same each time, so only what comes by right after is taken for the same error. */
+const justSeen = new Set<unknown>();
+const MOMENT_MS = 100;
 
 const isNews = (reason: Cause.Reason<unknown>) => {
   if (Cause.isInterruptReason(reason)) return false;
   const error = errorIn(reason);
-  if (!Predicate.isObjectKeyword(error)) return true;
-  if (known.has(error)) return false;
-  known.add(error);
+  if (Predicate.isObjectKeyword(error)) {
+    if (known.has(error)) return false;
+    known.add(error);
+    return true;
+  }
+  if (justSeen.has(error)) return false;
+  justSeen.add(error);
+  setTimeout(() => justSeen.delete(error), MOMENT_MS);
   return true;
 };
 
-const loggers = new Set([Logger.make<unknown, void>((entry) => {
-  let { cause } = entry;
-  if (cause.reasons.length > 0 && LogLevel.isGreaterThanOrEqualTo(entry.logLevel, "Error")) {
-    cause = Cause.fromReasons(cause.reasons.filter(isNews));
-    if (cause.reasons.length === 0) return;
+/** So that one logger that fails doesn't keep the others from hearing of something. */
+function pass(entry: Logger.Options<unknown>, logger: Logger.Logger<unknown, void>) {
+  try {
+    logger.log(entry);
+  } catch (error) {
+    console.error("A logger failed:", error);
   }
-  destination?.log({ ...entry, cause });
-  toConsole.log({ ...entry, cause });
+}
+
+const loggers = new Set([Logger.make<unknown, void>((entry) => {
+  if (entry.cause.reasons.length === 0 || LogLevel.isLessThan(entry.logLevel, "Error")) {
+    pass(entry, toConsole);
+    if (destination) pass(entry, destination);
+    return;
+  }
+  const news = Cause.fromReasons(entry.cause.reasons.filter(isNews));
+  // With a message, there's something new to read even when the error itself isn't.
+  const hasMessage = !Array.isArray(entry.message) || entry.message.length > 0;
+  if (hasMessage) pass(entry, toConsole);
+  if (news.reasons.length === 0) return;
+  if (!hasMessage) pass({ ...entry, cause: news }, toConsole);
+  if (destination) pass({ ...entry, cause: news }, destination);
 })]);
 
 function reportCause(cause: Cause.Cause<unknown>) {
@@ -77,7 +99,8 @@ export function reportUncaught(page: Window) {
 
 /**
  * Reports how work ended when nobody in Effect is waiting for it, as nobody would hear of it
- * otherwise. If someone is, it's theirs to handle, and it's reported if that fails too.
+ * otherwise. If someone is, a failure is theirs to handle, and it's reported if that fails too.
+ * Defects are always reported: they're bugs, and a race that someone else wins drops them.
  */
 function createWatcher(): Supervisor.Supervisor {
   const waits = new Map<Fiber.Fiber<unknown, unknown>, object>();
@@ -88,14 +111,19 @@ function createWatcher(): Supervisor.Supervisor {
     onBlock: (fiber, on) => { if (on) waits.set(fiber, on); },
     onUnblock: (fiber) => { waits.delete(fiber); },
     onEnd: (fiber, exit) => {
-      if (Exit.isSuccess(exit) || isAwaited(fiber)) return;
+      if (Exit.isSuccess(exit)) return;
+      const lost = isAwaited(fiber) ? exit.cause.reasons.filter(Cause.isDieReason) : exit.cause.reasons;
       // Effect doesn't allow running anything from here.
-      queueMicrotask(() => reportCause(exit.cause));
+      queueMicrotask(() => reportCause(Cause.fromReasons(lost)));
     },
   };
 }
 
-/** Runs Effect services for code that isn't written with Effect. Reports everything that fails in it. */
+/**
+ * Runs Effect services for code that isn't written with Effect, and reports what goes wrong in it:
+ * every defect, and failures that nothing in Effect is waiting for. A failure on the losing side of
+ * a race isn't reported, so log it there if it matters.
+ */
 export function startRuntime<Services, E>(services: Layer.Layer<Services, E>) {
   const reporting = Layer.mergeAll(
     Layer.succeed(Logger.CurrentLoggers, loggers),

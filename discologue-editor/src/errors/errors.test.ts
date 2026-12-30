@@ -88,6 +88,38 @@ describe("work in Effect", () => {
     await settle();
     expect(errors).toEqual([failure]);
   });
+
+  it("logs what's said about an error that was already reported", () => {
+    const failure = lost();
+    report(failure);
+    const logged = vi.mocked(console.log);
+    logged.mockClear();
+    startRuntime(Layer.empty).runSync(Effect.logError("Saving failed", Cause.fail(failure)));
+    expect(logged.mock.calls.join()).toContain("Saving failed");
+    expect(errors).toEqual([failure]);
+  });
+
+  it("reports a string once, and again when it comes back later", async () => {
+    const runtime = startRuntime(Layer.empty);
+    const fail = guard(() => runtime.runPromise(Effect.sleep(1).pipe(Effect.andThen(Effect.fail(TEXT)))));
+    fail();
+    await settle();
+    expect(errors).toEqual([TEXT]);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    fail();
+    await settle();
+    expect(errors).toEqual([TEXT, TEXT]);
+  });
+
+  it("reports a defect that a race drops, and one that fails everything only once", async () => {
+    const runtime = startRuntime(Layer.empty);
+    const [dropped, all] = [broken(), broken()];
+    const breaks = (defect: Error) => Effect.sleep(1).pipe(Effect.andThen(Effect.die(defect)));
+    await runtime.runPromise(Effect.race(breaks(dropped), Effect.sleep(3)));
+    await runtime.runPromiseExit(Effect.forEach([1, 2], () => breaks(all), { concurrency: 2 }));
+    await settle();
+    expect(errors).toEqual([dropped, all]);
+  });
 });
 
 describe("code called from outside Effect", () => {
@@ -102,6 +134,13 @@ describe("code called from outside Effect", () => {
     await settle();
     await settle();
     expect(errors).toEqual([now, later]);
+  });
+
+  it("logs to the console even when passing it on fails", () => {
+    alsoLogTo(Logger.make(() => { throw new Error("broken logger"); }));
+    expect(() => report(new Error("the original"))).not.toThrow();
+    expect(vi.mocked(console.log).mock.calls.join()).toContain("the original");
+    expect(vi.mocked(console.error).mock.calls.join()).toContain("broken logger");
   });
 
   it("only logs what's expected", () => {
@@ -151,7 +190,7 @@ describe("what leaves the browser", () => {
     expect(sent()).toEqual([{
       api_key: "phc_key",
       event: "$exception",
-      distinct_id: expect.stringMatching(/^[\da-f-]{36}$/),
+      distinct_id: expect.stringMatching(/^[\da-f]{32}$/),
       properties: {
         $exception_list: [
           { type: "TypeError", stacktrace: { type: "raw", frames: [
@@ -177,6 +216,32 @@ describe("what leaves the browser", () => {
     expect(JSON.stringify(sent())).not.toMatch(/Mara|harbor/);
   });
 
+  it("has nothing of a message that was changed later", () => {
+    const call = `    at Mara (${SITE}/assets/TheKillerIsMara.js:1:2)`;
+    const real = `    at ${SITE}/assets/app.js:1:2`;
+    const changed = (before: string, now: string) => report(withStack(new Error(now), `Error: ${before}`, real));
+    changed(`${TEXT}\n${call}`, "Couldn't save.");
+    changed(`${TEXT}\n${call}`, "");
+    changed(`${TEXT}\n${call}\nand so on`, TEXT);
+    changed(`Mara@${SITE}/assets/TheKillerIsMara.js:1:2`, "Couldn't save.");
+    report(withStack(new Error("Couldn't save."), `Error: Mara@${SITE}/assets/TheKillerIsMara.js:1:2`));
+    expect(sent().length).toBeGreaterThan(0);
+    for (const { properties } of sent()) expect(properties.$exception_list).toEqual([{ type: "Error" }]);
+  });
+
+  it("has where an error without a message was made", () => {
+    for (const header of ["Error", "Error: "]) report(withStack(new Error(), header, `    at ${SITE}/assets/app.js:1:2`));
+    for (const { properties } of sent()) expect(properties.$exception_list[0].stacktrace.frames).toHaveLength(1);
+  });
+
+  it("works without what older browsers and plain HTTP don't have", () => {
+    vi.stubGlobal("URL", class extends URL { static override canParse = undefined as never; });
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    alsoLogTo(createPostHogLogger({ key: "phc_key", host: "https://posthog.example" }));
+    report(withStack(new Error("s"), "Error: s", `    at ${SITE}/assets/app.js:1:2`));
+    expect(sent()[0].properties.$exception_list[0].stacktrace.frames).toHaveLength(1);
+  });
+
   it("understands the stack traces of Firefox and Safari", () => {
     report(withStack(new Error("s"), `say@${SITE}/assets/app.js:3:40`, `@${SITE}/invites/${TOKEN}:1:2`, `${SITE}/assets/app.js:5:6`));
     expect(sent()[0].properties.$exception_list[0].stacktrace.frames).toMatchObject([{ lineno: 5, colno: 6 }, { lineno: 3, colno: 40 }]);
@@ -185,11 +250,11 @@ describe("what leaves the browser", () => {
 
   it("has no names, whatever is thrown", () => {
     class VoiceMissing extends Schema.TaggedError<VoiceMissing>()("VoiceMissing", { name: Schema.String }) {}
-    for (const thrown of ["Mara", { name: "Mara" }, { _tag: "Mara Venn" }, null, new VoiceMissing({ name: "Mara" }), Object.assign(new Error(), { name: "Mara" })]) {
+    for (const thrown of ["Mara", { name: "Mara" }, { _tag: "Mara" }, Object.assign(new Error(), { _tag: "Mara" }), null, new VoiceMissing({ name: "Mara" }), Object.assign(new Error(), { name: "Mara" })]) {
       report(thrown);
     }
     expect(sent().map(({ properties }) => properties.$exception_list[0].type))
-      .toEqual(["string", "object", "Error", "object", "VoiceMissing", "Error"]);
+      .toEqual(["string", "object", "object", "Error", "object", "VoiceMissing", "Error"]);
     expect(JSON.stringify(sent())).not.toContain("Mara");
   });
 

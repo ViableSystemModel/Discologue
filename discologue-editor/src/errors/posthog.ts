@@ -10,7 +10,8 @@ const MAX_REPEATS = 5;
  */
 export function createPostHogLogger(to: { key: string; host: string }) {
   // Only says which errors came from the same visit. Nobody can be recognized by it.
-  const visit = crypto.randomUUID();
+  const visit = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const address = new URL("/i/v0/e/", to.host);
   const sent = new Map<string, number>();
 
   const send = (error: unknown) => {
@@ -21,7 +22,7 @@ export function createPostHogLogger(to: { key: string; host: string }) {
         stacktrace: {
           type: "raw",
           // PostHog wants the last call at the end.
-          frames: frames.toReversed().map(({ file, line, column }) => ({
+          frames: [...frames].reverse().map(({ file, line, column }) => ({
             platform: "web:javascript", function: "?", filename: file, lineno: line, colno: column, in_app: true,
             chunk_id: chunks.get(file),
           })),
@@ -34,7 +35,7 @@ export function createPostHogLogger(to: { key: string; host: string }) {
     if (times >= MAX_REPEATS) return;
     sent.set(kind, times + 1);
 
-    void fetch(new URL("/i/v0/e/", to.host), {
+    void fetch(address, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

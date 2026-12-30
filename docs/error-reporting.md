@@ -42,7 +42,7 @@ Messages are never sent, as they can contain what someone wrote. Neither is the 
 
 `src/errors/errors.ts` has everything for this:
 
-- `startRuntime` runs Effect services. What fails in it is reported, also in work that's left to run, unless something in Effect is waiting for the result.
+- `startRuntime` runs Effect services. Every defect in it is reported, also in work that's left to run. So is every failure, unless something in Effect is waiting for the result, which then has to handle it. `Effect.race` drops failures of the side that loses, so log them there if they matter.
 - `Effect.logError` with a Cause reports it too, for what's handled but shouldn't happen.
 - `guard` goes around what others call: callbacks of SpacetimeDB, timers and event handlers.
 - `report` is for errors that are caught with `catch`.
