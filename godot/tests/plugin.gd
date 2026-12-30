@@ -842,6 +842,9 @@ func test_saved_games_that_no_longer_fit() -> void:
 	bad.call({"values": []})
 	bad.call({"check_results": {"30": "yes"}})
 	bad.call({"locked_checks": {"30": true}})
+	bad.call({"locked_checks": null})
+	bad.call({"locked_checks": ["30", null]})
+	bad.call({"locked_checks": [30.0]})
 	bad.call({"conversations": {"10": "gate"}})
 	bad.call({"conversations": {"10": {"passage": "gate", "tried": [{"check": "30"}]}}})
 	bad.call({"conversations": {"10": {"passage": "gate", "on_the_way": "yes"}}})
@@ -879,6 +882,14 @@ func test_saved_games_from_before_skill_checks() -> void:
 	expect(Discologue.load_data({"version": 1, "values": {TRUST: 7}, "conversations": {"10": "after"}}), true, "loaded")
 	expect([Discologue.get_value(TRUST), Discologue.get_run(GATE).passage.id], [7.0, "after"], "goes on")
 	expect(locked_checks(), [], "nothing is locked")
+
+
+func test_saved_games_from_before_check_locks() -> void:
+	Discologue.lock_check(FORCE_DOOR)
+	var saved := {"version": 2, "values": {TRUST: 3}, "check_results": {FORCE_DOOR: false}, "conversations": {"10": {"passage": "door"}}}
+	expect(Discologue.load_data(saved), true, "loaded")
+	expect([Discologue.get_value(TRUST), Discologue.get_check_result(FORCE_DOOR)], [3.0, false], "what it has")
+	expect([locked_checks(), available(Discologue.get_run(GATE).passage)], [[], ["force"]], "nothing is locked")
 
 
 func test_a_signal_can_send_the_conversation_elsewhere() -> void:

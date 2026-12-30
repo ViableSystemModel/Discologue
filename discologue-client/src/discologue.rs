@@ -463,8 +463,12 @@ fn parse(data: &VarDictionary) -> Option<(Values, Vec<(String, Place)>)> {
     let values = part("values")?.into_iter().map(|(id, value)| Some((id, from_variant(&value)?)));
     let results = if is_first { vec![] } else { part("check_results")? };
     let results = results.into_iter().map(|(id, succeeded)| Some((id, succeeded.try_to::<bool>().ok()?)));
-    let locked = if is_first { VarArray::new() } else { data.get("locked_checks")?.try_to::<VarArray>().ok()? };
-    let locked = locked.iter_shared().map(|id| id.stringify().to_string());
+    // Not in saved games from before there were Check Locks.
+    let locked = match data.get("locked_checks") {
+        Some(locked) => locked.try_to::<VarArray>().ok()?.iter_shared().map(|id| id.try_to::<GString>().ok()).collect::<Option<Vec<_>>>()?,
+        None => vec![],
+    };
+    let locked = locked.iter().map(GString::to_string);
     let places = part("conversations")?.into_iter().map(|(id, place)| {
         let place = if is_first {
             Visit { passage_id: place.stringify().to_string(), arrived: true, ..Visit::default() }
