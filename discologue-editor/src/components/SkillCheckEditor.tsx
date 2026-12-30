@@ -2,7 +2,7 @@ import { For, Match, Show, Switch } from "solid-js";
 import { AlertTriangle, Check, Dices, Trash2, X } from "@lucide/solid";
 import type { Place, Presence } from "~/backend/conversation";
 import {
-  type ConversationGraph, type Outcome, type PassageNode, type ResponseOption, type SkillCheck, type VariableMap, skillOf, usable, voiceLabel,
+  type ConversationGraph, type Outcome, type PassageNode, type References, type ResponseOption, type SkillCheck, skillOf, usable, voiceLabel,
 } from "~/domain/schema";
 import { MAX_CHECK_NAME_LENGTH, checkNames, freeName, nameInCode, newCheck } from "~/domain/skill-checks";
 import { ChoiceBar } from "./ChoiceBar";
@@ -16,7 +16,7 @@ interface SkillCheckEditorProps {
   passage: PassageNode;
   /** The one that it's on. Without one, it's the Passage's own. */
   option?: ResponseOption;
-  variables: VariableMap;
+  known: References;
   onChange: (update: (check: SkillCheck | undefined) => SkillCheck | undefined) => void;
   /** For the rest of the Response Option. */
   onOptionChange?: (change: Partial<ResponseOption>) => void;
@@ -91,7 +91,7 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
         <PresenceField place={props.placeOf(`${prefix}/state`)} presence={props.presence} onPlace={props.onPlace}>
           <MutationEditor
             mutations={value().mutations}
-            variables={props.variables}
+            known={props.known}
             onChange={(update) => changeOutcome(({ mutations }) => ({ mutations: update(mutations) }))}
           />
         </PresenceField>
@@ -228,6 +228,28 @@ export function SkillCheckEditor(props: SkillCheckEditorProps) {
                   />
                 </label>
               </PresenceField>
+              <PresenceField place={props.placeOf("check/once")} presence={props.presence} onPlace={props.onPlace}>
+                <label class="flex items-start gap-2 py-1 font-mono text-sm text-bone-200 pointer-coarse:min-h-10">
+                  <input
+                    type="checkbox"
+                    class="mt-1"
+                    checked={check().onceOnly ?? false}
+                    onChange={(e) => change({ onceOnly: e.currentTarget.checked || undefined })}
+                  />
+                  <span>
+                    Once Only
+                    <span class="block font-sans text-bone-400">Locks after one attempt, until something unlocks it.</span>
+                  </span>
+                </label>
+              </PresenceField>
+              <Show when={check().onceOnly && check().passive}>
+                <p class="flex items-start gap-1.5 text-sm text-brass-400">
+                  <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {props.option
+                    ? "This is Passive, so players may use up its only attempt without knowing. From the next visit on, they can’t choose the option, even if it succeeded."
+                    : "This is Passive, so players may use up its only attempt without knowing. From then on, they go where failure leads and don’t see this Passage again, even if it succeeded."}
+                </p>
+              </Show>
               {outcome("success", "won", () => check().success)}
               {outcome("failure", "lost", () => check().failure)}
             </div>

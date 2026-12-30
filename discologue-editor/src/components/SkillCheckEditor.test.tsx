@@ -2,7 +2,7 @@
 import { render } from "@solidjs/web";
 import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { type ConversationGraph, type ResponseOption, type SkillCheck, buildVariableMap } from "~/domain/schema";
+import { type ConversationGraph, type ResponseOption, type SkillCheck, buildReferences } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { SkillCheckEditor } from "./SkillCheckEditor";
 
@@ -46,7 +46,7 @@ beforeEach(() => {
   flush();
   stop = render(() => (
     <SkillCheckEditor
-      {...shared} graph={graph()} passage={graph().nodes[0]} option={option()} variables={buildVariableMap(graph())}
+      {...shared} graph={graph()} passage={graph().nodes[0]} option={option()} known={buildReferences(graph())}
       onChange={(update) => { setOption({ ...option(), check: update(option().check) }); }}
       onOptionChange={(change) => { setOption({ ...option(), ...change }); }}
     />
@@ -58,7 +58,7 @@ const showOwn = () => {
   stop();
   stop = render(() => (
     <SkillCheckEditor
-      {...shared} graph={graph()} passage={graph().nodes[0]} variables={buildVariableMap(graph())}
+      {...shared} graph={graph()} passage={graph().nodes[0]} known={buildReferences(graph())}
       onChange={(update) => { setOwn(update(own())); }}
     />
   ), document.body);
@@ -125,6 +125,40 @@ it("becomes Passive and Active again without losing anything", () => {
   expect(text()).toContain("which is Hidden.");
   press("Active");
   expect(option()).toEqual({ ...active, hideWhenUnmet: true, check: { ...active.check, passive: undefined } });
+});
+
+it("can be Once Only, and says what that means for a Passive one", () => {
+  press("+ skill check");
+  const once = () => field<HTMLInputElement>("Once Only");
+  expect(once().checked).toBe(false);
+  once().click();
+  flush();
+  expect(option().check).toMatchObject({ onceOnly: true });
+  expect(text()).not.toContain("without knowing");
+  press("Passive");
+  expect(text()).toContain("players may use up its only attempt without knowing");
+  expect(once().checked).toBe(true);
+  once().click();
+  flush();
+  expect(option().check!.onceOnly).toBeUndefined();
+  expect(text()).not.toContain("without knowing");
+});
+
+it("locks and unlocks Skill Checks as easily as it sets State Variables", () => {
+  press("+ skill check");
+  const success = () => find("[aria-label=Success]");
+  const picker = () => success().querySelector<HTMLSelectElement>("[aria-label='State Variable or Skill Check']")!;
+  const pick = (name: string) => fill(picker(), [...picker().options].find((each) => each.text.startsWith(name))!.value, "change");
+  const mutations = () => option().check!.success.mutations;
+  press("+ state", success());
+  const [{ id }] = mutations();
+  pick("talk_your_way_in");
+  expect(mutations()).toEqual([{ id, checkId: option().check!.id, op: "lock" }]);
+  expect(picker().selectedOptions[0].text).toBe("talk_your_way_in (no skill)");
+  fill(success().querySelector<HTMLSelectElement>("[aria-label='What it does to the Skill Check']")!, "unlock", "change");
+  expect(mutations()).toEqual([{ id, checkId: option().check!.id, op: "unlock" }]);
+  pick("trust");
+  expect(mutations()).toEqual([{ id, variableId: "1", op: "set", value: 0 }]);
 });
 
 it("asks where failure leads on a Passage, until someone chooses", () => {

@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { render } from "@solidjs/web";
-import { flush } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { expect, it, vi } from "vitest";
 import type { ConversationGraph, ResponseOption, SkillCheck } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { DEFAULT_BINDINGS } from "~/input/bindings";
-import { BEGINNING, type Playthrough, answer, choose, look } from "~/playtest/rules";
+import { BEGINNING, type Playthrough, answer, choose, look, setLocked } from "~/playtest/rules";
 import { PlaytestPanel } from "./PlaytestPanel";
 
 // Its thousands of files take seconds to load, and no icon is drawn here.
@@ -28,7 +28,7 @@ it("says how a Skill Check went as the button says", () => {
   const stop = render(() => (
     <PlaytestPanel
       graph={graph} path={play.path} now={look(play, graph)} bindings={DEFAULT_BINDINGS}
-      onChoose={() => {}} onAnswer={(...answer) => answers.push(answer)} onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
+      onChoose={() => {}} onAnswer={(...answer) => answers.push(answer)} onSetLocked={() => {}} onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
     />
   ), document.body);
   flush();
@@ -55,7 +55,7 @@ it("says what a Passive Skill Check decides, and what became of it", () => {
     const stop = render(() => (
       <PlaytestPanel
         graph={graph} path={play.path} now={look(play, graph)} bindings={DEFAULT_BINDINGS}
-        onChoose={() => {}} onAnswer={() => {}} onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
+        onChoose={() => {}} onAnswer={() => {}} onSetLocked={() => {}} onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
       />
     ), document.body);
     flush();
@@ -72,4 +72,44 @@ it("says what a Passive Skill Check decides, and what became of it", () => {
   expect(shown(["enter", true])).toContain("1: Successbefore “Gate”");
   expect(shown(["enter", true], ["notice", false])).toContain("Locked: its Skill Check failed");
   expect(shown(["enter", false])).toContain("Failure led round to a Skill Check that had failed already");
+});
+
+it("shows which Skill Checks are locked, and unlocks and locks them", () => {
+  const check = (id: string, change: Partial<SkillCheck> = {}): SkillCheck =>
+    ({ id, name: id, skillId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: "a", ...change });
+  const graph: ConversationGraph = {
+    ...EMPTY_GRAPH, startNodeId: "cellar", voices,
+    nodes: [
+      { id: "cellar", title: "Cellar", ...at, check: check("enter", { passive: true }), options: [] },
+      { id: "a", title: "Gate", ...at, options: [{ id: "o", text: "Go", targetId: null, ...nothing, check: check("sway") }, { id: "p", text: "Leave", targetId: null, ...nothing }] },
+    ],
+  };
+  const [play, setPlay] = createSignal<Playthrough>({ ...BEGINNING, locked: ["enter", "sway"] });
+  const stop = render(() => (
+    <PlaytestPanel
+      graph={graph} path={play().path} now={look(play(), graph)} bindings={DEFAULT_BINDINGS}
+      onChoose={() => {}} onAnswer={() => {}} onSetLocked={(id, locked) => { setPlay((now) => setLocked(now, graph, id, locked)); }}
+      onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
+    />
+  ), document.body);
+  flush();
+  const text = () => document.body.textContent!;
+  const button = (name: string) =>
+    [...document.querySelectorAll("button")].find((each) => (each.getAttribute("aria-label") ?? each.textContent)?.trim() === name)!;
+  const press = (name: string) => { button(name).click(); flush(); };
+  expect(text()).toContain("this Skill Check is locked: enter");
+  expect(text()).toContain("Locked: its Skill Check is locked");
+
+  press("Unlock the Skill Check sway");
+  expect(look(play(), graph).choices[0].availability.passed).toBe(true);
+  expect(button("Unlock the Skill Check sway")).toBeUndefined();
+
+  press("1 locked");
+  expect(text()).toContain("Logic · not attempted");
+  expect(["enter", "sway"].map((name) => button(`Check Lock of ${name}`).getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+  press("Check Lock of sway");
+  press("Check Lock of enter");
+  expect(play().locked).toEqual(["sway"]);
+  expect(text()).toContain("Locked: its Skill Check is locked");
+  stop();
 });

@@ -32,7 +32,7 @@ import {
   type ResponseOption,
   type SkillCheck,
   type Voice,
-  buildVariableMap,
+  buildReferences,
   formatCondition,
   formatMutationSummary,
   skillOf,
@@ -115,7 +115,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
     return map;
   });
 
-  const variables = createMemo(() => buildVariableMap(props.graph));
+  const known = createMemo(() => buildReferences(props.graph));
 
   const nodeMap = createMemo(() => {
     const map = new Map<string, PassageNode>();
@@ -569,11 +569,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   class={`inline-flex max-w-[320px] items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm ${
                     skill() ? "border-bone-200/45 bg-bone-100/[0.07] text-bone-100" : "border-vermilion-400/45 bg-vermilion-500/14 text-vermilion-400"
                   }`}
-                  title={`${check().passive ? "Passive " : ""}Skill Check: ${check().name}${passive()}`}
+                  title={`${check().passive ? "Passive " : ""}Skill Check: ${check().name}${check().onceOnly ? ", Once Only" : ""}${passive()}`}
                 >
                   <Dices class="h-3.5 w-3.5 shrink-0" />
                   <span class="truncate">{skill()?.name ?? "No skill"}</span>
                   <span class="shrink-0">· {check().difficulty}</span>
+                  <Show when={check().onceOnly}><span class="shrink-0">· Once</span></Show>
                   <Show when={check().passive}>
                     <span class="shrink-0">· Passive</span>
                     <Show when={option}>
@@ -743,12 +744,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   <Show when={option().condition}>
                                     <span
                                       class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-psyche-400/40 bg-psyche-400/14 px-1.5 py-0.5 font-mono text-sm text-psyche-400"
-                                      title={`IF ${formatCondition(option().condition, variables())}, otherwise ${option().hideWhenUnmet ? "hidden" : "locked"}`}
+                                      title={`IF ${formatCondition(option().condition, known())}, otherwise ${option().hideWhenUnmet ? "hidden" : "locked"}`}
                                     >
                                       <Show when={option().hideWhenUnmet} fallback={<Filter class="h-3 w-3 shrink-0" />}>
                                         <EyeOff class="h-3 w-3 shrink-0" />
                                       </Show>
-                                      <span class="truncate">{formatCondition(option().condition, variables())}</span>
+                                      <span class="truncate">{formatCondition(option().condition, known())}</span>
                                     </span>
                                   </Show>
                                   <Show when={option().toneTag}>
@@ -760,7 +761,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                     {(m) => (
                                       <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
                                         <Database class="h-3 w-3 shrink-0" />
-                                        <span class="truncate">{formatMutationSummary(m(), variables())}</span>
+                                        <span class="truncate">{formatMutationSummary(m(), known())}</span>
                                       </span>
                                     )}
                                   </For>
