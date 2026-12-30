@@ -766,6 +766,37 @@
       ]
     },
     {
+      "name": "asks when a saved game was already at the Passage before its Response Options had any",
+      "steps": [
+        {"do": "start"},
+        {
+          "do": "loadOld",
+          "passage": "room",
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "skill": "perception", "difficulty": 5}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "clue-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "waiting",
+            "passage": "room",
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "skill": "perception", "difficulty": 6}
+          }
+        },
+        {
+          "do": "answer",
+          "check": "smell-check",
+          "succeeded": true,
+          "expect": {"standing": "open", "passage": "room", "reachedBy": [], "asks": null}
+        }
+      ]
+    },
+    {
       "name": "forgets what it asked for when it starts again or goes straight to a Passage",
       "steps": [
         {"do": "start"},

@@ -15,6 +15,7 @@ Each file has a `scene`, in the format the editor exports, and `playthroughs` wi
 | `set` | `variable`, `value` | The game changes a State Variable by itself. |
 | `answer` | `check`, `succeeded` | The game says how a Skill Check went. |
 | `reload` | | The game is saved, and then loaded again. |
+| `loadOld` | `passage` | The game loads a saved game from before there were Skill Checks, which was at this Passage. Values stay as they are, and results are forgotten. |
 
 ## What to expect
 

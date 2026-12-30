@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, answer, choose, look, settle};
+use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, choose, look, settle};
 use serde::Deserialize;
 use serde::de::Deserializer;
 
@@ -46,6 +46,7 @@ enum Action {
     Set,
     Answer,
     Reload,
+    LoadOld,
 }
 
 #[derive(Default, Deserialize)]
@@ -152,6 +153,11 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
                 let set: Vec<_> = values.saved().map(|(id, value)| (id.to_string(), value.clone())).collect();
                 let results: Vec<_> = values.saved_results().map(|(id, succeeded)| (id.to_string(), succeeded)).collect();
                 values = Values::restore(set, results);
+            }
+            Action::LoadOld => {
+                let set: Vec<_> = values.saved().map(|(id, value)| (id.to_string(), value.clone())).collect();
+                values = Values::restore(set, []);
+                place = Place::Passage(Visit { passage_id: step.passage.clone().unwrap(), arrived: true, ..Visit::default() });
             }
             Action::Set => {
                 let variable = game.variable(step.variable.as_ref().unwrap());

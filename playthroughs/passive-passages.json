@@ -964,6 +964,37 @@
       ]
     },
     {
+      "name": "doesn't ask when a saved game was already at the Passage before it had one",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "door-check", "succeeded": false},
+        {
+          "do": "loadOld",
+          "passage": "door",
+          "expect": {
+            "standing": "open",
+            "passage": "door",
+            "reachedBy": [],
+            "asks": null,
+            "available": ["enter", "round"],
+            "values": {"trust": 0},
+            "results": {"door-check": null}
+          }
+        },
+        {"do": "reload", "expect": {"standing": "open", "passage": "door", "asks": null}},
+        {"do": "choose", "option": "round"},
+        {
+          "do": "choose",
+          "option": "knock",
+          "expect": {
+            "standing": "waiting",
+            "passage": "yard",
+            "asks": {"check": "door-check", "name": "door", "passive": true, "skill": "perception", "difficulty": 7}
+          }
+        }
+      ]
+    },
+    {
       "name": "begins anew when it starts again or goes straight to a Passage",
       "steps": [
         {"do": "start"},

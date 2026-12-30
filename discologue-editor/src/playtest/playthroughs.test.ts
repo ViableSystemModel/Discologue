@@ -9,7 +9,7 @@ const PlaythroughFile = Schema.Struct({
   playthroughs: Schema.Array(Schema.Struct({
     name: Schema.String,
     steps: Schema.Array(Schema.Struct({
-      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "answer", "set", "reload"]),
+      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "answer", "set", "reload", "loadOld"]),
       passage: Schema.optional(Schema.String),
       option: Schema.optional(Schema.String),
       variable: Schema.optional(Schema.String),
@@ -56,6 +56,7 @@ function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refu
     case "set": return setValue(play, scene, step.variable!, step.value!) ?? { refused: "value" };
     // The playtest is never saved, but it does have to consist of plain data.
     case "reload": return JSON.parse(JSON.stringify(play));
+    case "loadOld": return { ...play, at: { kind: "passage", id: step.passage!, arrived: true, ledHere: [], tried: [] }, results: {}, path: [] };
   }
 }
 
