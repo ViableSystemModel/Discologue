@@ -9,7 +9,9 @@ export type Account =
   | { status: "signed-out" }
   /** Signed in, but Clerk couldn't give us a token to show the server. */
   | { status: "failed" }
-  | { status: "signed-in"; token: string };
+  | { status: "signed-in" };
+
+export const NOT_CONFIRMED = "Could not confirm your sign-in. Reload the page to try again.";
 
 /** Who is signed in, once Clerk knows. */
 export function useAccount() {
@@ -22,7 +24,7 @@ export function useAccount() {
     if (!auth.isSignedIn()) return { status: "signed-out" };
     const current = token();
     if (current === undefined) return { status: "loading" };
-    return current === null ? { status: "failed" } : { status: "signed-in", token: current };
+    return current === null ? { status: "failed" } : { status: "signed-in" };
   }, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
 
   // Not their email address: other Developers see this.
@@ -34,7 +36,7 @@ export function useAccount() {
     };
   }, { equals: (a, b) => a.displayName === b.displayName && a.imageUrl === b.imageUrl });
 
-  /** For reconnecting after a while, as each token only works for a short time. */
+  /** For each time something connects, as a token only works for a short time. */
   const freshToken = async () => {
     const current = await auth.getToken();
     if (!current) throw new ExpectedError("You're signed out.");

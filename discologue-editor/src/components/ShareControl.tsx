@@ -7,8 +7,7 @@ import type { useWorkspace } from "~/lib/workspace";
 
 type ShareControlProps = {
   conversation: MyConversation;
-  teams: MyTeam[];
-  run: ReturnType<typeof useWorkspace>["run"];
+  workspace: ReturnType<typeof useWorkspace>;
 };
 
 /** Chooses which other Teams in the Game can access a Conversation. */
@@ -16,7 +15,7 @@ export function ShareControl(props: ShareControlProps) {
   const [open, setOpen] = createSignal(false);
   const task = createTask();
   const otherTeams = () =>
-    props.teams.filter(
+    props.workspace.teams().filter(
       (team) => team.gameId === props.conversation.gameId && team.teamId !== props.conversation.teamId,
     );
   const levelFor = (team: MyTeam) =>
@@ -28,7 +27,7 @@ export function ShareControl(props: ShareControlProps) {
     const { teamId } = team;
     const worked = await task.run(
       () =>
-        props.run((server) =>
+        props.workspace.run((server) =>
           level === "Read" || level === "Write"
             ? server.shareConversation({ conversationId, teamId, access: { tag: level } })
             : server.unshareConversation({ conversationId, teamId }),
@@ -64,7 +63,7 @@ export function ShareControl(props: ShareControlProps) {
                     <span class="truncate text-sm text-bone-200">{team().name}</span>
                     <select
                       aria-label={`Access for ${team().name}`}
-                      disabled={task.busy()}
+                      disabled={!props.workspace.ready() || task.busy()}
                       onChange={(e) => void change(team(), e.currentTarget)}
                       class="h-8 rounded-[2px] border border-bone-300/25 bg-ink-900 px-2 font-mono text-xs text-bone-100 outline-none focus:border-brass-400/65 disabled:opacity-50"
                     >

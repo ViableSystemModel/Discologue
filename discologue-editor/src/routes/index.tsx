@@ -70,7 +70,7 @@ import {
 } from "~/backend/conversation";
 import type { Profile } from "~/backend/profile";
 import { server } from "~/backend/server";
-import { loginUrl, useAccount } from "~/lib/account";
+import { NOT_CONFIRMED, loginUrl, useAccount } from "~/lib/account";
 import { recordRecentConversation } from "~/lib/recents";
 import { keepStored, readStored } from "~/lib/storage";
 
@@ -159,7 +159,7 @@ export default function Home() {
   let noteTimer: number | undefined;
 
   onCleanup(() => {
-    session?.close();
+    disconnect();
     void runtime.dispose();
     // Also runs on the server, where there's no window.
     clearTimeout(toastTimer);
@@ -180,6 +180,12 @@ export default function Home() {
     return /^\d+$/.test(raw) ? raw : "";
   });
   let session: ConversationSession | undefined;
+  let openings = 0;
+  const disconnect = () => {
+    openings++;
+    session?.close();
+    session = undefined;
+  };
   let latestProfile: Profile = {};
 
   // Before connecting, so that the connection starts with it.
@@ -200,8 +206,7 @@ export default function Home() {
   createEffect(
     () => [account(), conversationParam()] as const,
     ([current, conversationId]) => {
-      session?.close();
-      session = undefined;
+      disconnect();
       showNothing();
       setConversation({ phase: "loading" });
       setProblem("");
@@ -215,36 +220,44 @@ export default function Home() {
         return;
       }
       if (current.status === "failed") {
-        setProblem("Could not confirm your sign-in. Reload the page to try again.");
+        setProblem(NOT_CONFIRMED);
         return;
       }
-      let last: ConversationState = { phase: "loading" };
-      session = openConversation(
-        {
-          ...server,
-          token: current.token,
-          freshToken,
-          conversationId: BigInt(conversationId),
-          profile: latestProfile,
-        },
-        {
-          changed: (next) => {
-            setConversation(next);
-            if (next.phase !== "open") {
-              showNothing();
-            } else {
-              if (last.phase !== "open") select(next.graph.startNodeId);
-              if (last.phase !== "open" || last.info !== next.info) remember(next.info);
-            }
-            last = next;
-          },
-          presence: setPresence,
-          note: showNote,
-          error: setProblem,
-        },
-      );
+      void open(BigInt(conversationId), openings);
     },
   );
+
+  const open = async (conversationId: bigint, turn: number) => {
+    const token = await freshToken().catch(report);
+    // The page was left, or shows another Conversation by now.
+    if (turn !== openings) return;
+    if (!token) return setProblem(NOT_CONFIRMED);
+    let last: ConversationState = { phase: "loading" };
+    session = openConversation(
+      {
+        ...server,
+        token,
+        freshToken,
+        conversationId,
+        profile: latestProfile,
+      },
+      {
+        changed: (next) => {
+          setConversation(next);
+          if (next.phase !== "open") {
+            showNothing();
+          } else {
+            if (last.phase !== "open") select(next.graph.startNodeId);
+            if (last.phase !== "open" || last.info !== next.info) remember(next.info);
+          }
+          last = next;
+        },
+        presence: setPresence,
+        note: showNote,
+        error: setProblem,
+      },
+    );
+  };
 
   const remember = (info: ConversationInfo) =>
     recordRecentConversation({
@@ -464,10 +477,10 @@ export default function Home() {
   };
   /** Does something with the playtest, once it's there. */
   const withPlaytest = async (work: (playtest: OpenPlaytest) => void) => {
-    const asked = session;
+    const asked = openings;
     const ready = untrack(playtest) ?? await (opening ??= loadPlaytest());
     // Someone may have gone to another Conversation meanwhile.
-    if (ready && session === asked) work(ready);
+    if (ready && openings === asked) work(ready);
   };
   createEffect(activeTab, (tab) => { if (tab === "playtest") void withPlaytest(() => {}); });
 
