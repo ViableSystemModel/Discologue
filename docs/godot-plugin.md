@@ -113,7 +113,17 @@ A Check is either Active or Passive, which `check.is_passive` tells. The game an
 
 ### Active ones
 
-The player attempts an Active Check by choosing its Response Option:
+`option.check` is the Check of a Response Option, or null when it has none. The game can show what the player is in for:
+
+```gdscript
+for option in passage.options:
+	if option.check and not option.check.is_passive:
+		print(option.check.voice.name if option.check.voice else option.check.name, " ", option.check.difficulty)
+```
+
+`option.check.succeeded` is null, as this attempt hasn't begun. [`get_check_result`](#answers-and-results) has how the last one went, and `is_check_locked` whether a [Check Lock](#check-locks) is why the Response Option can't be chosen. Only the Check that `check_attempted` gives can be answered.
+
+The player attempts it by choosing the Response Option:
 
 1. Its own State Mutations apply, and its Signals reach the game.
 2. The game gets `check_attempted`. The Conversation waits until it calls `check.answer(true)` or `check.answer(false)`, right away or much later. Until then `run.check` is the Check, `run.passage` is still the Passage where it was chosen, and nothing can be chosen.
@@ -126,7 +136,7 @@ Nobody chooses a Passive Check. The game gets `check_attempted` for it when the 
 
 **On a Passage**, it's attempted before the Passage arrives, also at the Entry Point. After success, the Passage arrives. After failure it never does, and the Conversation goes on to the Passage that failure leads to, or ends. That Passage can have a Check too, so the game may have to answer several in a row. Until one arrives, `run.passage` is still the Passage before it, without anything to choose.
 
-**On a Response Option**, it's attempted once each time the player gets to its Passage, before that arrives. After failure, the Response Option is locked or hidden for as long as the player is there. `option.check` is the Check and `option.check.succeeded` how it went. It's null when there's none, and when it wasn't attempted.
+**On a Response Option**, it's attempted once each time the player gets to its Passage, before that arrives. After failure, the Response Option is locked or hidden for as long as the player is there. `option.check.succeeded` is how it went, or null when it wasn't attempted.
 
 - They're attempted in the order of the Response Options, after the Passage's own.
 - One is only attempted if the Condition of its Response Option is met and it isn't [locked](#check-locks). If that only becomes so while the player is already at the Passage, it's attempted then: the game gets `check_attempted`, nothing can be chosen meanwhile, and after the answer it gets `options_changed`.

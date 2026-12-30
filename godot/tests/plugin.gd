@@ -106,8 +106,12 @@ func at_the_door() -> DiscoRun:
 func test_a_check_that_is_answered_later() -> void:
 	var run := at_the_door()
 	expect(available(run.passage), ["force"], "before the choice")
+	var ahead: DiscoCheck = run.passage.options[0].check
+	expect([ahead.id, ahead.voice.name, ahead.difficulty], [FORCE_DOOR, "Strength", 12.0], "what the player can see")
+	expect([ahead.is_passive, ahead.succeeded, ahead.answer(true)], [false, null, false], "not attempted yet")
 	expect(run.choose("force"), true, "chosen")
 	expect_heard(["20 = 3.0", "braced " + str({}), "asked for force_door"], "until the check")
+	expect(ahead.answer(true), false, "only the one that the game got can be answered")
 	var check := run.check
 	expect([check.id, check.name, check.difficulty, check.succeeded], [FORCE_DOOR, "force_door", 12.0, null], "the check")
 	expect([check.voice.identifier, check.run == run], ["strength", true], "its Voice and run")
@@ -138,6 +142,7 @@ func test_a_check_that_is_answered_right_away() -> void:
 		["20 = 3.0", "braced " + str({}), "asked for force_door", "20 = 1.0", "bruised " + str({}), "gate at door"], "order"
 	)
 	expect([run.passage.checks[0].succeeded, available(run.passage)], [false, ["force"]], "it can be tried again")
+	expect(run.passage.options[0].check.succeeded, null, "another attempt")
 
 
 func test_an_answer_for_another_attempt() -> void:
@@ -396,7 +401,9 @@ func test_passive_checks_of_response_options() -> void:
 	expect(run.passage.options.map(func(option): return [option.id, option.is_locked]), [["follow", true], ["enter", false]], "options")
 	var tried := run.passage.options[0].check
 	expect([tried.name, tried.succeeded, tried.is_passive], ["hear_water", false, true], "how it went")
-	expect([run.passage.hidden_options[0].check, run.passage.options[1].check], [null, null], "not attempted, and none")
+	var untried := run.passage.hidden_options[0].check
+	expect([untried.name, untried.succeeded], ["see_carvings", null], "not attempted")
+	expect(run.passage.options[1].check, null, "none")
 
 	Discologue.set_value(CAVE_STATE.TORCH_LIT, true)
 	expect_heard(["40 = true", "asked for see_carvings"], "once its Condition is met")
@@ -677,7 +684,7 @@ func test_unlocking_a_passive_check_of_a_response_option() -> void:
 	Discologue.lock_check(CAVE_CHECKS.HEAR_WATER)
 	var run := await at_the_cave()
 	run.check.answer(true)
-	expect([available(run.passage), run.passage.options[0].check], [["enter"], null], "it wasn't attempted")
+	expect([available(run.passage), run.passage.options[0].check.succeeded], [["enter"], null], "it wasn't attempted")
 	heard.clear()
 	Discologue.unlock_check(CAVE_CHECKS.HEAR_WATER)
 	expect_heard(["asked for hear_water"], "it's attempted now")
@@ -1061,7 +1068,9 @@ func test_conversations_that_start_when_others_end() -> void:
 	const NOTHING: Array[String] = []
 	# As a game does that has one after the other. The second starts the first again.
 	var chain := func(run: DiscoRun):
-		run.ended.connect(func(): Discologue.start(PIER if run.conversation == GATE else GATE))
+		# With the run itself in the function, they'd keep each other in memory.
+		var other := PIER if run.conversation == GATE else GATE
+		run.ended.connect(func(): Discologue.start(other))
 	Discologue.conversation_started.connect(chain)
 	Discologue.start(PIER)
 	await get_tree().process_frame

@@ -89,21 +89,21 @@ pub struct DiscoOption {
     /// Hints at its skill or tone. Often empty.
     #[var(no_set)]
     tone_tag: GString,
-    /// Its Passive Check, with how it went. Null when it has none, and when that wasn't attempted
-    /// since the player got to this Passage. It's locked or hidden then, and also when it failed.
+    /// Null when it has none. An Active one is attempted when the player chooses this, so its
+    /// `succeeded` is null here. That of a Passive one is how it went since the player got to this
+    /// Passage, or null when it wasn't attempted. This is locked or hidden then, and also when it failed.
     #[var(no_set)]
     check: Option<Gd<DiscoCheck>>,
 }
 
 impl DiscoOption {
     fn new(choice: &Choice, game: &Game, run: &Gd<DiscoRun>) -> Gd<Self> {
-        let tried = choice.option.check.as_ref().filter(|_| choice.tried.is_some());
         Gd::from_object(DiscoOption {
             id: choice.option.id.as_str().into(),
             text: choice.option.text.as_str().into(),
             is_locked: choice.availability != Availability::Available,
             tone_tag: choice.option.tone_tag.as_str().into(),
-            check: tried.map(|check| DiscoCheck::new(check, choice.tried, run.clone(), game)),
+            check: choice.option.check.as_ref().map(|check| DiscoCheck::new(check, choice.tried, run.clone(), game)),
         })
     }
 }

@@ -4,7 +4,7 @@ use godot::prelude::*;
 use crate::passage::DiscoVoice;
 use crate::run::DiscoRun;
 
-/// One attempt at a Check. The game decides how it goes.
+/// A Check that can be attempted, or one attempt at it. The game decides how that goes.
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
 pub struct DiscoCheck {
@@ -27,7 +27,7 @@ pub struct DiscoCheck {
     is_passive: bool,
     #[var(no_set)]
     run: Gd<DiscoRun>,
-    /// True or false, and null until the game has answered.
+    /// How this attempt went: true or false, and null until the game has answered.
     #[var(no_set)]
     succeeded: Variant,
 }
