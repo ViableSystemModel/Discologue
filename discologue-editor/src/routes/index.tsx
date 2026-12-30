@@ -68,11 +68,14 @@ import type { Profile } from "~/backend/profile";
 import { server } from "~/backend/server";
 import { loginUrl, useAccount } from "~/lib/account";
 import { recordRecentConversation } from "~/lib/recents";
+import { keepStored, readStored } from "~/lib/storage";
 
 type SidebarTab = "inspector" | "playtest" | "state";
 /** On the button that opens the panels on a phone. */
 const PANEL_NAMES: Record<SidebarTab, string> = { inspector: "Passage inspector", playtest: "Playtest", state: "State" };
 type ThemePreference = "system" | "light" | "dark";
+/** Document.tsx reads it too, before anything is drawn. */
+const THEME_KEY = "discologue-theme";
 
 export default function Home() {
   const { account, profile, freshToken } = useAccount();
@@ -253,7 +256,7 @@ export default function Home() {
   );
 
   onSettled(() => {
-    const savedTheme = localStorage.getItem("discologue-theme");
+    const savedTheme = readStored(THEME_KEY);
     if (savedTheme === "light" || savedTheme === "dark") setThemePreference(savedTheme);
     setChoices(readChoices());
     // Another tab changed them.
@@ -316,10 +319,9 @@ export default function Home() {
       : themePreference() === "light" ? "dark" : "system";
     setThemePreference(next);
     if (next === "system") {
-      localStorage.removeItem("discologue-theme");
+    keepStored(THEME_KEY, next === "system" ? null : next);
       document.documentElement.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
     } else {
-      localStorage.setItem("discologue-theme", next);
       document.documentElement.classList.toggle("dark", next === "dark");
     }
   };

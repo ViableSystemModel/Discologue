@@ -1,3 +1,5 @@
+import { keepStored, readStored } from "~/lib/storage";
+
 export type RecentConversation = {
   conversationId: string;
   name: string;
@@ -12,9 +14,8 @@ const STORAGE_KEY = "discologue-recent-conversations";
 const MAX_RECENTS = 20;
 
 export function readRecentConversations(): RecentConversation[] {
-  if (typeof localStorage === "undefined") return [];
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = readStored(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -36,7 +37,6 @@ export function readRecentConversations(): RecentConversation[] {
 }
 
 export function recordRecentConversation(entry: Omit<RecentConversation, "accessedAt">): void {
-  if (typeof localStorage === "undefined") return;
   const next: RecentConversation = {
     ...entry,
     accessedAt: Date.now(),
@@ -45,11 +45,7 @@ export function recordRecentConversation(entry: Omit<RecentConversation, "access
     (item) => item.conversationId !== entry.conversationId,
   );
   const updated = [next, ...existing].slice(0, MAX_RECENTS);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-  } catch {
-    // Ignore storage quota or privacy-mode errors.
-  }
+  keepStored(STORAGE_KEY, JSON.stringify(updated));
 }
 
 export function formatRelativeTime(timestamp: number): string {
