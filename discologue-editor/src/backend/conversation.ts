@@ -8,6 +8,7 @@ import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOw
 import {
   readOption, readPassage, readStateVariable, readTextUpdates, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
 } from "./dialogue";
+import { reportConnection } from "./connection";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
@@ -214,14 +215,16 @@ export function openConversation(
 
   const startEditing = (content: Content) => createEditingSession(content, {
     save: async (edits, texts) => {
-      const all = [...edits.map(storeEdit), ...texts.map(storeTextUpdate)];
-      await connection.reducers.editConversation({ conversationId, edits: all }).catch((error: unknown) => {
+      try {
+        const all = [...edits.map(storeEdit), ...texts.map(storeTextUpdate)];
+        await connection.reducers.editConversation({ conversationId, edits: all });
+      } catch (error) {
         if (error instanceof Error && LOST_CALLS.includes(error.name)) throw new Interrupted();
         report(error);
         throw error;
-      });
-      // The rows are here by now, but may not have been passed on yet.
-      if (syncing && !closed) sync();
+      }
+      // The rows are here by now, but may not have been passed on yet. It's saved, even if this fails.
+      if (syncing && !closed) guard(sync)();
     },
     texts: () => readTextUpdates(connection.db.passageText.iter()),
   }, {
@@ -295,6 +298,7 @@ export function openConversation(
         ]);
     }))
     .onDisconnect(guard((_ctx, error, nextAttempt) => {
+      if (error) reportConnection(error);
       if (closed) return;
       editing?.setConnected(false);
       on.presence([]);
@@ -303,6 +307,7 @@ export function openConversation(
       }
     }))
     .onConnectError(guard((_ctx, error, nextAttempt) => {
+      reportConnection(error);
       if (!closed && nextAttempt === undefined) on.error(`SpacetimeDB connection failed: ${error.message}`);
     }))
     .build();

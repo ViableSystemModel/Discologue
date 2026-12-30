@@ -7,6 +7,7 @@ import type {
   MyTeamInvite,
   MyTeamMember,
 } from "../spacetime_bindings/types";
+import { reportConnection } from "./connection";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
@@ -87,7 +88,11 @@ export function connectWorkspace(
           "SELECT * FROM list_my_team_invites",
         ]);
     }))
-    .onConnectError(guard((_ctx, error) => on.error(`SpacetimeDB connection failed: ${error.message}`)))
+    .onDisconnect(guard((_ctx, error) => { if (!closed) reportConnection(error); }))
+    .onConnectError(guard((_ctx, error) => {
+      reportConnection(error);
+      on.error(`SpacetimeDB connection failed: ${error.message}`);
+    }))
     .build();
 
   return {
