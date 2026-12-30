@@ -2,8 +2,8 @@
 //! `discologue-editor/src/backend/dialogue.ts`.
 
 use discologue_rules::{
-    CompareOp, Condition, Deleted, Kind, Logic, Mutation, MutationOp, Passage, ResponseOption, Scope, Signal, SignalField,
-    StateVariable, Value, Voice,
+    CompareOp, Condition, Deleted, Kind, Logic, Mutation, MutationOp, Outcome, Passage, ResponseOption, Scope, Signal,
+    SignalField, SkillCheck, StateVariable, Value, Voice,
 };
 
 use crate::spacetime_bindings as stored;
@@ -41,6 +41,7 @@ pub fn voice(row: stored::ConversationVoice, portrait: Option<String>) -> Voice 
         title: row.title.unwrap_or_default(),
         color: row.color,
         portrait,
+        deleted: row.deleted,
     }
 }
 
@@ -50,12 +51,11 @@ pub fn passage(row: stored::Passage, text: String, options: Vec<ResponseOption>)
         title: row.title,
         voice_id: row.voice_id.map(|id| id.to_string()),
         text,
-        skill_check: row.skill_check.unwrap_or_default(),
         options,
     }
 }
 
-pub fn option(row: stored::PassageOption, text: String) -> ResponseOption {
+pub fn option(row: stored::PassageOption, text: String, check: Option<stored::SkillCheck>) -> ResponseOption {
     ResponseOption {
         id: row.passage_option_id.to_string(),
         text,
@@ -65,6 +65,23 @@ pub fn option(row: stored::PassageOption, text: String) -> ResponseOption {
         mutations: row.mutations.into_iter().map(mutation).collect(),
         signals: row.signals.into_iter().map(signal).collect(),
         tone_tag: row.tone_tag.unwrap_or_default(),
+        check: check.map(skill_check),
+    }
+}
+
+fn skill_check(row: stored::SkillCheck) -> SkillCheck {
+    let outcome = |mutations: Vec<stored::StateMutation>, signals: Vec<stored::Signal>| Outcome {
+        mutations: mutations.into_iter().map(mutation).collect(),
+        signals: signals.into_iter().map(signal).collect(),
+    };
+    SkillCheck {
+        id: row.skill_check_id.to_string(),
+        name: row.name,
+        skill_id: row.skill.map(|id| id.to_string()),
+        difficulty: row.difficulty,
+        success: outcome(row.success_mutations, row.success_signals),
+        failure: outcome(row.failure_mutations, row.failure_signals),
+        failure_target_id: row.failure_target.map(|id| id.to_string()),
     }
 }
 

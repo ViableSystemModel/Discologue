@@ -33,7 +33,7 @@ describe("the playtest", () => {
 
   it("keeps what was said, and what each choice emitted", () => {
     const { path, signals } = choose("to-b", "to-a");
-    expect(path.map(({ voiceName, text, chosenText }) => [voiceName, text, chosenText])).toEqual([["Mara", "a?", "to-b"], ["Mara", "b?", "to-a"]]);
+    expect(path.map((beat) => beat.kind === "choice" && [beat.voiceName, beat.text, beat.chosenText])).toEqual([["Mara", "a?", "to-b"], ["Mara", "b?", "to-a"]]);
     expect(path[1].emitted).toMatchObject([{ name: "trusted", optionText: "to-a" }]);
     expect(signals.map(({ id }) => id)).toEqual([2, 1]);
     expect(Math.abs(Date.now() - signals[0].time)).toBeLessThan(5000);
@@ -85,7 +85,7 @@ describe("the playtest", () => {
     const again = runtime.play((playtest) => playtest.startAgain(script));
     expect(again).toMatchObject({ path: [], values: { 1: 3 } });
     expect(again.signals).toHaveLength(2);
-    expect(runtime.play((playtest) => playtest.restart)).toEqual({ at: { kind: "start" }, path: [], signals: [], values: {} });
+    expect(runtime.play((playtest) => playtest.restart)).toEqual({ at: { kind: "start" }, path: [], signals: [], values: {}, results: {} });
   });
 
   it("keeps only the latest Signals", () => {
@@ -96,12 +96,57 @@ describe("the playtest", () => {
     expect(signals[0].id).toBe(89);
   });
 
+  describe("with a Skill Check", () => {
+    const outcome = (name: string) => ({ mutations: more.mutations, signals: [{ id: name, name, fields: [] }] });
+    const check = { id: "c", name: "convince", skillId: "7", difficulty: 12, success: outcome("won"), failure: outcome("lost"), failureTargetId: "a" };
+    const checked = withNodes(([a, b]) => [{ ...a, options: [option("try", "b", { ...more, check }), a.options[0]] }, b]);
+    const answer = (succeeded: boolean, checkId = "c", on = checked) =>
+      runtime.tryPlay((playtest) => playtest.answer(on, checkId, succeeded));
+
+    it("waits for a result, and keeps it in the transcript", () => {
+      const waiting = Result.getOrThrow(attempt("try", checked));
+      expect(look(waiting, checked)).toMatchObject({ standing: "waiting", asked: { check, skill: { name: "Mara" } }, choices: [] });
+      expect(Result.getFailure(attempt("to-b", checked))).toMatchObject({ value: { _tag: "CheckPending" } });
+      expect(Result.getFailure(answer(true, "other"))).toMatchObject({ value: { _tag: "CheckNotAsked" } });
+
+      const { path } = Result.getOrThrow(answer(true));
+      expect(path).toMatchObject([
+        { kind: "choice", emitted: [{ name: "trusted" }] },
+        { kind: "check", name: "convince", skillName: "Mara", difficulty: 12, succeeded: true, emitted: [{ name: "won" }] },
+      ]);
+      expect(Result.getFailure(answer(false))).toMatchObject({ value: { _tag: "CheckNotAsked" } });
+    });
+
+    it("takes back a result to try the other, and then the choice", () => {
+      const before = runtime.play((playtest) => playtest.restart);
+      const waiting = Result.getOrThrow(attempt("try", checked));
+      Result.getOrThrow(answer(true));
+      expect(back()).toEqual(waiting);
+      const failed = Result.getOrThrow(answer(false));
+      expect(look(failed, checked)).toMatchObject({ passageId: "a", values: { 1: 3 } });
+      expect(failed.results).toEqual({ c: false });
+      back();
+      expect(back()).toEqual(before);
+    });
+
+    it("lets the player choose again when the check is deleted or loses its skill meanwhile", () => {
+      const waiting = Result.getOrThrow(attempt("try", checked));
+      const unskilled = { ...checked, voices: [{ ...script.voices[0], deleted: true }] };
+      expect(look(waiting, unskilled)).toMatchObject({
+        standing: "open",
+        choices: [{ availability: { passed: false, reason: "its Skill Check has no skill" } }, { availability: { passed: true } }],
+      });
+      expect(Result.isFailure(answer(true, "c", unskilled))).toBe(true);
+      expect(look(waiting, script)).toMatchObject({ standing: "open", passageId: "a" });
+    });
+  });
+
   describe("while the Conversation changes", () => {
     it("follows the current Passage, but not what was said", () => {
       const play = choose("to-b");
       const edited = withNodes((nodes) => nodes.map((node) => ({ ...node, text: "New", options: [option("other", null)] })));
       expect(look(play, edited)).toMatchObject({ passage: { text: "New" }, choices: [{ option: { id: "other" } }] });
-      expect(play.path[0].text).toBe("a?");
+      expect(play.path[0]).toMatchObject({ text: "a?" });
       expect(Result.isFailure(attempt("to-a", edited))).toBe(true);
     });
 

@@ -3,7 +3,7 @@ import { createRouter } from "@solidjs/router";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ConversationGraph } from "~/domain/schema";
+import type { ConversationGraph, PassageNode, ResponseOption } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import Editor from "./index";
 
@@ -60,6 +60,9 @@ const load = async () => {
   });
 };
 const passages = () => graph.nodes.length;
+const passage = (id: string, x: number, options: ResponseOption[] = []): PassageNode =>
+  ({ id, title: id, voiceId: null, text: "", position: { x, y: 0 }, options });
+const nothing = { mutations: [], signals: [] };
 
 beforeEach(() => {
   graph = { ...EMPTY_GRAPH, title: "Harbor" };
@@ -115,4 +118,30 @@ it("leaves the arrows to the tabs of the side panel", async () => {
   expect(passages()).toBe(before);
   key("ArrowRight");
   expect(passages()).toBe(before + 1);
+});
+
+it("links the outcome whose dot was pulled", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
+  const check = { id: "c", name: "try", skillId: null, difficulty: 1, success: nothing, failure: nothing, failureTargetId: null };
+  graph = {
+    ...graph, startNodeId: "a",
+    nodes: [passage("a", 0, [{ id: "o", text: "Go", targetId: null, ...nothing, check }]), passage("b", 600), passage("c", 1200)],
+  };
+  await load();
+  const pull = (dot: string, x: number) => {
+    const send = (type: string, clientX: number) => find(dot).dispatchEvent(
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse", button: 0, clientX, clientY: 160 }));
+    send("pointerdown", 290);
+    send("pointermove", x);
+    send("pointerup", x);
+    flush();
+  };
+  const leads = () => { const [option] = graph.nodes[0].options; return [option.targetId, option.check!.failureTargetId]; };
+  // The view begins at 56 pixels from the left, at 56%.
+  pull("[data-dot][data-failure]", 56 + 0.56 * 700);
+  expect(leads()).toEqual([null, "b"]);
+  pull("[data-dot]:not([data-failure])", 56 + 0.56 * 1300);
+  expect(leads()).toEqual(["c", "b"]);
+  pull("[data-dot][data-failure]", 56 + 0.56 * 100);
+  expect(leads()).toEqual(["c", "a"]);
 });

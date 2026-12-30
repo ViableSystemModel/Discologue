@@ -20,9 +20,6 @@ pub struct Passage {
     /// Empty until someone picks a Voice.
     pub voice_id: Option<u64>,
 
-    /// Only shown. The game does any actual check.
-    pub skill_check: Option<String>,
-
     pub position_x: f64,
 
     pub position_y: f64,
@@ -42,7 +39,6 @@ impl Passage {
             conversation_id,
             title: String::new(),
             voice_id: None,
-            skill_check: None,
             position_x: 0.0,
             position_y: 0.0,
             created,

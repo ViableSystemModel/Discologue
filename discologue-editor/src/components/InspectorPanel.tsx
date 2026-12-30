@@ -4,27 +4,20 @@ import {
   ArrowDown,
   ArrowUp,
   Copy,
-  Database,
   Flag,
-  Link2,
   Play,
   Plus,
   Trash2,
   UserPlus,
-  X,
 } from "@lucide/solid";
 import {
   type ConversationGraph,
   type PassageNode,
   type ResponseOption,
   type Voice,
-  type StateMutation,
   buildVariableMap,
-  coerceValue,
   MAX_LABEL_LENGTH,
   MAX_TEXT_LENGTH,
-  createId,
-  getAllowedMutationOps,
   newStoredId,
   usable,
   voiceLabel,
@@ -32,7 +25,9 @@ import {
 import { type Bindings, isMac, waysTo } from "~/input/bindings";
 import { Portrait } from "./Portrait";
 import { ConditionBuilder } from "./ConditionBuilder";
-import { StateVariableSelect } from "./StateVariableSelect";
+import { MutationEditor } from "./MutationEditor";
+import { PassageSelect } from "./PassageSelect";
+import { SkillCheckEditor } from "./SkillCheckEditor";
 import { Textarea } from "~/components/ui/textarea";
 import { PresenceAvatars } from "./PresenceAvatars";
 import type { NewVoice, Place, Presence, VoiceChange } from "~/backend/conversation";
@@ -86,7 +81,6 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const [voiceInForm, setVoiceInForm] = createSignal<string>();
 
   const variables = createMemo(() => buildVariableMap(props.graph));
-  const firstVariable = createMemo(() => usable(props.graph.stateVariables)[0]);
   const passagePresence = createMemo(() =>
     props.presence.filter((each) => each.subject === "passage" && each.id === props.node?.id));
   // Carets and selections are measured on the page, which gets new text only after memos have run.
@@ -237,36 +231,6 @@ export function InspectorPanel(props: InspectorPanelProps) {
       next.splice(nextIndex, 0, item);
       return { ...n, options: next };
     });
-  };
-
-  const addMutation = (optionId: string) => {
-    const variable = firstVariable();
-    if (!variable) return;
-    const mutation: StateMutation = {
-      id: createId("mut"),
-      variableId: variable.id,
-      op: "set",
-      value: variable.defaultValue,
-    };
-    updateOption(optionId, (o) => ({ ...o, mutations: [...o.mutations, mutation] }));
-  };
-
-  const updateMutation = (
-    optionId: string,
-    mutationId: string,
-    patch: Partial<StateMutation>
-  ) => {
-    updateOption(optionId, (o) => ({
-      ...o,
-      mutations: o.mutations.map((m) => (m.id === mutationId ? { ...m, ...patch } : m)),
-    }));
-  };
-
-  const removeMutation = (optionId: string, mutationId: string) => {
-    updateOption(optionId, (o) => ({
-      ...o,
-      mutations: o.mutations.filter((m) => m.id !== mutationId),
-    }));
   };
 
   return (
@@ -544,23 +508,6 @@ export function InspectorPanel(props: InspectorPanelProps) {
               <div class="flex min-h-7 items-center">
                 <PresenceAvatars people={passagePresence()} />
               </div>
-              <PresenceField place={place("skillCheck")} presence={props.presence} onPlace={props.onPlace}>
-              <input
-                type="text"
-                disabled={!props.canWrite}
-                maxlength={MAX_LABEL_LENGTH}
-                value={nodeAccessor().skillCheck ?? ""}
-                onInput={(e) => {
-                  const raw = e.currentTarget.value;
-                  props.onUpdateNode(nodeAccessor().id, (n) => ({
-                    ...n,
-                    skillCheck: raw.trim() ? raw : undefined,
-                  }));
-                }}
-                placeholder="Optional skill check tag (e.g. EMPATHY [Medium · Success])"
-                class="w-full rounded-[2px] border border-bone-300/14 bg-ink-950/70 px-2.5 py-1 font-mono text-sm text-bone-200 outline-none transition focus:border-brass-400/60"
-              />
-              </PresenceField>
             </div>
 
             <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
@@ -630,7 +577,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                               }}
                               placeholder="Tag"
                               class="w-24 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-200 uppercase outline-none focus:border-brass-400/60"
-                              title="Optional skill/tone tag"
+                              title="Optional tone tag"
                             />
                             </PresenceField>
                             <button
@@ -678,57 +625,20 @@ export function InspectorPanel(props: InspectorPanelProps) {
                         </Textarea>
                         </PresenceField>
 
-                        {/* Link target dropdown */}
-                        <div class="flex items-center gap-2">
-                          <span class="inline-flex shrink-0 items-center gap-1 font-mono text-sm text-bone-400 uppercase">
-                            <Link2 class="h-3 w-3" />
-                            Link
-                          </span>
-                          <PresenceField place={place("link", option().id)} presence={props.presence} onPlace={props.onPlace} class="min-w-0 flex-1">
-                          <select
-                            aria-label="Passage it leads to"
-                            value={option().targetId ?? ""}
-                            onChange={(e) => {
-                              const targetId = e.currentTarget.value || null;
-                              updateOption(option().id, (o) => ({ ...o, targetId }));
-                            }}
-                            class="w-full rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
-                          >
-                            <option value="" selected={!option().targetId}>
-                              — None (end conversation) —
-                            </option>
-                            <Show when={props.graph.deletedPassages.find((passage) => passage.id === option().targetId)}>
-                              {(target) => (
-                                <option value={target().id} selected>
-                                  {target().title || "Untitled Passage"} (deleted)
-                                </option>
-                              )}
-                            </Show>
-                            <For each={props.graph.nodes.filter((n) => n.id !== nodeAccessor().id)} keyed={(target) => target.id}>
-                              {(target) => (
-                                <option
-                                  value={target().id}
-                                  selected={option().targetId === target().id}
-                                >
-                                  {target().title || "Untitled Passage"}
-                                </option>
-                              )}
-                            </For>
-                          </select>
-                          </PresenceField>
-                          <Show when={props.graph.nodes.some((node) => node.id === option().targetId) && option().targetId}>
-                            {(tid) => (
-                              <button
-                                type="button"
-                                class="shrink-0 rounded-[2px] border border-bone-300/15 px-1.5 py-1 font-mono text-sm text-bone-300 hover:border-brass-400/50 hover:text-brass-400"
-                                title="Jump to linked passage"
-                                onClick={() => props.onSelectNode(tid())}
-                              >
-                                Go
-                              </button>
-                            )}
-                          </Show>
-                        </div>
+                        {/* With a Skill Check, this is where success leads */}
+                        <Show when={!option().check}>
+                          <PassageSelect
+                            graph={props.graph}
+                            from={nodeAccessor().id}
+                            label="Passage it leads to"
+                            value={option().targetId}
+                            onChange={(targetId) => updateOption(option().id, (o) => ({ ...o, targetId }))}
+                            onSelectNode={props.onSelectNode}
+                            place={place("link", option().id)}
+                            presence={props.presence}
+                            onPlace={props.onPlace}
+                          />
+                        </Show>
 
                         {/* Conditional Display Expression Builder */}
                         <PresenceField place={place("condition", option().id)} presence={props.presence} onPlace={props.onPlace}>
@@ -752,167 +662,13 @@ export function InspectorPanel(props: InspectorPanelProps) {
 
                         {/* Typed KV State Mutations */}
                         <PresenceField place={place("mutations", option().id)} presence={props.presence} onPlace={props.onPlace} class="space-y-1.5 border-t border-bone-300/10 pt-2">
-                          <div class="flex items-center justify-between">
-                            <span class="inline-flex items-center gap-1 font-mono text-sm text-intellect-400 uppercase">
-                              <Database class="h-3 w-3" />
-                              Set State (Typed)
-                            </span>
-                            <button
-                              type="button"
-                              class="font-mono text-sm text-intellect-400 hover:underline disabled:opacity-40"
-                              disabled={!firstVariable()}
-                              onClick={() => addMutation(option().id)}
-                            >
-                              + state
-                            </button>
-                          </div>
-
-                          <For each={option().mutations} keyed={(mutation) => mutation.id}>
-                            {(mut) => {
-                              const def = () => variables().get(mut().variableId ?? "");
-                              const allowedOps = () =>
-                                def()
-                                  ? getAllowedMutationOps(def()!.type)
-                                  : (["set", "increment", "toggle"] as const);
-
-                              return (
-                                <div class="flex items-center gap-1">
-                                  <StateVariableSelect
-                                    variables={variables()}
-                                    value={mut().variableId}
-                                    onChange={(next) => {
-                                      const nextOps = getAllowedMutationOps(next.type);
-                                      const nextOp = nextOps.includes(mut().op) ? mut().op : nextOps[0];
-                                      updateMutation(option().id, mut().id, {
-                                        variableId: next.id,
-                                        op: nextOp,
-                                        value:
-                                          nextOp === "increment"
-                                            ? 1
-                                            : nextOp === "toggle"
-                                              ? true
-                                              : coerceValue(mut().value, next),
-                                      });
-                                    }}
-                                    class="min-w-0 flex-1 rounded-[2px] border border-intellect-400/25 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
-                                  />
-
-                                  <select
-                                    value={mut().op}
-                                    onChange={(e) => {
-                                      const op = e.currentTarget.value as StateMutation["op"];
-                                      const curDef = def();
-                                      updateMutation(option().id, mut().id, {
-                                        op,
-                                        value:
-                                          op === "increment"
-                                            ? 1
-                                            : op === "toggle"
-                                              ? true
-                                              : curDef
-                                                ? curDef.defaultValue
-                                                : mut().value,
-                                      });
-                                    }}
-                                    class="rounded-[2px] border border-bone-300/15 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-200 outline-none"
-                                  >
-                                    <For each={allowedOps()}>
-                                      {(op) => (
-                                        <option value={op} selected={mut().op === op}>
-                                          {op === "set" ? "=" : op === "increment" ? "+=" : "!"}
-                                        </option>
-                                      )}
-                                    </For>
-                                  </select>
-
-                                  <Show when={mut().op !== "toggle"}>
-                                    <Show
-                                      when={def()?.type === "boolean" && mut().op === "set"}
-                                      fallback={
-                                        <Show
-                                          when={
-                                            def()?.type === "enum" &&
-                                            mut().op === "set" &&
-                                            (def()?.enumValues?.length ?? 0) > 0
-                                          }
-                                          fallback={
-                                            <input
-                                              type={
-                                                def()?.type === "number" || mut().op === "increment"
-                                                  ? "number"
-                                                  : "text"
-                                              }
-                                              value={String(mut().value)}
-                                              onInput={(e) => {
-                                                const raw = e.currentTarget.value;
-                                                const val =
-                                                  mut().op === "increment"
-                                                    ? Number(raw) || 0
-                                                    : def()
-                                                      ? coerceValue(raw, def()!)
-                                                      : raw;
-                                                updateMutation(option().id, mut().id, { value: val });
-                                              }}
-                                              class="w-24 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none"
-                                            />
-                                          }
-                                        >
-                                          <select
-                                            value={String(mut().value)}
-                                            onChange={(e) =>
-                                              updateMutation(option().id, mut().id, {
-                                                value: e.currentTarget.value,
-                                              })
-                                            }
-                                            class="max-w-[128px] rounded-[2px] border border-psyche-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
-                                          >
-                                            <Show when={!def()?.enumValues?.includes(String(mut().value))}>
-                                              <option value={String(mut().value)} selected>{String(mut().value)} (removed)</option>
-                                            </Show>
-                                            <For each={def()?.enumValues ?? []}>
-                                              {(val) => (
-                                                <option
-                                                  value={val}
-                                                  selected={String(mut().value) === val}
-                                                >
-                                                  {val}
-                                                </option>
-                                              )}
-                                            </For>
-                                          </select>
-                                        </Show>
-                                      }
-                                    >
-                                      <select
-                                        value={String(mut().value)}
-                                        onChange={(e) =>
-                                          updateMutation(option().id, mut().id, {
-                                            value: e.currentTarget.value === "true",
-                                          })
-                                        }
-                                        class="w-[78px] rounded-[2px] border border-intellect-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
-                                      >
-                                        <option value="true" selected={mut().value === true}>
-                                          true
-                                        </option>
-                                        <option value="false" selected={mut().value === false}>
-                                          false
-                                        </option>
-                                      </select>
-                                    </Show>
-                                  </Show>
-
-                                  <button
-                                    type="button"
-                                    class="shrink-0 p-0.5 text-bone-400 hover:text-vermilion-400"
-                                    aria-label="Remove state mutation" onClick={() => removeMutation(option().id, mut().id)}
-                                  >
-                                    <X class="h-3 w-3" />
-                                  </button>
-                                </div>
-                              );
-                            }}
-                          </For>
+                          <MutationEditor
+                            mutations={option().mutations}
+                            variables={variables()}
+                            onChange={(change) =>
+                              updateOption(option().id, (o) => ({ ...o, mutations: change(o.mutations) }))
+                            }
+                          />
                         </PresenceField>
 
                         <PresenceField place={place("signals", option().id)} presence={props.presence} onPlace={props.onPlace}>
@@ -923,6 +679,18 @@ export function InspectorPanel(props: InspectorPanelProps) {
                           }
                         />
                         </PresenceField>
+
+                        <SkillCheckEditor
+                          graph={props.graph}
+                          passage={nodeAccessor()}
+                          option={option()}
+                          variables={variables()}
+                          onChange={(change) => updateOption(option().id, change)}
+                          onSelectNode={props.onSelectNode}
+                          placeOf={(field) => place(field, option().id)}
+                          presence={props.presence}
+                          onPlace={props.onPlace}
+                        />
                       </div>
                       );
                     }}

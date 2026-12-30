@@ -1,6 +1,6 @@
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { expect, test } from "vitest";
-import { newStoredId } from "../src/domain/schema";
+import { newStoredId, type ResponseOption, type SkillCheck } from "../src/domain/schema";
 import { DbConnection } from "../src/spacetime_bindings";
 import { closers, joinTeam, openEditor, png, server, signIn, startGame, tokenFor, waitFor } from "./people";
 
@@ -42,7 +42,7 @@ test("two people write together until one of them loses access", async () => {
       ...scene.nodes.map((node) => ({
         ...node, options: [{ id: wait, text: "Wait.", targetId: pier, toneTag: "Calm", hideWhenUnmet: true, mutations: [], signals: [] }],
       })),
-      { id: pier, title: "At the pier", voiceId: null, text: "Fog.", skillCheck: "Empathy", position: { x: 9, y: -9 }, options: [] },
+      { id: pier, title: "At the pier", voiceId: null, text: "Fog.", position: { x: 9, y: -9 }, options: [] },
     ],
   }));
   expect(olasEditor.passages()).toHaveLength(1); // Told on the next tick.
@@ -76,7 +76,7 @@ test("two people write together until one of them loses access", async () => {
   await waitFor(() =>
     expect(olasEditor.open().graph.deletedPassages).toEqual([{ id: pier, title: "On the pier", deletedBy: "Ana" }]));
   olasEditor.restorePassage(pier);
-  await waitFor(() => expect(anasEditor.passages()[1]).toMatchObject({ text: "Fog.", skillCheck: "Empathy" }));
+  await waitFor(() => expect(anasEditor.passages()[1]).toMatchObject({ text: "Fog." }));
 
   // As a Reader, Ana follows along but can't change anything, even by asking the server directly.
   const anasUserId = ola.view.data.members.find((member) => member.label === "Ana")!.userId;
@@ -105,6 +105,80 @@ test("two people write together until one of them loses access", async () => {
   await waitFor(() => expect(olasEditor.text()).toBe("A shared secret."));
 
   for (const { page } of [olasEditor, anasEditor]) expect(page).toMatchObject({ notes: [], problem: "" });
+});
+
+test("Skill Checks are written together, and never two on one Response Option", async () => {
+  const [ida, max] = await Promise.all([signIn("Ida"), signIn("Max")]);
+  const { teamId, conversationId } = await startGame(ida);
+  await joinTeam(ida, teamId, max);
+  const [idas, maxs] = [openEditor(ida, conversationId), openEditor(max, conversationId)];
+  await waitFor(() => [idas, maxs].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+  const skill = (await idas.createVoice({ name: "Rhetoric", color: "#e6bb62" }))!;
+  await waitFor(() => expect(maxs.open().graph.voices).toHaveLength(1));
+
+  const passageId = idas.passages()[0].id;
+  const nothing = { mutations: [], signals: [] };
+  const check = (change: Partial<SkillCheck> = {}): SkillCheck =>
+    ({ id: newStoredId(), name: "sway", skillId: null, difficulty: 10, success: nothing, failure: nothing, failureTargetId: null, ...change });
+  const option = (change: Partial<ResponseOption> = {}): ResponseOption =>
+    ({ id: newStoredId(), text: "Go", targetId: null, ...nothing, ...change });
+  const checksOf = (editor: typeof idas) => editor.passages()[0].options.map((each) => each.check);
+  const setCheck = (editor: typeof idas, at: number, change: Partial<ResponseOption>) =>
+    editor.setPassage(passageId, { options: editor.passages()[0].options.map((each, i) => (i === at ? { ...each, ...change } : each)) });
+  const settled = () => waitFor(() => {
+    for (const editor of [idas, maxs]) expect(editor.open().saving).toBe("saved");
+    expect(checksOf(maxs)).toEqual(checksOf(idas));
+  });
+
+  // Everything about one reaches the other person.
+  const whole = check({
+    skillId: skill, difficulty: 12.5, failureTargetId: passageId,
+    failure: { mutations: [], signals: [{ id: "s", name: "laugh", fields: [{ name: "loud", value: true }] }] },
+  });
+  idas.setPassage(passageId, { options: [option({ check: whole }), option()] });
+  await waitFor(() => expect(checksOf(maxs)).toEqual([whole, undefined]));
+
+  // Each step can be undone, also when the other person did something else meanwhile.
+  setCheck(idas, 0, { check: { ...whole, difficulty: 3 } });
+  await settled();
+  setCheck(maxs, 0, { check: { ...checksOf(maxs)[0]!, failureTargetId: null } });
+  await waitFor(() => expect(checksOf(idas)[0]).toMatchObject({ difficulty: 3, failureTargetId: null }));
+  idas.undo();
+  await waitFor(() => expect(checksOf(maxs)[0]).toMatchObject({ difficulty: 12.5, failureTargetId: null }));
+
+  // Both add one with the same name to the same Response Option at once.
+  setCheck(idas, 1, { check: check({ name: "Sway" }) });
+  setCheck(maxs, 1, { check: check({ name: "Sway" }) });
+  await waitFor(() => expect(checksOf(idas)[1]).toBeDefined());
+  await settled();
+  expect(checksOf(idas).map((each) => each?.name)).toEqual(["sway", "Sway2"]);
+
+  // Whose arrived first is told, and gets it back when the other person undoes theirs.
+  const [first, second] = idas.page.notes.length > 0 ? [idas, maxs] : [maxs, idas];
+  expect(second.page.notes).toEqual([]);
+  expect(first.page.notes).toEqual([expect.stringMatching(/^(Ida|Max) added a Skill Check to “Go” at the same time, which replaced yours/)]);
+  const { id } = checksOf(first)[1]!;
+  second.undo();
+  await waitFor(() => expect(checksOf(first)[1]).toBeDefined());
+  await settled();
+  expect(checksOf(first)[1]).toMatchObject({ name: "Sway2", difficulty: 10 });
+  expect(checksOf(first)[1]!.id).not.toBe(id);
+  first.undo();
+  await waitFor(() => expect(checksOf(second)[1]).toBeUndefined());
+
+  // The server numbers one of these names, which stays that person's own.
+  setCheck(idas, 1, { check: check({ name: "other" }) });
+  await settled();
+  setCheck(idas, 1, { check: { ...checksOf(idas)[1]!, name: "same" } });
+  setCheck(maxs, 0, { check: { ...checksOf(maxs)[0]!, name: "same" } });
+  await waitFor(() => expect(checksOf(idas).map((each) => each!.name).sort()).toEqual(["same", "same2"]));
+  await settled();
+  idas.undo();
+  maxs.undo();
+  await waitFor(() => expect(checksOf(idas).map((each) => each!.name)).toEqual(["sway", "other"]));
+  await settled();
+  expect(second.page.notes).toEqual([]);
+  expect(first.page).toMatchObject({ notes: { length: 1 }, problem: "" });
 });
 
 test("Voices and State Variables are shared live, and portraits are checked", async () => {
@@ -283,7 +357,7 @@ test("the tables themselves can't be read by anyone", async () => {
     });
 
   for (const token of [undefined, tokenFor("stranger")]) {
-    const tables = ["conversation", "conversation_share", "passage", "passage_option", "passage_text_update",
+    const tables = ["conversation", "conversation_share", "passage", "passage_option", "skill_check", "passage_text_update",
       "presence", "voice", "state_variable", "team", "team_member", "team_invite", "game", "user", "user_identity"];
     const outcomes = await Promise.all(tables.map((table) => outcome(token, `SELECT * FROM ${table}`)));
     expect(Object.fromEntries(tables.map((table, i) => [table, outcomes[i]])))

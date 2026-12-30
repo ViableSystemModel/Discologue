@@ -10,7 +10,7 @@ import type {
   StateVariableType,
   Voice,
 } from "../domain/schema";
-import type { Edit, OptionRecord, PassageRecord } from "../editing/content";
+import type { CheckRecord, Edit, OptionRecord, PassageRecord } from "../editing/content";
 import type { TextUpdate } from "../editing/texts";
 import type * as Stored from "../spacetime_bindings/types";
 
@@ -181,7 +181,7 @@ export const readSignal = (signal: Stored.Signal): Signal => ({
   fields: signal.fields.map((field) => ({ name: field.name, value: field.value.value })),
 });
 
-// ---- Passages and Response Options ----
+// ---- Passages, Response Options and Skill Checks ----
 
 const microseconds = (at: { microsSinceUnixEpoch: bigint }) => Number(at.microsSinceUnixEpoch);
 
@@ -189,7 +189,6 @@ export function readPassage(row: Stored.Passage): PassageRecord {
   return {
     title: row.title,
     voiceId: readId(row.voiceId),
-    skillCheck: row.skillCheck,
     position: { x: row.positionX, y: row.positionY },
     createdAt: microseconds(row.created.at),
     ...readKept(row),
@@ -206,6 +205,23 @@ export function readOption(row: Stored.PassageOption): OptionRecord {
     mutations: row.mutations.map(readMutation),
     signals: row.signals.map(readSignal),
     toneTag: row.toneTag,
+    ...readKept(row),
+  };
+}
+
+export function readCheck(row: Stored.SkillCheck): CheckRecord {
+  return {
+    // Only a Passive Skill Check has none, and nobody can make those yet.
+    optionId: String(row.passageOptionId),
+    name: row.name,
+    skillId: readId(row.skill),
+    difficulty: row.difficulty,
+    failureTargetId: readId(row.failureTarget),
+    successMutations: row.successMutations.map(readMutation),
+    successSignals: row.successSignals.map(readSignal),
+    failureMutations: row.failureMutations.map(readMutation),
+    failureSignals: row.failureSignals.map(readSignal),
+    replacedBy: row.replacedBy === undefined ? undefined : String(row.replacedBy),
     ...readKept(row),
   };
 }
@@ -238,6 +254,8 @@ export function storeEdit(edit: Edit): Stored.Edit {
       return storePassageChange(edit.id, passageChange(edit));
     case "option":
       return storeOptionChange(edit.id, optionChange(edit));
+    case "check":
+      return { tag: "SkillCheck", value: { skillCheckId: BigInt(edit.id), change: checkChange(edit) } };
   }
 }
 
@@ -255,7 +273,6 @@ function passageChange(edit: Extract<Edit, { of: "passage" }>): Stored.PassageCh
     case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
     case "title": return { tag: "Title", value: edit.value };
     case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
-    case "skillCheck": return { tag: "SkillCheck", value: edit.value };
     case "position": return { tag: "Position", value: edit.value };
   }
 }
@@ -271,5 +288,20 @@ function optionChange(edit: Extract<Edit, { of: "option" }>): Stored.ResponseOpt
     case "hideWhenUnmet": return { tag: "HideWhenUnmet", value: edit.value ?? false };
     case "mutations": return { tag: "Mutations", value: edit.value.map(storeMutation) };
     case "signals": return { tag: "Signals", value: edit.value.map(storeSignal) };
+  }
+}
+
+function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.SkillCheckChange {
+  switch (edit.field) {
+    case "created": return { tag: "Create", value: BigInt(edit.value) };
+    case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
+    case "name": return { tag: "Name", value: edit.value };
+    case "skillId": return { tag: "Skill", value: storeId(edit.value) };
+    case "difficulty": return { tag: "Difficulty", value: edit.value };
+    case "failureTargetId": return { tag: "FailureTarget", value: storeId(edit.value) };
+    case "successMutations": return { tag: "SuccessMutations", value: edit.value.map(storeMutation) };
+    case "successSignals": return { tag: "SuccessSignals", value: edit.value.map(storeSignal) };
+    case "failureMutations": return { tag: "FailureMutations", value: edit.value.map(storeMutation) };
+    case "failureSignals": return { tag: "FailureSignals", value: edit.value.map(storeSignal) };
   }
 }

@@ -19,7 +19,6 @@ export default __t.row({
   conversationId: __t.u64().name("conversation_id"),
   title: __t.string(),
   voiceId: __t.option(__t.u64()).name("voice_id"),
-  skillCheck: __t.option(__t.string()).name("skill_check"),
   positionX: __t.f64().name("position_x"),
   positionY: __t.f64().name("position_y"),
   get created() {

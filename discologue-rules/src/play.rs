@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crate::{Conversation, Mutation, MutationOp, Passage, ResponseOption, Scope, Signal, StateVariable, Value, Voice};
+use crate::{Conversation, Mutation, MutationOp, Passage, ResponseOption, Scope, Signal, SkillCheck, StateVariable, Value, Voice};
 
 /// The Voices and State Variables that Conversations share.
 #[derive(Clone, Debug, Default)]
@@ -30,29 +30,47 @@ impl Game {
         self.variables.get(id).filter(|variable| variable.deleted.is_none())
     }
 
+    /// The skill of a Skill Check. None while the check is unfinished: nobody chose one, or it was
+    /// deleted.
+    pub fn skill(&self, check: &SkillCheck) -> Option<&Voice> {
+        check.skill_id.as_deref().and_then(|id| self.voice(id)).filter(|voice| !voice.deleted)
+    }
+
     /// In no particular order, and without deleted ones.
     pub fn variables(&self) -> impl Iterator<Item = &StateVariable> {
         self.variables.values().filter(|variable| variable.deleted.is_none())
     }
 }
 
-/// The values of State Variables in a playthrough, which all its Conversations share. Begins with
-/// every value at its default.
+/// The values of State Variables in a playthrough, and the latest results of Skill Checks, which all
+/// its Conversations share. Begins with every value at its default.
 #[derive(Clone, Debug, Default)]
 pub struct Values {
     /// By State Variable id, and only what was set. May hold some that no longer fit.
     set: HashMap<String, Value>,
+    /// Whether each succeeded, by Skill Check id. Only of those that were attempted.
+    results: HashMap<String, bool>,
 }
 
 impl Values {
     /// As they were in a saved game. The State Variables may have changed since.
-    pub fn restore(set: impl IntoIterator<Item = (String, Value)>) -> Self {
-        Values { set: set.into_iter().collect() }
+    pub fn restore(set: impl IntoIterator<Item = (String, Value)>, results: impl IntoIterator<Item = (String, bool)>) -> Self {
+        Values { set: set.into_iter().collect(), results: results.into_iter().collect() }
     }
 
     /// For a saved game. State Variables that aren't among them are at their default.
     pub fn saved(&self) -> impl Iterator<Item = (&str, &Value)> {
         self.set.iter().map(|(id, value)| (id.as_str(), value))
+    }
+
+    /// For a saved game: whether each Skill Check that was attempted succeeded the last time, by id.
+    pub fn saved_results(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.results.iter().map(|(id, succeeded)| (id.as_str(), *succeeded))
+    }
+
+    /// Whether a Skill Check succeeded the last time. None when it was never attempted.
+    pub fn result(&self, check_id: &str) -> Option<bool> {
+        self.results.get(check_id).copied()
     }
 
     /// One that no longer fits gives way to the default.
@@ -92,10 +110,50 @@ impl Values {
     }
 }
 
+/// Where a Conversation is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    Passage {
+        id: String,
+        /// The Skill Check that led there, if one did.
+        reached_by: Option<CheckResult>,
+    },
+    /// It waits for the game to answer a Skill Check, which was chosen at this Passage.
+    Check { passage_id: String, check_id: String },
+    End,
+}
+
+impl Place {
+    /// Without anything having led there.
+    pub fn at(passage_id: &str) -> Self {
+        Place::Passage { id: passage_id.to_string(), reached_by: None }
+    }
+
+    fn from(target_id: Option<&str>, reached_by: Option<CheckResult>) -> Self {
+        target_id.map_or(Place::End, |id| Place::Passage { id: id.to_string(), reached_by })
+    }
+
+    /// While it waits, that's still the one where the Skill Check was chosen.
+    pub fn passage_id(&self) -> Option<&str> {
+        match self {
+            Place::Passage { id, .. } | Place::Check { passage_id: id, .. } => Some(id),
+            Place::End => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CheckResult {
+    pub check_id: String,
+    pub succeeded: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Standing {
     /// Waits for a choice.
     Open,
+    /// Waits for the game to answer a Skill Check. Nothing can be chosen until then.
+    Waiting,
     /// Every Response Option is unavailable. The Conversation is still paused, and what happens next
     /// is up to the game.
     Stuck,
@@ -120,19 +178,33 @@ pub struct Choice<'a> {
     pub availability: Availability,
 }
 
+/// A Skill Check that the game has to answer.
+#[derive(Clone, Copy, Debug)]
+pub struct Asked<'a> {
+    pub check: &'a SkillCheck,
+    pub skill: &'a Voice,
+    /// What was chosen.
+    pub option: &'a ResponseOption,
+}
+
 #[derive(Clone, Debug)]
 pub struct Look<'a> {
     pub standing: Standing,
     pub passage: Option<&'a Passage>,
+    /// None while it waits.
     pub choices: Vec<Choice<'a>>,
+    /// Only while it waits.
+    pub asked: Option<Asked<'a>>,
 }
 
-/// How a Conversation stands at a Passage, or at its end.
-pub fn look<'a>(conversation: &'a Conversation, at: Option<&str>, game: &Game, values: &Values) -> Look<'a> {
-    let Some(at) = at else { return Look { standing: Standing::Ended, passage: None, choices: vec![] } };
-    let Some(passage) = conversation.passage(at) else {
-        return Look { standing: Standing::Missing, passage: None, choices: vec![] };
-    };
+/// How a Conversation stands. It may have changed since it got to this place, as in a saved game.
+pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, values: &Values) -> Look<'a> {
+    let nowhere = |standing| Look { standing, passage: None, choices: vec![], asked: None };
+    let Some(at) = place.passage_id() else { return nowhere(Standing::Ended) };
+    let Some(passage) = conversation.passage(at) else { return nowhere(Standing::Missing) };
+    if let Some(asked) = asked(passage, place, game) {
+        return Look { standing: Standing::Waiting, passage: Some(passage), choices: vec![], asked: Some(asked) };
+    }
     let choices: Vec<Choice> = passage
         .options
         .iter()
@@ -145,33 +217,48 @@ pub fn look<'a>(conversation: &'a Conversation, at: Option<&str>, game: &Game, v
     } else {
         Standing::Stuck
     };
-    Look { standing, passage: Some(passage), choices }
+    Look { standing, passage: Some(passage), choices, asked: None }
+}
+
+/// None when it doesn't wait, and when the game can't be asked anymore because a writer deleted the
+/// Skill Check or its skill. The player then gets to choose again.
+fn asked<'a>(passage: &'a Passage, place: &Place, game: &'a Game) -> Option<Asked<'a>> {
+    let Place::Check { check_id, .. } = place else { return None };
+    passage.options.iter().find_map(|option| {
+        let check = option.check.as_ref().filter(|check| check.id == *check_id)?;
+        Some(Asked { check, skill: game.skill(check)?, option })
+    })
 }
 
 fn availability(option: &ResponseOption, game: &Game, values: &Values) -> Availability {
-    match &option.condition {
-        Some(condition) if !condition.is_met(game, values) => {
-            if option.hide_when_unmet { Availability::Hidden } else { Availability::Locked }
-        }
-        _ => Availability::Available,
+    let met = option.condition.as_ref().is_none_or(|condition| condition.is_met(game, values));
+    let finished = option.check.as_ref().is_none_or(|check| game.skill(check).is_some());
+    match met && finished {
+        true => Availability::Available,
+        false if option.hide_when_unmet => Availability::Hidden,
+        false => Availability::Locked,
     }
 }
 
-/// Why a Response Option can't be chosen.
+/// Why something isn't possible.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Refusal {
     Unavailable,
-    /// The Passage doesn't have it.
+    /// The Passage doesn't have this Response Option.
     Absent,
+    /// Nothing can be chosen until the game has answered the Skill Check.
+    Waiting,
+    /// It isn't waiting for this Skill Check, or no longer.
+    Unasked,
 }
 
-/// What a choice leads to.
+/// What a choice or an answer leads to.
 #[derive(Clone, Debug)]
 pub struct Step {
     /// To send to the game, in order.
     pub emitted: Vec<Emitted>,
-    /// The Passage to go to once the game has had the Signals. None at the end.
-    pub to: Option<String>,
+    /// Where to go once the game has had the Signals.
+    pub to: Place,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,23 +267,55 @@ pub struct Emitted {
     pub fields: Vec<(String, Value)>,
 }
 
-/// Selects a Response Option of the Passage, which applies its State Mutations.
+/// Selects a Response Option of the current Passage, which applies its State Mutations. With a Skill
+/// Check, the Conversation then waits.
 pub fn choose(
     conversation: &Conversation,
-    at: Option<&str>,
+    place: &Place,
     option_id: &str,
     game: &Game,
     values: &mut Values,
 ) -> Result<Step, Refusal> {
-    let Look { choices, .. } = look(conversation, at, game, values);
+    let Look { standing, passage, choices, .. } = look(conversation, place, game, values);
+    if standing == Standing::Waiting {
+        return Err(Refusal::Waiting);
+    }
+    let passage = passage.ok_or(Refusal::Absent)?;
     let choice = choices.iter().find(|choice| choice.option.id == option_id).ok_or(Refusal::Absent)?;
     if choice.availability != Availability::Available {
         return Err(Refusal::Unavailable);
     }
-    for mutation in &choice.option.mutations {
+    let ResponseOption { mutations, signals, check, target_id, .. } = choice.option;
+    let to = match check {
+        Some(check) => Place::Check { passage_id: passage.id.clone(), check_id: check.id.clone() },
+        None => Place::from(target_id.as_deref(), None),
+    };
+    Ok(take(mutations, signals, to, game, values))
+}
+
+/// Says how the Skill Check went that the Conversation waits for.
+pub fn answer(
+    conversation: &Conversation,
+    place: &Place,
+    check_id: &str,
+    succeeded: bool,
+    game: &Game,
+    values: &mut Values,
+) -> Result<Step, Refusal> {
+    let asked = look(conversation, place, game, values).asked.filter(|asked| asked.check.id == check_id);
+    let Asked { check, option, .. } = asked.ok_or(Refusal::Unasked)?;
+    values.results.insert(check.id.clone(), succeeded);
+    let (outcome, target_id) =
+        if succeeded { (&check.success, &option.target_id) } else { (&check.failure, &check.failure_target_id) };
+    let to = Place::from(target_id.as_deref(), Some(CheckResult { check_id: check.id.clone(), succeeded }));
+    Ok(take(&outcome.mutations, &outcome.signals, to, game, values))
+}
+
+fn take(mutations: &[Mutation], signals: &[Signal], to: Place, game: &Game, values: &mut Values) -> Step {
+    for mutation in mutations {
         values.mutate(game, mutation);
     }
-    Ok(Step { emitted: choice.option.signals.iter().filter_map(emit).collect(), to: choice.option.target_id.clone() })
+    Step { emitted: signals.iter().filter_map(emit).collect(), to }
 }
 
 /// None for a Signal nobody has named yet. The same goes for its fields, and of two with the same

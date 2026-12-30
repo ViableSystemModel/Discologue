@@ -166,7 +166,9 @@ describe("selecting", () => {
 
   it("selects a link with the Passage it comes from", () => {
     act("selectLine", { on: { on: "line", cardId: "a", optionId: "o" } });
-    expect(canvas.state()).toMatchObject({ selection: ["a"], line: { cardId: "a", optionId: "o" } });
+    expect(canvas.state()).toMatchObject({ selection: ["a"], line: { cardId: "a", optionId: "o", failure: false } });
+    act("selectLine", { on: { on: "line", cardId: "a", optionId: "o", failure: true } });
+    expect(canvas.state().line).toEqual({ cardId: "a", optionId: "o", failure: true });
     act("selectCard", { on: onCard("a") });
     expect(canvas.state().line).toBeUndefined();
   });
@@ -229,14 +231,19 @@ describe("moving Passages", () => {
   });
 });
 
-it("links to the Passage under the pointer, but not to itself or nothing", () => {
-  const dot: Target = { on: "dot", cardId: "a", optionId: "o" };
-  for (const [point, linked] of [[screen(700, 500), true], [screen(10, 10), false], [screen(500, 300), false]] as const) {
+it("links to the Passage under the pointer, also to the one it's on, but not to nothing", () => {
+  const cases = [
+    [screen(700, 500), "c"], [screen(200, 100), "a"], [screen(10, 10), "a"], [screen(500, 300), undefined],
+    // Barely pulled, the pointer is still on the Passage that the dot sticks out of.
+    [screen(NODE_WIDTH - 15, 100), undefined],
+  ] as const;
+  for (const failure of [false, true]) for (const [point, target] of cases) {
+    const dot: Target = { on: "dot", cardId: "a", optionId: "o", failure };
     heard = [];
     begin("drawLink", dot, screen(NODE_WIDTH, 100), point);
-    expect(drag()).toMatchObject({ kind: "link", target: linked ? "c" : undefined });
+    expect(drag()).toMatchObject({ kind: "link", target });
     finish("drawLink", point);
-    expect(heard).toEqual(linked ? [["linked", "a", "o", "c"]] : []);
+    expect(heard).toEqual(target ? [["linked", { cardId: "a", optionId: "o", failure }, target]] : []);
   }
 });
 

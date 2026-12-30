@@ -109,7 +109,7 @@ pub struct PassageOption {
     /// Only shown.
     pub tone_tag: Option<String>,
 
-    /// Empty when it ends the Conversation. It stays when the Passage it leads to is deleted, so that
+    /// Where success leads when it has a Skill Check. Empty when it ends the Conversation. It stays when the Passage it leads to is deleted, so that
     /// restoring that one repairs it.
     pub target_passage_id: Option<u64>,
 
@@ -119,7 +119,7 @@ pub struct PassageOption {
 
     pub deleted: Option<UserEditEvent>,
 
-    /// While its Condition isn't met, players don't see it at all. Otherwise they see it as locked.
+    /// While it's unavailable, players don't see it at all. Otherwise they see it as locked.
     #[default(false)]
     pub hide_when_unmet: bool,
 }

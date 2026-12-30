@@ -19,8 +19,6 @@ pub enum PassageChange {
 
     Voice(Option<u64>),
 
-    SkillCheck(Option<String>),
-
     Position(Position),
 
     Text(Vec<u8>),

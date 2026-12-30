@@ -1,17 +1,19 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use discologue_rules::{Conversation, Game, Value, Values};
+use discologue_rules::{CheckResult, Conversation, Game, Place, Value, Values};
 use godot::global::{push_error, push_warning};
 use godot::prelude::*;
 
+use crate::check::DiscoCheck;
 use crate::conversation::{self, DiscoConversation};
 use crate::run::DiscoRun;
 use crate::variant::{from_variant, to_dictionary, to_variant};
 
-const SAVE_VERSION: i64 = 1;
+const SAVE_VERSION: i64 = 2;
 
-/// Plays Conversations, and holds the values of State Variables for the whole playthrough.
+/// Plays Conversations, and holds the values of State Variables and the latest results of Skill Checks
+/// for the whole playthrough.
 /// `DiscoState` has the ids of those.
 #[derive(GodotClass)]
 #[class(singleton, init, base=Object)]
@@ -30,6 +32,8 @@ struct Library {
     game: Game,
     /// By id.
     conversations: BTreeMap<String, Gd<DiscoConversation>>,
+    /// Their ids.
+    skill_checks: HashSet<String>,
 }
 
 #[godot_api]
@@ -39,12 +43,19 @@ impl Discologue {
     #[signal]
     pub fn conversation_started(run: Gd<DiscoRun>);
 
-    /// A Signal that a writer gave to the Response Option that was just chosen. The next Passage
-    /// arrives once every function connected to this has returned.
+    /// A Signal that a writer gave to the Response Option that was just chosen, or to how its Skill
+    /// Check went. The Conversation goes on once every function connected to this has returned.
     #[signal]
     pub fn signal_emitted(name: GString, fields: VarDictionary, run: Gd<DiscoRun>);
 
-    /// By a choice, by game code, or by loading a saved game.
+    /// The player chose a Response Option with a Skill Check, or a saved game waits for one. The
+    /// Conversation waits until the game calls `answer()` on it, now or later. A game that has Skill
+    /// Checks has to connect to this. If it does so only after loading a saved game, it may be too
+    /// late for the one that's waited for, which is the run's `check`.
+    #[signal]
+    pub fn check_attempted(check: Gd<DiscoCheck>);
+
+    /// By a choice, by how a Skill Check went, by game code, or by loading a saved game.
     #[signal]
     pub fn value_changed(state_variable: GString, value: Variant);
 
@@ -67,7 +78,7 @@ impl Discologue {
         }
         this.bind_mut().library().add(&conversation, &content);
         Self::change(&mut this, |_, values| values.start(&content));
-        let at = content.start_node_id.clone();
+        let at = Place::at(&content.start_node_id);
         Some(Self::begin(&mut this, conversation, content, at))
     }
 
@@ -111,25 +122,45 @@ impl Discologue {
         set.is_ok()
     }
 
-    /// For a new playthrough: ends every Conversation, and puts every value back at its default.
+    /// Whether a Skill Check succeeded the last time, by id: true or false, and null when it was never
+    /// attempted.
+    #[func]
+    pub fn get_check_result(&mut self, skill_check: GString) -> Variant {
+        let id = skill_check.to_string();
+        if !self.library().skill_checks.contains(&id) {
+            push_error(&[format!("There's no Skill Check with the id \"{id}\". DiscoState has those there are.").to_variant()]);
+            return Variant::nil();
+        }
+        self.values.result(&id).map(|succeeded| succeeded.to_variant()).unwrap_or_default()
+    }
+
+    /// For a new playthrough: ends every Conversation, puts every value back at its default, and
+    /// forgets how Skill Checks went.
     #[func(gd_self)]
     pub fn reset(mut this: Gd<Self>) {
         Self::replace(&mut this, Values::default());
     }
 
-    /// Everything a saved game needs to go on from here: values, and where each Conversation is. It
-    /// can go in any kind of file, including JSON.
+    /// Everything a saved game needs to go on from here: values, how Skill Checks went, and where
+    /// each Conversation is. It can go in any kind of file, including JSON.
     #[func]
     pub fn save_data(&self) -> VarDictionary {
         let values = to_dictionary(self.values.saved());
         let mut conversations = VarDictionary::new();
         for run in &self.runs {
             let run = run.bind();
-            if let Some(place) = run.place() {
-                conversations.set(run.content().id.as_str(), place);
+            if let Some(place) = save_place(run.place()) {
+                conversations.set(run.content().id.as_str(), &place);
             }
         }
-        vdict! { "version" => SAVE_VERSION, "values" => &values.to_variant(), "conversations" => &conversations.to_variant() }
+        let results: VarDictionary =
+            self.values.saved_results().map(|(id, succeeded)| (GString::from(id).to_variant(), succeeded.to_variant())).collect();
+        vdict! {
+            "version" => SAVE_VERSION,
+            "values" => &values.to_variant(),
+            "check_results" => &results.to_variant(),
+            "conversations" => &conversations.to_variant(),
+        }
     }
 
     /// Goes back to what `save_data()` gave. Ends the Conversations that are going on, and starts
@@ -190,6 +221,21 @@ impl Discologue {
         result
     }
 
+    pub fn ask(check: &Gd<DiscoCheck>, was_loaded: bool) {
+        let this = Discologue::singleton();
+        // After loading, the game may still be changing scenes, and look at the run's check later. If it
+        // doesn't handle any, it was told so before it saved.
+        if !was_loaded && this.get_signal_connection_list("check_attempted").is_empty() {
+            let name = check.bind().name();
+            push_error(&[format!(
+                "The Conversation waits for the Skill Check \"{name}\", but nothing in the game decides those. Connect a function to \
+                 Discologue.check_attempted, and call answer(true) or answer(false) on the check it gets."
+            )
+            .to_variant()]);
+        }
+        this.signals().check_attempted().emit(check);
+    }
+
     pub fn drop_run(&mut self, ended: &Gd<DiscoRun>) {
         self.runs.retain(|run| run != ended);
     }
@@ -198,7 +244,7 @@ impl Discologue {
     pub fn forget(this: &mut Gd<Self>) {
         // Godot frees scripts before singletons, and crashes if one is still connected to a function
         // that's written where it's connected.
-        for signal in ["conversation_started", "signal_emitted", "value_changed"] {
+        for signal in ["conversation_started", "signal_emitted", "check_attempted", "value_changed"] {
             for connection in this.get_signal_connection_list(signal).iter_shared() {
                 if let Some(callable) = connection.get("callable") {
                     this.disconnect(signal, &callable.to());
@@ -207,7 +253,9 @@ impl Discologue {
         }
         let mut me = this.bind_mut();
         me.library = None;
-        me.runs.clear();
+        for mut run in me.runs.drain(..) {
+            run.bind_mut().let_go();
+        }
     }
 
     fn library(&mut self) -> &mut Library {
@@ -238,9 +286,8 @@ impl Discologue {
         Self::change(this, |_, values| *values = new);
     }
 
-    fn begin(this: &mut Gd<Self>, conversation: Gd<DiscoConversation>, content: Arc<Conversation>, at: String) -> Gd<DiscoRun> {
+    fn begin(this: &mut Gd<Self>, conversation: Gd<DiscoConversation>, content: Arc<Conversation>, at: Place) -> Gd<DiscoRun> {
         let mut run = DiscoRun::new(conversation, content, at);
-        run.bind_mut().prepare();
         this.bind_mut().runs.push(run.clone());
         this.signals().conversation_started().emit(&run);
         run.run_deferred_gd(|mut run| DiscoRun::arrive_first(&mut run));
@@ -252,28 +299,63 @@ impl Library {
     fn add(&mut self, conversation: &Gd<DiscoConversation>, content: &Conversation) {
         if !self.conversations.contains_key(&content.id) {
             self.game.add(&content.voices, &content.state_variables);
+            self.skill_checks.extend(content.skill_checks().map(|check| check.id.clone()));
             self.conversations.insert(content.id.clone(), conversation.clone());
         }
     }
 }
 
-/// The values, and the id of the Passage each Conversation was at, by Conversation id.
-fn parse(data: &VarDictionary) -> Option<(Values, Vec<(String, String)>)> {
+/// None when the Conversation is about to end.
+fn save_place(place: &Place) -> Option<VarDictionary> {
+    let mut saved = vdict! { "passage" => place.passage_id()? };
+    match place {
+        Place::Check { check_id, .. } => saved.set("waits_for", check_id.as_str()),
+        Place::Passage { reached_by: Some(CheckResult { check_id, succeeded }), .. } => {
+            saved.set("reached_by", check_id.as_str());
+            saved.set("succeeded", *succeeded);
+        }
+        _ => {}
+    }
+    Some(saved)
+}
+
+/// The values, and where each Conversation was, by its id.
+fn parse(data: &VarDictionary) -> Option<(Values, Vec<(String, Place)>)> {
     // JSON has only floats.
     let version = from_variant(&data.get("version")?)?;
-    if version != Value::Number(SAVE_VERSION as f64) {
+    // The first one had no Skill Checks, and only the id of the Passage each Conversation was at.
+    let is_first = version == Value::Number(1.0);
+    if !is_first && version != Value::Number(SAVE_VERSION as f64) {
         return None;
     }
-    let part = |name: &str| data.get(name)?.try_to::<VarDictionary>().ok();
-    let values = part("values")?
-        .iter_shared()
-        .map(|(id, value)| Some((id.stringify().to_string(), from_variant(&value)?)))
-        .collect::<Option<Vec<_>>>()?;
-    let places = part("conversations")?
-        .iter_shared()
-        .map(|(id, place)| (id.stringify().to_string(), place.stringify().to_string()))
-        .collect();
-    Some((Values::restore(values), places))
+    let part = |name: &str| entries(&data.get(name)?);
+    let values = part("values")?.into_iter().map(|(id, value)| Some((id, from_variant(&value)?)));
+    let results = if is_first { vec![] } else { part("check_results")? };
+    let results = results.into_iter().map(|(id, succeeded)| Some((id, succeeded.try_to::<bool>().ok()?)));
+    let places = part("conversations")?.into_iter().map(|(id, place)| {
+        Some((id, if is_first { Place::at(&place.stringify().to_string()) } else { parse_place(&place)? }))
+    });
+    let values = Values::restore(values.collect::<Option<Vec<_>>>()?, results.collect::<Option<Vec<_>>>()?);
+    Some((values, places.collect::<Option<_>>()?))
+}
+
+fn parse_place(saved: &Variant) -> Option<Place> {
+    let saved = saved.try_to::<VarDictionary>().ok()?;
+    let id = |name: &str| saved.get(name).map(|id| id.stringify().to_string());
+    let passage_id = id("passage")?;
+    if let Some(check_id) = id("waits_for") {
+        return Some(Place::Check { passage_id, check_id });
+    }
+    let reached_by = match id("reached_by") {
+        Some(check_id) => Some(CheckResult { check_id, succeeded: saved.get("succeeded")?.try_to().ok()? }),
+        None => None,
+    };
+    Some(Place::Passage { id: passage_id, reached_by })
+}
+
+fn entries(dictionary: &Variant) -> Option<Vec<(String, Variant)>> {
+    let dictionary = dictionary.try_to::<VarDictionary>().ok()?;
+    Some(dictionary.iter_shared().map(|(id, value)| (id.stringify().to_string(), value)).collect())
 }
 
 fn unknown(id: &GString) -> String {

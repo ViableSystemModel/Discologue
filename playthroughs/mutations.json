@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 4,
+    "schemaVersion": 5,
     "id": "mutations",
     "title": "State Mutations",
     "identifier": "mutations",

@@ -3,8 +3,11 @@ import {
   type ConversationGraph,
   type GraphDiagnostic,
   buildVariableMap,
+  effectsOf,
   getAllowedMutationOps,
   isValueValid,
+  skillOf,
+  targetsOf,
   validateCondition,
 } from "./schema";
 
@@ -45,10 +48,10 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
     const currentId = queue.shift()!;
     const node = nodeMap.get(currentId);
     if (!node) continue;
-    for (const opt of node.options) {
-      if (opt.targetId && nodeIds.has(opt.targetId) && !reachable.has(opt.targetId)) {
-        reachable.add(opt.targetId);
-        queue.push(opt.targetId);
+    for (const targetId of node.options.flatMap(targetsOf)) {
+      if (nodeIds.has(targetId) && !reachable.has(targetId)) {
+        reachable.add(targetId);
+        queue.push(targetId);
       }
     }
   }
@@ -78,17 +81,43 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
     }
 
     for (const opt of node.options) {
-      if (opt.targetId !== null && !nodeIds.has(opt.targetId)) {
+      const { check } = opt;
+      const links = [
+        { targetId: opt.targetId, which: "" },
+        ...(check ? [{ targetId: check.failureTargetId, which: "-failure" }] : []),
+      ];
+      for (const { targetId, which } of links) {
+        if (targetId === null || nodeIds.has(targetId)) continue;
+        const from = check
+          ? `${which ? "Failing" : "Passing"} the Skill Check "${check.name}"`
+          : `Option "${opt.text.slice(0, 28)}"`;
         diagnostics.push({
-          id: `dangling-${node.id}-${opt.id}`,
+          id: `dangling-${node.id}-${opt.id}${which}`,
           severity: "error",
           nodeId: node.id,
           optionId: opt.id,
-          message: `Option "${opt.text.slice(0, 28)}" in "${node.title}" leads to ${
-            deletedPassages.has(opt.targetId)
-              ? `the deleted Passage "${deletedPassages.get(opt.targetId)!.title}"`
+          message: `${from} in "${node.title}" leads to ${
+            deletedPassages.has(targetId)
+              ? `the deleted Passage "${deletedPassages.get(targetId)!.title}"`
               : "a Passage that doesn't exist"
           }.`,
+        });
+      }
+
+      if (check && !skillOf(check, graph.voices)) {
+        const skill = check.skillId === null ? undefined : voices.get(check.skillId);
+        diagnostics.push({
+          id: `skill-${opt.id}`,
+          severity: "error",
+          nodeId: node.id,
+          optionId: opt.id,
+          message: `Skill Check "${check.name}" in "${node.title}" ${
+            skill
+              ? `uses the deleted Voice "${skill.name}"`
+              : check.skillId === null
+                ? "has no skill yet"
+                : "uses a Voice that doesn't exist"
+          }, so its option is unavailable.`,
         });
       }
 
@@ -105,7 +134,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         });
       }
 
-      for (const mutation of opt.mutations) {
+      for (const mutation of effectsOf(opt).flatMap(({ mutations }) => mutations)) {
         const at = { nodeId: node.id, optionId: opt.id };
         if (mutation.variableId === null) {
           diagnostics.push({
@@ -145,7 +174,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         }
       }
 
-      for (const sig of opt.signals) {
+      for (const sig of effectsOf(opt).flatMap(({ signals }) => signals)) {
         if (!sig.name.trim()) {
           diagnostics.push({
             id: `empty-sig-${opt.id}-${sig.id}`,

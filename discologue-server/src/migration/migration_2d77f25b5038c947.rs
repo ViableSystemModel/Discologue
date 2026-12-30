@@ -2,9 +2,9 @@
 // generating the migration again overwrites it.
 //
 // A migration from the database schema with hash
-// 37074d27612bda3a54d404f34970b8726827a5c7b5f55c4cf01fa4a3013f0077.
+// 2d77f25b5038c9473faaf508ab25d27cbdd95981dffdb9ac35a52e62dd2a4812.
 //
-// Include it in your module with `mod migration_37074d27612bda3a;`,
+// Include it in your module with `mod migration_2d77f25b5038c947;`,
 // then fill in `migrate` in the `migrate` submodule, which is yours to edit.
 //
 // When this module is published to a database with that schema,
@@ -19,35 +19,20 @@ mod migrate;
 
 #[spacetimedb::migration(
     function = migrate::migrate,
-    hash = 0x37074d27612bda3a54d404f34970b8726827a5c7b5f55c4cf01fa4a3013f0077,
+    hash = 0x2d77f25b5038c9473faaf508ab25d27cbdd95981dffdb9ac35a52e62dd2a4812,
 )]
 mod dropped {
-    #[spacetimedb::table(accessor = conversation)]
-    pub struct Conversation {
+    #[spacetimedb::table(accessor = passage)]
+    pub struct Passage {
         #[primary_key]
-        #[auto_inc]
+        pub passage_id: u64,
+        #[index(btree)]
         pub conversation_id: u64,
-        #[index(btree)]
-        pub team_id: u64,
-        pub name: String,
-        #[unique]
-        pub entry_point: u64,
-        pub created: UserEditEvent,
-        pub updated: Option::<UserEditEvent>,
-        pub deleted: Option::<UserEditEvent>,
-    }
-
-    #[spacetimedb::table(accessor = voice)]
-    pub struct Voice {
-        #[primary_key]
-        #[auto_inc]
-        pub voice_id: u64,
-        #[index(btree)]
-        pub game_id: u64,
-        pub name: String,
-        pub title: Option::<String>,
-        pub color: String,
-        pub portrait: Option::<spacetimedb::FileId>,
+        pub title: String,
+        pub voice_id: Option::<u64>,
+        pub skill_check: Option::<String>,
+        pub position_x: f64,
+        pub position_y: f64,
         pub created: UserEditEvent,
         pub updated: Option::<UserEditEvent>,
         pub deleted: Option::<UserEditEvent>,

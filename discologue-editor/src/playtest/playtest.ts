@@ -4,6 +4,7 @@ import {
   type Playthrough,
   type Script,
   BEGINNING,
+  answer,
   choose,
   clearSignals,
   goBack,
@@ -13,16 +14,26 @@ import {
   startAt,
 } from "./rules";
 
-/** Its Condition isn't met. */
+/** Its Condition isn't met, or its Skill Check is unfinished. */
 export class OptionUnavailable extends Schema.TaggedError<OptionUnavailable>()("OptionUnavailable", {
   optionId: Schema.String,
-  /** Which part of its Condition isn't met. */
+  /** Such as which part of its Condition isn't met. */
   reason: Schema.String,
 }) {}
 
 /** The current Passage doesn't have it, or no longer. */
 export class OptionAbsent extends Schema.TaggedError<OptionAbsent>()("OptionAbsent", {
   optionId: Schema.String,
+}) {}
+
+/** Nothing can be chosen until the Skill Check that was selected has a result. */
+export class CheckPending extends Schema.TaggedError<CheckPending>()("CheckPending", {
+  optionId: Schema.String,
+}) {}
+
+/** The Conversation isn't waiting for this Skill Check, or no longer. */
+export class CheckNotAsked extends Schema.TaggedError<CheckNotAsked>()("CheckNotAsked", {
+  checkId: Schema.String,
 }) {}
 
 /** The State Variable can't have this value, or is gone. */
@@ -37,8 +48,10 @@ export class ValueRefused extends Schema.TaggedError<ValueRefused>()("ValueRefus
  * one that fails changes nothing.
  */
 export class Playtest extends Context.Service<Playtest, {
-  choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionUnavailable | OptionAbsent>;
-  /** Undoes a choice and all those after it. The last one, unless told which. */
+  choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionUnavailable | OptionAbsent | CheckPending>;
+  /** Decides how the Skill Check went that the Conversation waits for. */
+  answer(script: Script, checkId: string, succeeded: boolean): Effect.Effect<Playthrough, CheckNotAsked>;
+  /** Undoes a choice or a result and all those after it. The last one, unless told which. */
   goBack(index?: number): Effect.Effect<Playthrough>;
   /** A new playthrough. */
   restart: Effect.Effect<Playthrough>;
@@ -61,7 +74,13 @@ export class Playtest extends Context.Service<Playtest, {
           const next = choose(yield* Ref.get(playthrough), script, optionId, now);
           if (!("refused" in next)) return yield* update(() => next);
           if (next.refused === "unavailable") return yield* new OptionUnavailable({ optionId, reason: next.reason });
+          if (next.refused === "waiting") return yield* new CheckPending({ optionId });
           return yield* new OptionAbsent({ optionId });
+        }),
+        answer: Effect.fnUntraced(function* (script, checkId, succeeded) {
+          const now = yield* Clock.currentTimeMillis;
+          const next = answer(yield* Ref.get(playthrough), script, checkId, succeeded, now);
+          return "refused" in next ? yield* new CheckNotAsked({ checkId }) : yield* update(() => next);
         }),
         goBack: (index) => update((play) => goBack(play, index)),
         restart: update(() => BEGINNING),

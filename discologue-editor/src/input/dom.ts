@@ -6,12 +6,30 @@ export function targetOf(element: EventTarget | null): Target | undefined {
   if (!(element instanceof Element)) return undefined;
   const { nodeId: cardId } = element.closest<HTMLElement>("[data-node-id]")?.dataset ?? {};
   const dot = element.closest<HTMLElement>("[data-dot]");
-  if (dot) return { on: "dot", cardId, optionId: dot.dataset.dot };
+  if (dot) return { on: "dot", cardId, optionId: dot.dataset.dot, failure: "failure" in dot.dataset };
   if (element.closest("button, a, input, [data-control]")) return undefined;
   if (cardId !== undefined) return { on: "card", cardId };
   const line = element.closest<SVGElement>("[data-line]")?.dataset;
-  if (line) return { on: "line", cardId: line.line, optionId: line.option };
+  if (line) return { on: "line", cardId: line.line, optionId: line.option, failure: "failure" in line };
   return { on: "background" };
+}
+
+/** About as far as a finger lands from where someone meant it to. */
+const REACH = 24;
+
+/** The closest link dot to a finger that's on the canvas, or on the same Passage as the dot. */
+export function dotNear(canvas: Element, on: Target, { clientX, clientY }: { clientX: number; clientY: number }): Target | undefined {
+  let [closest, reach] = [undefined as Target | undefined, REACH];
+  for (const dot of canvas.querySelectorAll("[data-dot]")) {
+    const { left, top, width, height } = dot.getBoundingClientRect();
+    const distance = Math.hypot(left + width / 2 - clientX, top + height / 2 - clientY);
+    if (distance >= reach) continue;
+    const target = targetOf(dot);
+    // Another Passage may be on top of it.
+    if ((on.on === "card" || on.on === "dot") && target?.cardId !== on.cardId) continue;
+    [closest, reach] = [target, distance];
+  }
+  return closest;
 }
 
 export const heldKeys = (e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): Held =>
@@ -44,7 +62,9 @@ export function followPointers(element: HTMLElement, input: Pick<Hands, "down" |
     if (!target) return;
     // Follows it from here on, also outside the element or when what it's on goes away.
     try { element.setPointerCapture(e.pointerId); } catch { /* It's gone already. */ }
-    input.down({ id: e.pointerId, touch: e.pointerType === "touch", button: e.button, at: pointIn(e), held: heldKeys(e) }, target);
+    const touch = e.pointerType === "touch";
+    const nearDot = touch ? dotNear(element, target, e) : undefined;
+    input.down({ id: e.pointerId, touch, button: e.button, at: pointIn(e), held: heldKeys(e), nearDot }, target);
   });
   on("pointermove", (e) => input.move(e.pointerId, pointIn(e)));
   on("pointerup", (e) => input.up(e.pointerId, pointIn(e)));

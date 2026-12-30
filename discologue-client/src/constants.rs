@@ -1,4 +1,4 @@
-//! `DiscoState`, the script with a constant for each State Variable.
+//! `DiscoState`, the script with a constant for each State Variable and Skill Check.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -32,11 +32,16 @@ pub fn script(shared: Option<&SharedDefinitions>, conversations: &[Conversation]
         }
     }
     let mut by_conversation: BTreeMap<&str, Vec<&StateVariable>> = BTreeMap::new();
+    let mut checks: BTreeMap<&str, Constants> = BTreeMap::new();
     for conversation in conversations {
         let own = conversation.state_variables.iter().filter_map(|variable| game.variable(&variable.id));
         let own: Vec<_> = own.filter(|variable| variable.scope == Scope::Conversation).collect();
-        if !own.is_empty() {
+        let own_checks = check_ids(conversation, &is_reserved);
+        if !own.is_empty() || !own_checks.is_empty() {
             by_conversation.insert(&conversation.identifier, own);
+        }
+        if !own_checks.is_empty() {
+            checks.insert(&conversation.identifier, own_checks);
         }
     }
 
@@ -52,7 +57,15 @@ pub fn script(shared: Option<&SharedDefinitions>, conversations: &[Conversation]
         for (identifier, variables) in members {
             let class = format!("{kind}{identifier}");
             names.insert(free_name(identifier, &names, &is_reserved), (String::new(), class.clone()));
-            classes.push((class, ids(variables, &is_reserved)));
+            let mut constants = ids(variables, &is_reserved);
+            // A Voice may have the same identifier as a Conversation.
+            let checks = if kind == "_Conversation_" { checks.remove(identifier) } else { None };
+            if checks.is_some() {
+                // State Variables are in capitals, so this is free.
+                constants.insert("Checks".to_string(), (String::new(), format!("_Checks_{identifier}")));
+            }
+            classes.push((class, constants));
+            classes.extend(checks.map(|checks| (format!("_Checks_{identifier}"), checks)));
         }
         write_class(&mut text, group, &names);
         for (class, constants) in classes {
@@ -69,6 +82,17 @@ fn ids(mut variables: Vec<&StateVariable>, is_reserved: impl Fn(&str) -> bool) -
     for variable in variables {
         let name = free_name(&variable.name.to_uppercase(), &constants, &is_reserved);
         constants.insert(name, (variable.description.clone(), format!("\"{}\"", variable.id)));
+    }
+    constants
+}
+
+fn check_ids(conversation: &Conversation, is_reserved: impl Fn(&str) -> bool) -> Constants {
+    let mut checks: Vec<_> = conversation.skill_checks().collect();
+    checks.sort_by_key(|check| check.name.to_uppercase());
+    let mut constants = Constants::new();
+    for check in checks {
+        let name = free_name(&check.name.to_uppercase(), &constants, &is_reserved);
+        constants.insert(name, (String::new(), format!("\"{}\"", check.id)));
     }
     constants
 }
@@ -111,20 +135,30 @@ mod tests {
         format!(r#"{{"id": "{id}", "name": "{name}", "type": "number", "scope": "{scope}", "defaultValue": 0{more}}}"#)
     }
 
-    fn conversation(identifier: &str, variables: &[String]) -> Conversation {
+    fn conversation(identifier: &str, variables: &[String], checks: &[(&str, &str)]) -> Conversation {
+        let option = |(id, name): &(&str, &str)| {
+            format!(
+                r#"{{"id": "1", "text": "", "targetId": null, "mutations": [], "signals": [], "check": {{
+                    "id": "{id}", "name": "{name}", "skillId": null, "difficulty": 1, "failureTargetId": null,
+                    "success": {{"mutations": [], "signals": []}}, "failure": {{"mutations": [], "signals": []}}
+                }}}}"#
+            )
+        };
         Conversation::from_json(&format!(
-            r##"{{"schemaVersion": 4, "id": "{identifier}", "title": "", "identifier": "{identifier}", "subtitle": "", "startNodeId": "1",
-                "nodes": [], "stateVariables": [{}], "voices": [
+            r##"{{"schemaVersion": 5, "id": "{identifier}", "title": "", "identifier": "{identifier}", "subtitle": "", "startNodeId": "1",
+                "nodes": [{{"id": "1", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, "options": [{}]}}],
+                "stateVariables": [{}], "voices": [
                     {{"id": "7", "name": "Guard", "identifier": "guard1", "color": "#ffffff"}},
                     {{"id": "8", "name": "Self", "identifier": "self", "color": "#ffffff"}}
                 ]}}"##,
+            checks.iter().map(option).collect::<Vec<_>>().join(","),
             variables.join(",")
         ))
         .unwrap()
     }
 
     #[test]
-    fn groups_state_variables_by_what_they_belong_to() {
+    fn groups_ids_by_what_they_belong_to() {
         let days = variable("1", "days_left", "global", r#", "description": "Until the ship leaves.\nCounts down.""#);
         let warehouse = conversation(
             "warehouse_intro",
@@ -137,8 +171,11 @@ mod tests {
                 variable("6", "os", "global", ""),
                 variable("9", "os_", "global", ""),
             ],
+            &[("11", "pick_lock"), ("12", "os")],
         );
-        let made = script(None, &[warehouse.clone(), conversation("pier", &[days])], |name| name == "OS");
+        // It only has Skill Checks of its own, and the identifier of a Voice.
+        let guard = conversation("guard1", &[], &[("13", "persuade")]);
+        let made = script(None, &[warehouse.clone(), guard.clone(), conversation("pier", &[days], &[])], |name| name == "OS");
         let expected = r#"# Made by the Discologue plugin from the files in this folder. Changes to it are lost.
 class_name DiscoState
 
@@ -170,11 +207,26 @@ class _Voice_self:
 
 
 class _Conversations:
+	const guard1 = _Conversation_guard1
 	const warehouse_intro = _Conversation_warehouse_intro
 
 
+class _Conversation_guard1:
+	const Checks = _Checks_guard1
+
+
+class _Checks_guard1:
+	const PERSUADE = "13"
+
+
 class _Conversation_warehouse_intro:
+	const Checks = _Checks_warehouse_intro
 	const DOOR_OPEN = "4"
+
+
+class _Checks_warehouse_intro:
+	const OS_ = "12"
+	const PICK_LOCK = "11"
 "#;
         assert_eq!(made, expected);
 
@@ -182,6 +234,6 @@ class _Conversation_warehouse_intro:
         let (shared, own) = warehouse.state_variables.iter().cloned().partition(|each| each.scope != Scope::Conversation);
         let shared = SharedDefinitions { id: "1".into(), name: String::new(), state_variables: shared, voices: warehouse.voices.clone() };
         let warehouse = Conversation { state_variables: own, voices: vec![], ..warehouse };
-        assert_eq!(script(Some(&shared), &[warehouse], |name| name == "OS"), expected);
+        assert_eq!(script(Some(&shared), &[warehouse, guard], |name| name == "OS"), expected);
     }
 }

@@ -9,6 +9,9 @@ import {
 /** A Passage on the canvas. The height is known once it has been drawn. */
 export type Card = { id: string; position: Position; height?: number };
 
+/** Where a link comes from: a Response Option, or failure of its Skill Check. */
+export type LinkEnd = { cardId: string; optionId: string; failure: boolean };
+
 export type CanvasState = {
   view: View;
   /** Whether the view should glide to where it is now, and not jump. */
@@ -17,13 +20,13 @@ export type CanvasState = {
   /** On a touch screen, whether tapping Passages adds them to the selection. */
   picking: boolean;
   /** The link that's selected. */
-  line?: { cardId: string; optionId: string };
+  line?: LinkEnd;
   drag?:
     | { kind: "view" }
     /** Where the Passages are shown until they're let go. */
     | { kind: "cards"; positions: ReadonlyMap<string, Position> }
     | { kind: "box"; box: Rect }
-    | { kind: "link"; cardId: string; optionId: string; to: Position; target?: string };
+    | { kind: "link"; end: LinkEnd; to: Position; target?: string };
 };
 
 export type CanvasHandlers = {
@@ -31,7 +34,7 @@ export type CanvasHandlers = {
   /** Someone picked out one Passage, to work on it. */
   opened: (cardId: string) => void;
   moved: (positions: ReadonlyMap<string, Position>) => void;
-  linked: (cardId: string, optionId: string, targetId: string) => void;
+  linked: (end: LinkEnd, targetId: string) => void;
   /** Someone wants a new Passage right here. */
   wanted: (position: Position) => void;
 };
@@ -46,6 +49,8 @@ type CanvasAction = Extract<
 
 /** For Passages that haven't been drawn yet. */
 const USUAL_HEIGHT = 260;
+/** How far a link has to be pulled before it can lead back to its own Passage, which the dot touches. */
+const OWN_CARD_DISTANCE = 32;
 /** Between a new Passage and the ones around it. */
 const GAP = 40;
 const ZOOM_STEP = 1.25;
@@ -55,7 +60,7 @@ type Drag =
   | { kind: "view"; at: Position }
   | { kind: "cards"; at: Position; grabbed: Position; from: Map<string, Position> }
   | { kind: "box"; at: Position; grabbed: Position; before: ReadonlyArray<string>; keep: ReadonlyArray<string> }
-  | { kind: "link"; at: Position; cardId: string; optionId: string };
+  | { kind: "link"; at: Position; from: Position; end: LinkEnd };
 
 /**
  * What a person sees of the canvas and does on it: the view, the selection, and whatever they're
@@ -79,9 +84,9 @@ export function createCanvas(on: CanvasHandlers) {
   const rectOf = (card: Card): Rect => ({ ...card.position, width: NODE_WIDTH, height: card.height ?? USUAL_HEIGHT });
   const world = (at: Position) => toWorld(state.view, at);
 
-  const cardAt = (at: Position, except: string): string | undefined => {
+  const cardAt = (at: Position): string | undefined => {
     const point = { ...world(at), width: 0, height: 0 };
-    const hits = cards.filter((card) => card.id !== except && overlaps(rectOf(card), point));
+    const hits = cards.filter((card) => overlaps(rectOf(card), point));
     // Selected ones are drawn on top, and otherwise later ones are.
     return (hits.findLast((card) => state.selection.includes(card.id)) ?? hits.at(-1))?.id;
   };
@@ -131,8 +136,10 @@ export function createCanvas(on: CanvasHandlers) {
         return { drag: { kind: "box", box }, selection: [...new Set([...keep, ...inside])], line: undefined };
       }
       case "link": {
-        const { cardId, optionId } = drag;
-        return { drag: { kind: "link", cardId, optionId, to: at, target: cardAt(drag.at, cardId) }, selection, line };
+        const { end, from } = drag;
+        const card = cardAt(drag.at);
+        const isSlip = card === end.cardId && Math.hypot(drag.at.x - from.x, drag.at.y - from.y) < OWN_CARD_DISTANCE;
+        return { drag: { kind: "link", end, to: at, target: isSlip ? undefined : card }, selection, line };
       }
     }
   };
@@ -142,7 +149,7 @@ export function createCanvas(on: CanvasHandlers) {
     drag = undefined;
     set({ drag: undefined });
     if (shown?.kind === "cards") on.moved(shown.positions);
-    if (shown?.kind === "link" && shown.target) on.linked(shown.cardId, shown.optionId, shown.target);
+    if (shown?.kind === "link" && shown.target) on.linked(shown.end, shown.target);
   };
 
   /** Everything goes back to how it was, except the view. */
@@ -220,8 +227,8 @@ export function createCanvas(on: CanvasHandlers) {
       set({ picking: true });
       select(state.selection.length > 1 ? [...new Set([...state.selection, id])] : [id]);
     }),
-    selectLine: withCard((cardId, { on: { optionId } }) =>
-      open(cardId, optionId === undefined ? undefined : { cardId, optionId })),
+    selectLine: withCard((cardId, { on: { optionId, failure = false } }) =>
+      open(cardId, optionId === undefined ? undefined : { cardId, optionId, failure })),
     clearSelection: () => select([]),
     selectBox: dragging(dragBox(() => [])),
     addSelectBox: dragging(dragBox(() => state.selection)),
@@ -235,9 +242,9 @@ export function createCanvas(on: CanvasHandlers) {
       return { kind: "cards", at: moment.at, grabbed: world(moment.from), from };
     }),
     drawLink: dragging((moment) => {
-      const { cardId, optionId } = moment.on;
+      const { cardId, optionId, failure = false } = moment.on;
       if (!mayEdit || cardId === undefined || optionId === undefined) return dragView(moment);
-      return { kind: "link", at: moment.at, cardId, optionId };
+      return { kind: "link", at: moment.at, from: moment.from, end: { cardId, optionId, failure } };
     }),
     createHere: ({ at }) => {
       if (!mayEdit) return;
@@ -257,7 +264,7 @@ export function createCanvas(on: CanvasHandlers) {
       if (drag?.kind === "cards") {
         for (const id of lost) drag.from.delete(id);
         if (drag.from.size === 0) drag = undefined;
-      } else if (drag?.kind === "link" && !known(drag.cardId)) {
+      } else if (drag?.kind === "link" && !known(drag.end.cardId)) {
         drag = undefined;
       }
       // A single one stays selected, so that the page can say who deleted it.

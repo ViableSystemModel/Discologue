@@ -1,7 +1,8 @@
-//! What game code calls a Voice or Conversation. Unlike a name, it's unique within the Game, and it
-//! stays the same when someone changes the name.
+//! What game code calls a Voice, a Conversation or a Skill Check.
 
 const MAX_CHARS: usize = 64;
+/// Leaves room for a number.
+const MAX_BASE_CHARS: usize = MAX_CHARS - 8;
 
 /// Something that can be a name in code: letters, digits and underscores, not starting with a digit.
 pub fn fits_in_code(text: &str) -> bool {
@@ -24,10 +25,15 @@ pub fn checked_identifier(text: &str) -> Result<String, String> {
 /// A free one that resembles a name. The second "Guard" becomes `guard2`. `kind` is for names that
 /// leave nothing to go by, such as "???".
 pub fn identifier_from(name: &str, kind: &str, is_taken: impl Fn(&str) -> bool) -> String {
-    let base = in_code(name, kind);
+    free_identifier(in_code(name, kind), is_taken)
+}
+
+/// This one, or with a number after it when it's taken.
+pub fn free_identifier(mut base: String, is_taken: impl Fn(&str) -> bool) -> String {
     if !is_taken(&base) {
         return base;
     }
+    base.truncate(MAX_BASE_CHARS);
     let joint = if base.ends_with(|last: char| last.is_ascii_digit()) { "_" } else { "" };
     (2..).map(|number| format!("{base}{joint}{number}")).find(|each| !is_taken(each)).expect("numbers don't run out")
 }
@@ -39,8 +45,7 @@ fn in_code(name: &str, kind: &str) -> String {
         .map(|each| if each.is_ascii_alphanumeric() { each.to_ascii_lowercase() } else { '_' })
         .collect();
     let mut code = plain.split('_').filter(|word| !word.is_empty()).collect::<Vec<_>>().join("_");
-    // Leaves room for a number.
-    code.truncate(MAX_CHARS - 8);
+    code.truncate(MAX_BASE_CHARS);
     let code = code.trim_end_matches('_');
     match code.chars().next() {
         None => kind.to_string(),
@@ -79,6 +84,10 @@ mod tests {
         assert_eq!(from("Guard", &["guard", "guard2"]), "guard3");
         assert_eq!(from("Room 3", &["room_3"]), "room_3_2");
         assert_eq!(from("???", &["voice"]), "voice2");
+
+        let long = "a".repeat(MAX_CHARS);
+        let numbered = free_identifier(long.clone(), |each| each == long);
+        assert_eq!(checked_identifier(&numbered), Ok(format!("{}2", &long[..MAX_BASE_CHARS])));
     }
 
     #[test]

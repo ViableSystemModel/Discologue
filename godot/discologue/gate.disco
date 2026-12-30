@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "id": "10",
   "title": "Gate",
   "identifier": "gate",
@@ -17,7 +17,7 @@
     },
     {
       "id": "21",
-      "name": "check_passed",
+      "name": "believed",
       "type": "boolean",
       "scope": "global",
       "defaultValue": false
@@ -49,6 +49,13 @@
       "identifier": "guard1",
       "title": "Night watch",
       "color": "#5cb0d6"
+    },
+    {
+      "id": "2",
+      "name": "Strength",
+      "identifier": "strength",
+      "title": "",
+      "color": "#d96a4a"
     }
   ],
   "nodes": [
@@ -83,15 +90,15 @@
           "signals": [
             {
               "id": "s",
-              "name": "skill_check",
+              "name": "lied",
               "fields": [
                 {
-                  "name": "skill",
-                  "value": "rhetoric"
+                  "name": "to",
+                  "value": "guard"
                 },
                 {
-                  "name": "difficulty",
-                  "value": 8
+                  "name": "times",
+                  "value": 1
                 }
               ]
             }
@@ -139,8 +146,7 @@
           "mutations": [],
           "signals": []
         }
-      ],
-      "skillCheck": "Perception, Easy, Success"
+      ]
     },
     {
       "id": "after",
@@ -213,6 +219,114 @@
             "variableId": "20",
             "op": "gt",
             "value": 100
+          }
+        }
+      ]
+    },
+    {
+      "id": "door",
+      "title": "door",
+      "voiceId": null,
+      "text": "It's locked.",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "options": [
+        {
+          "id": "force",
+          "text": "[Force it]",
+          "targetId": "last",
+          "mutations": [
+            {
+              "id": "a",
+              "variableId": "20",
+              "op": "increment",
+              "value": 2
+            }
+          ],
+          "signals": [
+            {
+              "id": "b",
+              "name": "braced",
+              "fields": []
+            }
+          ],
+          "check": {
+            "id": "30",
+            "name": "force_door",
+            "skillId": "2",
+            "difficulty": 12,
+            "success": {
+              "mutations": [
+                {
+                  "id": "c",
+                  "variableId": "20",
+                  "op": "increment",
+                  "value": 10
+                }
+              ],
+              "signals": [
+                {
+                  "id": "d",
+                  "name": "opened",
+                  "fields": []
+                }
+              ]
+            },
+            "failure": {
+              "mutations": [
+                {
+                  "id": "e",
+                  "variableId": "20",
+                  "op": "increment",
+                  "value": -2
+                }
+              ],
+              "signals": [
+                {
+                  "id": "f",
+                  "name": "bruised",
+                  "fields": []
+                }
+              ]
+            },
+            "failureTargetId": "door"
+          }
+        },
+        {
+          "id": "listen",
+          "text": "Listen.",
+          "targetId": "door",
+          "mutations": [],
+          "signals": [],
+          "check": {
+            "id": "31",
+            "name": "listen",
+            "skillId": null,
+            "difficulty": 6,
+            "success": {
+              "mutations": [],
+              "signals": []
+            },
+            "failure": {
+              "mutations": [],
+              "signals": []
+            },
+            "failureTargetId": null
+          }
+        },
+        {
+          "id": "knock",
+          "text": "Knock.",
+          "targetId": "after",
+          "mutations": [],
+          "signals": [],
+          "condition": {
+            "kind": "compare",
+            "variableId": "20",
+            "op": "gte",
+            "value": 5
           }
         }
       ]

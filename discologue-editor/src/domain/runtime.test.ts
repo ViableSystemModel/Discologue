@@ -2,7 +2,7 @@ import { Cause, Logger } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { alsoLogTo } from "../errors/errors";
 import { createEditorRuntime } from "./runtime";
-import { type ConversationGraph, type PassageNode, type StateVariable, voiceLabel } from "./schema";
+import { type ConversationGraph, type PassageNode, type ResponseOption, type SkillCheck, type StateVariable, voiceLabel } from "./schema";
 
 const trust: StateVariable = { id: "1", name: "trust", type: "number", scope: "global", defaultValue: 1 };
 const ready: StateVariable = { id: "2", name: "ready", type: "boolean", scope: "conversation", defaultValue: false };
@@ -19,7 +19,7 @@ describe("checking and exporting", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 4, id: "1", deletedPassages: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 5, id: "1", deletedPassages: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
       { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
       { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
@@ -55,6 +55,41 @@ describe("checking and exporting", () => {
     const exported = JSON.parse(await start().encodeGraphJson(graph([passage("a", { options: [option] })])));
     expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["trust", "ready", "warmth"]);
     expect(exported).not.toHaveProperty("deletedPassages");
+    expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
+  });
+
+  const nothing = { mutations: [], signals: [] };
+  const checked = (change: Partial<SkillCheck> = {}): ResponseOption => ({
+    id: "o", text: "Go on", targetId: null, ...nothing,
+    check: { id: "c", name: "sway", skillId: "7", difficulty: 10, success: nothing, failure: nothing, failureTargetId: null, ...change },
+  });
+  const check = (option: ResponseOption, ...others: PassageNode[]) => start().validateGraph(graph([passage("a", { options: [option] }), ...others]));
+
+  it("points out unfinished Skill Checks", () => {
+    const messages = (skillId: string | null) => check(checked({ skillId })).map(({ severity, message }) => `${severity}: ${message}`);
+    expect(messages("7")).toEqual([]);
+    expect(messages(null)).toEqual(['error: Skill Check "sway" in "a" has no skill yet, so its option is unavailable.']);
+    expect(messages("8")).toEqual(['error: Skill Check "sway" in "a" uses the deleted Voice "Ivo", so its option is unavailable.']);
+    expect(messages("99")).toEqual(['error: Skill Check "sway" in "a" uses a Voice that doesn\'t exist, so its option is unavailable.']);
+  });
+
+  it("checks what follows success and failure like anything else", () => {
+    expect(check(checked({ failureTargetId: "b" }), passage("b"))).toEqual([]);
+    expect(check({ ...checked({ failureTargetId: "gone" }), targetId: "gone too" }).map(({ message }) => message)).toEqual([
+      'Passing the Skill Check "sway" in "a" leads to a Passage that doesn\'t exist.',
+      'Failing the Skill Check "sway" in "a" leads to a Passage that doesn\'t exist.',
+    ]);
+    const wrong = { mutations: [{ id: "m", variableId: null, op: "set" as const, value: 1 }], signals: [] };
+    const nameless = { mutations: [], signals: [{ id: "s", name: "", fields: [] }] };
+    expect(check(checked({ success: wrong, failure: nameless })).map(({ id }) => id)).toEqual(["empty-kv-o-m", "empty-sig-o-s"]);
+  });
+
+  it("exports the skills and State Variables of Skill Checks", async () => {
+    const failure = { mutations: [{ id: "m", variableId: "5", op: "set" as const, value: 1 }], signals: [] };
+    const option = checked({ skillId: "9", failure });
+    const exported = JSON.parse(await start().encodeGraphJson(graph([passage("a", { options: [option] })])));
+    expect(exported.nodes[0].options[0]).toEqual(option);
+    expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["ready", "unused"]);
     expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
   });
 

@@ -10,12 +10,13 @@ mod passage;
 mod passage_option;
 mod scene;
 mod sharing;
+mod skill_check;
 mod text;
 
 pub use access::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_conversation, write_passage};
 
 // Only for `crate::migration`, and to be removed with it.
-pub(crate) use scene::{Conversation, conversation};
+pub(crate) use passage::{Passage, passage as PassageTable};
 
 #[cfg(test)]
-pub use {edit::*, passage::*, passage_option::*, scene::*, sharing::*, text::*};
+pub use {edit::*, passage::*, passage_option::*, scene::*, sharing::*, skill_check::*, text::*};

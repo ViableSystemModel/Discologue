@@ -1,0 +1,575 @@
+{
+  "scene": {
+    "schemaVersion": 5,
+    "id": "skill-checks",
+    "title": "Skill Checks",
+    "identifier": "skill_checks",
+    "subtitle": "",
+    "startNodeId": "gate",
+    "stateVariables": [
+      {"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1},
+      {"id": "tried", "name": "tried", "type": "boolean", "scope": "global", "defaultValue": false},
+      {"id": "tries", "name": "tries", "type": "number", "scope": "conversation", "defaultValue": 0, "autoReset": true}
+    ],
+    "voices": [
+      {"id": "guard", "name": "Guard", "identifier": "guard", "color": "#5cb0d6"},
+      {"id": "rhetoric", "name": "Rhetoric", "identifier": "rhetoric", "color": "#e6bb62"},
+      {"id": "forgotten", "name": "Forgotten", "identifier": "forgotten", "color": "#aabbcc", "deleted": true}
+    ],
+    "nodes": [
+      {
+        "id": "gate",
+        "title": "gate",
+        "voiceId": "guard",
+        "text": "This is gate.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "persuade",
+            "text": "persuade",
+            "targetId": "inside",
+            "mutations": [{"id": "persuade-m", "variableId": "trust", "op": "set", "value": 10}],
+            "signals": [{"id": "persuade-s", "name": "spoke", "fields": []}],
+            "check": {
+              "id": "persuade-check",
+              "name": "persuade",
+              "skillId": "rhetoric",
+              "difficulty": 8,
+              "success": {
+                "mutations": [{"id": "won-m", "variableId": "trust", "op": "increment", "value": 5}],
+                "signals": [{"id": "won-s", "name": "won", "fields": [{"name": "by", "value": 2}]}, {"id": "won-s2", "name": "cheer", "fields": []}]
+              },
+              "failure": {
+                "mutations": [{"id": "lost-m", "variableId": "trust", "op": "increment", "value": -3}],
+                "signals": [{"id": "lost-s", "name": "lost", "fields": []}]
+              },
+              "failureTargetId": "outside"
+            }
+          },
+          {
+            "id": "force",
+            "text": "force",
+            "targetId": null,
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "force-check",
+              "name": "force",
+              "skillId": "rhetoric",
+              "difficulty": -1.5,
+              "success": {
+                "mutations": [{"id": "force-m", "variableId": "trust", "op": "set", "value": 0}],
+                "signals": [{"id": "force-s", "name": "broken", "fields": []}]
+              },
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "outside"
+            }
+          },
+          {
+            "id": "sneak",
+            "text": "sneak",
+            "targetId": "deleted",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "sneak-check",
+              "name": "sneak",
+              "skillId": "rhetoric",
+              "difficulty": 0,
+              "success": {"mutations": [], "signals": []},
+              "failure": {
+                "mutations": [{"id": "caught-m", "variableId": "tried", "op": "set", "value": true}],
+                "signals": [{"id": "caught-s", "name": "caught", "fields": []}]
+              },
+              "failureTargetId": null
+            }
+          },
+          {
+            "id": "once",
+            "text": "once",
+            "targetId": "inside",
+            "condition": {"kind": "compare", "variableId": "tried", "op": "eq", "value": false},
+            "mutations": [{"id": "once-m", "variableId": "tried", "op": "set", "value": true}],
+            "signals": [],
+            "check": {
+              "id": "once-check",
+              "name": "once",
+              "skillId": "rhetoric",
+              "difficulty": 3,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "gate"
+            }
+          },
+          {"id": "wait", "text": "wait", "targetId": "gate", "mutations": [], "signals": []}
+        ]
+      },
+      {
+        "id": "inside",
+        "title": "inside",
+        "voiceId": "guard",
+        "text": "This is inside.",
+        "position": {"x": 0, "y": 0},
+        "options": [{"id": "back", "text": "back", "targetId": "gate", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "outside",
+        "title": "outside",
+        "voiceId": "guard",
+        "text": "This is outside.",
+        "position": {"x": 0, "y": 0},
+        "options": [{"id": "again", "text": "again", "targetId": "gate", "mutations": [], "signals": []}]
+      },
+      {
+        "id": "unfinished",
+        "title": "unfinished",
+        "voiceId": "guard",
+        "text": "This is unfinished.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "no-skill",
+            "text": "no-skill",
+            "targetId": "inside",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "no-skill-check",
+              "name": "no_skill",
+              "skillId": null,
+              "difficulty": 1,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": null
+            }
+          },
+          {
+            "id": "deleted-skill",
+            "text": "deleted-skill",
+            "targetId": "inside",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "deleted-skill-check",
+              "name": "deleted_skill",
+              "skillId": "forgotten",
+              "difficulty": 1,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": null
+            }
+          },
+          {
+            "id": "missing-skill",
+            "text": "missing-skill",
+            "targetId": "inside",
+            "condition": {"kind": "compare", "variableId": "trust", "op": "eq", "value": 1},
+            "hideWhenUnmet": true,
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "missing-skill-check",
+              "name": "missing_skill",
+              "skillId": "nowhere",
+              "difficulty": 1,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": null
+            }
+          }
+        ]
+      },
+      {
+        "id": "ledge",
+        "title": "ledge",
+        "voiceId": "guard",
+        "text": "This is ledge.",
+        "position": {"x": 0, "y": 0},
+        "options": [
+          {
+            "id": "jump",
+            "text": "jump",
+            "targetId": "inside",
+            "condition": {"kind": "compare", "variableId": "trust", "op": "eq", "value": 1},
+            "hideWhenUnmet": true,
+            "mutations": [{"id": "jump-m", "variableId": "tries", "op": "increment", "value": 1}],
+            "signals": [],
+            "check": {
+              "id": "jump-check",
+              "name": "jump",
+              "skillId": "rhetoric",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "deleted"
+            }
+          },
+          {
+            "id": "climb",
+            "text": "climb",
+            "targetId": "inside",
+            "mutations": [],
+            "signals": [],
+            "check": {
+              "id": "climb-check",
+              "name": "climb",
+              "skillId": "rhetoric",
+              "difficulty": 5,
+              "success": {"mutations": [], "signals": []},
+              "failure": {"mutations": [], "signals": []},
+              "failureTargetId": "unfinished"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "succeeds, after what choosing it does",
+      "steps": [
+        {"do": "start", "expect": {"standing": "open", "asks": null, "results": {"persuade-check": null}}},
+        {
+          "do": "choose",
+          "option": "persuade",
+          "expect": {
+            "standing": "waiting",
+            "passage": "gate",
+            "asks": {"check": "persuade-check", "name": "persuade", "skill": "rhetoric", "difficulty": 8},
+            "values": {"trust": 10},
+            "results": {"persuade-check": null},
+            "emits": [{"name": "spoke", "payload": {}}]
+          }
+        },
+        {
+          "do": "answer",
+          "check": "persuade-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "open",
+            "passage": "inside",
+            "reachedBy": {"check": "persuade-check", "succeeded": true},
+            "asks": null,
+            "available": ["back"],
+            "values": {"trust": 15},
+            "results": {"persuade-check": true, "force-check": null},
+            "emits": [{"name": "won", "payload": {"by": 2}}, {"name": "cheer", "payload": {}}]
+          }
+        }
+      ]
+    },
+    {
+      "name": "fails, after what choosing it does",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade", "expect": {"standing": "waiting", "values": {"trust": 10}}},
+        {
+          "do": "answer",
+          "check": "persuade-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "outside",
+            "reachedBy": {"check": "persuade-check", "succeeded": false},
+            "values": {"trust": 7},
+            "results": {"persuade-check": false},
+            "emits": [{"name": "lost", "payload": {}}]
+          }
+        }
+      ]
+    },
+    {
+      "name": "can end the Conversation by succeeding",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "force", "expect": {"asks": {"check": "force-check", "name": "force", "skill": "rhetoric", "difficulty": -1.5}}},
+        {
+          "do": "answer",
+          "check": "force-check",
+          "succeeded": true,
+          "expect": {
+            "standing": "ended",
+            "passage": null,
+            "reachedBy": null,
+            "asks": null,
+            "values": {"trust": 0},
+            "results": {"force-check": true},
+            "emits": [{"name": "broken", "payload": {}}]
+          }
+        }
+      ]
+    },
+    {
+      "name": "can end the Conversation by failing",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "sneak", "expect": {"standing": "waiting"}},
+        {
+          "do": "answer",
+          "check": "sneak-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "ended",
+            "passage": null,
+            "values": {"tried": true},
+            "results": {"sneak-check": false},
+            "emits": [{"name": "caught", "payload": {}}]
+          }
+        }
+      ]
+    },
+    {
+      "name": "can lead to a deleted Passage",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "sneak"},
+        {
+          "do": "answer",
+          "check": "sneak-check",
+          "succeeded": true,
+          "expect": {"standing": "missing", "passage": "deleted", "results": {"sneak-check": true}}
+        }
+      ]
+    },
+    {
+      "name": "takes only the first answer",
+      "steps": [
+        {"do": "start"},
+        {"do": "answer", "check": "persuade-check", "succeeded": true, "expect": {"refused": "unasked", "passage": "gate", "results": {"persuade-check": null}}},
+        {"do": "choose", "option": "persuade"},
+        {
+          "do": "answer",
+          "check": "force-check",
+          "succeeded": true,
+          "expect": {"refused": "unasked", "standing": "waiting", "values": {"trust": 10}, "results": {"force-check": null}}
+        },
+        {"do": "answer", "check": "persuade-check", "succeeded": false, "expect": {"passage": "outside"}},
+        {
+          "do": "answer",
+          "check": "persuade-check",
+          "succeeded": true,
+          "expect": {
+            "refused": "unasked",
+            "standing": "open",
+            "passage": "outside",
+            "reachedBy": {"check": "persuade-check", "succeeded": false},
+            "values": {"trust": 7},
+            "results": {"persuade-check": false},
+            "emits": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "lets nobody choose anything while it waits",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {"do": "choose", "option": "wait", "expect": {"refused": "waiting", "standing": "waiting", "values": {"trust": 10}, "emits": []}},
+        {"do": "choose", "option": "persuade", "expect": {"refused": "waiting", "standing": "waiting", "emits": []}},
+        {"do": "answer", "check": "persuade-check", "succeeded": true, "expect": {"passage": "inside", "values": {"trust": 15}}}
+      ]
+    },
+    {
+      "name": "goes on from values that changed while it waited",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {
+          "do": "set",
+          "variable": "trust",
+          "value": 100,
+          "expect": {
+            "standing": "waiting",
+            "asks": {"check": "persuade-check", "name": "persuade", "skill": "rhetoric", "difficulty": 8},
+            "values": {"trust": 100}
+          }
+        },
+        {"do": "answer", "check": "persuade-check", "succeeded": true, "expect": {"passage": "inside", "values": {"trust": 105}}}
+      ]
+    },
+    {
+      "name": "looks at the Condition when it's chosen, and not after that",
+      "steps": [
+        {"do": "start", "expect": {"available": ["persuade", "force", "sneak", "once", "wait"]}},
+        {"do": "choose", "option": "once", "expect": {"standing": "waiting", "values": {"tried": true}}},
+        {
+          "do": "answer",
+          "check": "once-check",
+          "succeeded": false,
+          "expect": {"passage": "gate", "available": ["persuade", "force", "sneak", "wait"], "locked": ["once"]}
+        },
+        {"do": "choose", "option": "once", "expect": {"refused": "unavailable", "standing": "open", "asks": null}}
+      ]
+    },
+    {
+      "name": "can't be chosen while the check is unfinished",
+      "steps": [
+        {
+          "do": "startAt",
+          "passage": "unfinished",
+          "expect": {"standing": "stuck", "available": [], "locked": ["no-skill", "deleted-skill"], "hidden": ["missing-skill"]}
+        },
+        {"do": "choose", "option": "no-skill", "expect": {"refused": "unavailable", "standing": "stuck", "asks": null}},
+        {"do": "choose", "option": "deleted-skill", "expect": {"refused": "unavailable", "standing": "stuck", "asks": null}},
+        {"do": "choose", "option": "missing-skill", "expect": {"refused": "unavailable", "standing": "stuck", "asks": null}}
+      ]
+    },
+    {
+      "name": "keeps the latest result for the whole playthrough",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {"do": "answer", "check": "persuade-check", "succeeded": false},
+        {"do": "choose", "option": "again", "expect": {"passage": "gate", "reachedBy": null, "results": {"persuade-check": false}}},
+        {"do": "choose", "option": "persuade", "expect": {"standing": "waiting", "results": {"persuade-check": false}}},
+        {"do": "answer", "check": "persuade-check", "succeeded": true, "expect": {"results": {"persuade-check": true}}},
+        {"do": "startAgain", "expect": {"passage": "gate", "reachedBy": null, "results": {"persuade-check": true}}},
+        {"do": "start", "expect": {"results": {"persuade-check": null}}}
+      ]
+    },
+    {
+      "name": "forgets what it waited for when it starts again",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {"do": "startAgain", "expect": {"standing": "open", "passage": "gate", "asks": null, "values": {"trust": 10}, "results": {"persuade-check": null}}},
+        {
+          "do": "answer",
+          "check": "persuade-check",
+          "succeeded": true,
+          "expect": {"refused": "unasked", "standing": "open", "passage": "gate", "values": {"trust": 10}, "results": {"persuade-check": null}, "emits": []}
+        }
+      ]
+    },
+    {
+      "name": "asks again in a saved game",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "waiting",
+            "passage": "gate",
+            "asks": {"check": "persuade-check", "name": "persuade", "skill": "rhetoric", "difficulty": 8},
+            "values": {"trust": 10},
+            "emits": []
+          }
+        },
+        {"do": "choose", "option": "wait", "expect": {"refused": "waiting", "standing": "waiting"}},
+        {
+          "do": "answer",
+          "check": "persuade-check",
+          "succeeded": true,
+          "expect": {"passage": "inside", "values": {"trust": 15}, "results": {"persuade-check": true}}
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "open",
+            "passage": "inside",
+            "reachedBy": {"check": "persuade-check", "succeeded": true},
+            "asks": null,
+            "values": {"trust": 15},
+            "results": {"persuade-check": true}
+          }
+        }
+      ]
+    },
+    {
+      "name": "hides a finished check whose Condition isn't met",
+      "steps": [
+        {"do": "startAt", "passage": "ledge", "expect": {"available": ["jump", "climb"], "hidden": []}},
+        {"do": "set", "variable": "trust", "value": 2, "expect": {"standing": "open", "available": ["climb"], "locked": [], "hidden": ["jump"]}},
+        {"do": "choose", "option": "jump", "expect": {"refused": "unavailable", "asks": null, "values": {"tries": 0}}}
+      ]
+    },
+    {
+      "name": "still waits when the Condition is no longer met",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "jump", "expect": {"standing": "waiting"}},
+        {
+          "do": "set",
+          "variable": "trust",
+          "value": 2,
+          "expect": {
+            "standing": "waiting",
+            "passage": "ledge",
+            "asks": {"check": "jump-check", "name": "jump", "skill": "rhetoric", "difficulty": 5}
+          }
+        },
+        {"do": "answer", "check": "jump-check", "succeeded": true, "expect": {"passage": "inside", "results": {"jump-check": true}}}
+      ]
+    },
+    {
+      "name": "can lead to a deleted Passage by failing",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "jump"},
+        {
+          "do": "answer",
+          "check": "jump-check",
+          "succeeded": false,
+          "expect": {"standing": "missing", "passage": "deleted", "results": {"jump-check": false}}
+        }
+      ]
+    },
+    {
+      "name": "can lead to where nothing is available",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "climb"},
+        {
+          "do": "answer",
+          "check": "climb-check",
+          "succeeded": false,
+          "expect": {
+            "standing": "stuck",
+            "passage": "unfinished",
+            "reachedBy": {"check": "climb-check", "succeeded": false},
+            "available": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "waits first, whatever someone tries to choose",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {"do": "choose", "option": "nowhere", "expect": {"refused": "waiting", "standing": "waiting"}}
+      ]
+    },
+    {
+      "name": "forgets what it waited for when going straight to a Passage",
+      "steps": [
+        {"do": "start"},
+        {"do": "choose", "option": "persuade"},
+        {
+          "do": "startAt",
+          "passage": "outside",
+          "expect": {
+            "standing": "open",
+            "passage": "outside",
+            "reachedBy": null,
+            "asks": null,
+            "values": {"trust": 10},
+            "results": {"persuade-check": null},
+            "emits": []
+          }
+        },
+        {"do": "answer", "check": "persuade-check", "succeeded": true, "expect": {"refused": "unasked", "passage": "outside"}}
+      ]
+    },
+    {
+      "name": "puts back what's set to Auto-reset when it starts again while it waits",
+      "steps": [
+        {"do": "startAt", "passage": "ledge"},
+        {"do": "choose", "option": "jump", "expect": {"standing": "waiting", "values": {"tries": 1}}},
+        {"do": "startAgain", "expect": {"standing": "open", "passage": "gate", "asks": null, "values": {"tries": 0}}}
+      ]
+    }
+  ]
+}
