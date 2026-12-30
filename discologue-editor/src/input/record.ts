@@ -1,4 +1,4 @@
-import { ACTIONS, type Action } from "./actions";
+import { type Action, infoOf } from "./actions";
 import { takesKeys } from "./choices";
 import { type Hands, type Held, createHands } from "./input";
 
@@ -12,7 +12,7 @@ const ONE_SCROLL_MS = 300;
  * editor recognizes whatever is heard here. It may not be an input that the action can have.
  */
 export function createRecorder(action: Action, heard: (input: string) => void): Hands {
-  const { takes } = ACTIONS[action];
+  const { takes, on } = infoOf(action);
   let scrolled = -Infinity;
   const hands = createHands<string>((held, what, where) => {
     if (HELD_KEYS.includes(what)) return undefined;
@@ -33,6 +33,6 @@ export function createRecorder(action: Action, heard: (input: string) => void): 
     },
     /** Some actions need a Passage to have the focus. The rest don't mind what has it. */
     keyDown: (name: string, held: Held) =>
-      hands.keyDown(name, held, takesKeys(action) && "on" in ACTIONS[action] ? { on: "card" } : undefined),
+      hands.keyDown(name, held, takesKeys(action) && on ? { on } : undefined),
   };
 }

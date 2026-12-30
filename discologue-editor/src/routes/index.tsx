@@ -274,6 +274,8 @@ export default function Home() {
       const target = e.target instanceof HTMLElement ? e.target : undefined;
       // Dialogs have their own keys.
       if (target?.closest("[role=dialog]")) return;
+      // The arrows go from one tab to the next.
+      if (e.key.startsWith("Arrow") && target?.closest("[role=tablist]")) return;
       const held = heldKeys(e);
       if (target?.closest("input, textarea, select, [contenteditable]")) {
         // Everything else is typing. Forms that are only saved when the person says so also undo by
@@ -283,7 +285,7 @@ export default function Home() {
       const on = targetOf(e.target);
       // Space and Enter press the button that has the focus.
       if (!on && (e.key === " " || e.key === "Enter")) return;
-      if (input.keyDown(keyName(e), held, on)) e.preventDefault();
+      if (input.keyDown(keyName(e), held, on, e.repeat)) e.preventDefault();
     });
     const onKeyUp = guard((e: KeyboardEvent) => input.keyUp(keyName(e), heldKeys(e)));
 

@@ -6,19 +6,20 @@ import type { Where } from "./bindings";
  *
  * `takes` is the kind of input it needs: a single press, something held and moved, a scroll, or two
  * fingers. `button` is for actions that also have a button on the screen, and `on` for those that
- * can only be done in one place.
+ * can only be done in one place. `keysOnly` is for what's done while the mouse or finger is busy, and
+ * `repeats` for what goes on while a key is held down.
  */
 export const ACTIONS = {
-  undo: { label: "Undo", takes: "press", button: true },
-  redo: { label: "Redo", takes: "press", button: true },
-  cancel: { label: "Cancel what's being dragged", takes: "press" },
+  undo: { label: "Undo", takes: "press", button: true, repeats: true },
+  redo: { label: "Redo", takes: "press", button: true, repeats: true },
+  cancel: { label: "Cancel what's being dragged", takes: "press", keysOnly: true },
 
   moveView: { label: "Move the view", takes: "drag" },
   scrollView: { label: "Scroll the view", takes: "scroll" },
   scrollZoom: { label: "Zoom", takes: "scroll" },
   pinchView: { label: "Zoom and move the view", takes: "pinch" },
-  zoomIn: { label: "Zoom in", takes: "press", button: true },
-  zoomOut: { label: "Zoom out", takes: "press", button: true },
+  zoomIn: { label: "Zoom in", takes: "press", button: true, repeats: true },
+  zoomOut: { label: "Zoom out", takes: "press", button: true, repeats: true },
   fitView: { label: "Fit everything in view", takes: "press", button: true },
   focusCard: { label: "Zoom to a Passage", takes: "press", on: "card" },
 
@@ -41,7 +42,11 @@ export const ACTIONS = {
   undoChoice: { label: "Take back the last choice in the playtest", takes: "press", button: true },
   playAgain: { label: "Play the Conversation again", takes: "press", button: true },
   restartPlaytest: { label: "Start a new playthrough", takes: "press", button: true },
-} as const satisfies Record<string, { label: string; takes: Takes; button?: true; on?: Where }>;
+} as const satisfies Record<string, ActionInfo>;
+
+export type ActionInfo = { label: string; takes: Takes; button?: true; on?: Where; keysOnly?: true; repeats?: true };
 
 export type Takes = "press" | "drag" | "scroll" | "pinch";
 export type Action = keyof typeof ACTIONS;
+
+export const infoOf = (action: Action): ActionInfo => ACTIONS[action];

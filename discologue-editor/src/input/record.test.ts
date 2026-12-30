@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Action } from "./actions";
+import { ACTIONS, type Action } from "./actions";
 import { type Input, DEFAULT_BINDINGS, isInput } from "./bindings";
-import { combine, refusal } from "./choices";
+import { combine, refusal, takesKeys } from "./choices";
 import { keyName } from "./dom";
 import { type Hands, type Held, type Target, createInput } from "./input";
 import { createRecorder } from "./record";
@@ -71,7 +71,10 @@ it("hears nothing until there's more than keys that are held", () => {
 });
 
 it("takes one turn of the wheel as one input", () => {
-  expect(record("scrollZoom", scroll(0, 50), scroll(9, 2), wait(100), scroll(9, 2), wait(400), scroll(9, 2))).toEqual(["Scroll", "ScrollSideways"]);
+  const heard: string[] = [];
+  const recorder = createRecorder("scrollZoom", (input) => heard.push(input));
+  for (const each of [scroll(0, 50), scroll(0, 50), scroll(9, 2), wait(100), scroll(0, 50), wait(400), scroll(9, 2), scroll(9, 2)]) each(recorder);
+  expect(heard).toEqual(["Scroll", "ScrollSideways"]);
 });
 
 it("hears what the action can't have too, to say why", () => {
@@ -87,6 +90,17 @@ it("does something else from the moment it's told to", () => {
   editor.rebind(combine({ zoomIn: ["F"] }));
   editor.keyDown("f", NONE);
   expect(done).toEqual(["fitView", "zoomIn"]);
+});
+
+it("does only some things over and over while a key is held", () => {
+  const overAndOver = (Object.keys(ACTIONS) as Action[]).filter(takesKeys).filter((action) => {
+    let times = 0;
+    const editor = createInput(combine({ [action]: ["K"] }), () => { times++; });
+    // The browser should leave it alone either way.
+    for (const again of [false, true, true]) expect(editor.keyDown("k", NONE, card, again)).toBe(true);
+    return times === 3;
+  });
+  expect(overAndOver).toEqual(["undo", "redo", "zoomIn", "zoomOut"]);
 });
 
 it("knows which letter was pressed on any keyboard", () => {

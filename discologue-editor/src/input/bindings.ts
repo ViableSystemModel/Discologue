@@ -1,4 +1,4 @@
-import { ACTIONS, type Action, type Takes } from "./actions";
+import { type Action, type Takes, infoOf } from "./actions";
 
 /** What someone does with a mouse, trackpad, finger or pen. A pen counts as a mouse. */
 export const GESTURES = {
@@ -132,7 +132,7 @@ export function describeInput(input: Input, mac = false): string {
 /** How to say what triggers an action, with where it happens unless that's always the same. */
 export function describeUse(action: Action, input: Input, mac = false): string {
   const { where } = parseInput(input);
-  return where && !("on" in ACTIONS[action]) ? `${describeInput(input, mac)} ${PLACES[where as Where]}` : describeInput(input, mac);
+  return where && !infoOf(action).on ? `${describeInput(input, mac)} ${PLACES[where as Where]}` : describeInput(input, mac);
 }
 
 /** How to do something with a mouse or keyboard, for a hint. */

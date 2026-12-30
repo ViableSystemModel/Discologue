@@ -1,4 +1,4 @@
-import type { Action } from "./actions";
+import { type Action, infoOf } from "./actions";
 import { type Bindings, type Modifier, type Where, createLookup } from "./bindings";
 
 export type Point = { x: number; y: number };
@@ -18,6 +18,8 @@ export type Performed = {
   by: Point;
   /** How much two fingers spread since the last moment. */
   scale: number;
+  /** Whether it's only because a key is still held down. */
+  again?: boolean;
 };
 
 export type PointerInput = {
@@ -212,14 +214,14 @@ export function createHands<Meaning extends string>(
     },
 
     /** Says whether the key did something, and the browser should leave it alone. */
-    keyDown: (name: string, held: Held, on?: Target): boolean => {
+    keyDown: (name: string, held: Held, on?: Target, again = false): boolean => {
       if (isModKey(name)) modKeyDown = true;
       const key = name === " " ? "Space" : name.length === 1 ? name.toUpperCase() : name;
       if (key === "Space") {
         space ??= { on, used: false };
         return true;
       }
-      return tell(find(heldNow(held).filter((each) => each !== "Space"), key, on?.on), { phase: "once", at: still, on });
+      return tell(find(heldNow(held).filter((each) => each !== "Space"), key, on?.on), { phase: "once", at: still, on, again });
     },
     /** Space only counts as a key once it's let go without having been held for something else. */
     keyUp: (name: string, held: Held): void => {
@@ -249,7 +251,9 @@ export function createHands<Meaning extends string>(
 export function createInput(bindings: Bindings, perform: (action: Action, moment: Performed) => void) {
   let find = createLookup(bindings);
   return {
-    ...createHands<Action>((...input) => find(...input), perform),
+    ...createHands<Action>((...input) => find(...input), (action, moment) => {
+      if (!moment.again || infoOf(action).repeats) perform(action, moment);
+    }),
     /** From now on, inputs do what these say. */
     rebind: (next: Bindings): void => { find = createLookup(next); },
   };
