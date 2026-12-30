@@ -21,7 +21,7 @@ export default defineConfig(({ command, mode }) => ({
     tailwindcss(),
     solid({ start: true, ssr: true }),
     nitro({ serverEntry: false }),
-    command === "build" && uploadSourceMaps(readBuildEnv(loadEnv(mode, process.cwd(), ["POSTHOG_", "VITE_POSTHOG_"]))),
+    command === "build" && uploadSourceMaps(readBuildEnv(loadEnv(mode, process.cwd(), ["POSTHOG_", "VITE_"]))),
   ],
 }));
 
