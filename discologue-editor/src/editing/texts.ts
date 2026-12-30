@@ -13,6 +13,9 @@ const TYPED = Symbol("typed");
 const ARRIVED = Symbol("arrived");
 const STARTED = Symbol("started");
 
+/** Whether this place is in the middle of a character that takes two. */
+const isSplit = (text: string, at: number) => /^[\uD800-\uDBFF][\uDC00-\uDFFF]$/.test(text.slice(Math.max(at - 1, 0), at + 1));
+
 /** The texts of a Conversation. Several people can type in the same one, and all of it is kept. */
 export function createTexts(changed: () => void) {
   const texts = new Map<string, Text>();
@@ -45,6 +48,9 @@ export function createTexts(changed: () => void) {
       suffix < next.length - prefix &&
       current[current.length - 1 - suffix] === next[next.length - 1 - suffix]
     ) suffix++;
+    // Half an emoji can't be kept, and two of them can begin or end alike.
+    if (isSplit(current, prefix) || isSplit(next, prefix)) prefix--;
+    if (isSplit(current, current.length - suffix) || isSplit(next, next.length - suffix)) suffix--;
     doc.transact(() => {
       const removed = current.length - prefix - suffix;
       if (removed) text.delete(prefix, removed);
