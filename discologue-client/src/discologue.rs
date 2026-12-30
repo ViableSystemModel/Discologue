@@ -288,12 +288,18 @@ impl Discologue {
             // How a Skill Check went, or a Check Lock, can change what's available too.
             (result, changed, before != *values, runs.clone())
         };
+        // All of them before the game hears of anything, so whatever it looks at then is up to date.
+        if matters {
+            for run in &runs {
+                run.clone().bind_mut().update();
+            }
+        }
         for (id, value) in &changed {
             this.signals().value_changed().emit(id, value);
         }
         if matters {
             for mut run in runs {
-                DiscoRun::check_options(&mut run);
+                DiscoRun::announce_update(&mut run);
             }
         }
         result

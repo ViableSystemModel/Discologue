@@ -44,6 +44,9 @@ enum Phase {
     /// of where it starts `from`.
     Starting { from: Place, loaded: bool },
     Paused,
+    /// Paused, but something changed that the game hasn't heard of yet. Until it does, values may still
+    /// change what comes of where it was, `from`.
+    Updated { from: Place },
     /// The game is getting the Signals of what was chosen or of how a Skill Check went, and may still
     /// change values that what's next depends on.
     Leaving { to: Place },
@@ -75,9 +78,10 @@ impl DiscoRun {
     #[func(gd_self)]
     pub fn choose(mut this: Gd<Self>, option_id: GString) -> bool {
         Self::arrive_first(&mut this);
+        Self::announce_update(&mut this);
         let phase = this.bind().phase.clone();
         match phase {
-            Phase::Starting { .. } | Phase::Paused => {}
+            Phase::Starting { .. } | Phase::Updated { .. } | Phase::Paused => {}
             Phase::Leaving { .. } => return refuse("The next Passage hasn't arrived yet. Choose once it has."),
             Phase::Over => return refuse("The Conversation has ended."),
         }
@@ -144,7 +148,7 @@ impl DiscoRun {
     /// looks for one that already waits would get the same one twice.
     #[func]
     fn get_check(&self) -> Option<Gd<DiscoCheck>> {
-        self.check.clone().filter(|_| !matches!(self.phase, Phase::Starting { .. }))
+        self.check.clone().filter(|_| !matches!(self.phase, Phase::Starting { .. } | Phase::Updated { .. }))
     }
 }
 
@@ -167,7 +171,7 @@ impl DiscoRun {
     pub fn place(&self) -> &Place {
         match &self.phase {
             Phase::Leaving { to } => to,
-            Phase::Starting { from, .. } => from,
+            Phase::Starting { from, .. } | Phase::Updated { from } => from,
             Phase::Paused | Phase::Over => &self.at,
         }
     }
@@ -239,29 +243,32 @@ impl DiscoRun {
     }
 
     /// After values, results or Check Locks changed. That may also be what a Passive Skill Check that
-    /// wasn't attempted yet needed.
-    pub fn check_options(this: &mut Gd<Self>) {
-        let is_news = {
-            let mut me = this.bind_mut();
-            let from = match &me.phase {
-                Phase::Starting { from, .. } => from.clone(),
-                // What's asked stays asked, and nothing can be chosen until it's answered.
-                Phase::Paused if me.check.is_none() => me.at.clone(),
-                // Its Response Options no longer matter.
-                Phase::Paused | Phase::Leaving { .. } | Phase::Over => return,
-            };
-            let before = me.passage.clone();
-            me.settle(from);
-            let same = match (&before, &me.passage) {
-                _ if me.check.is_some() => false,
-                (Some(before), Some(now)) => now.bind().offers_the_same_as(&before.bind()),
-                (before, now) => before.is_none() && now.is_none(),
-            };
-            if same {
-                me.passage = before;
-            }
-            !same && me.phase == Phase::Paused
+    /// wasn't attempted yet needed. The game hears of it later, in `announce_update`.
+    pub fn update(&mut self) {
+        let from = match &self.phase {
+            Phase::Starting { from, .. } | Phase::Updated { from } => from.clone(),
+            // What's asked stays asked, and nothing can be chosen until it's answered.
+            Phase::Paused if self.check.is_none() => self.at.clone(),
+            // Its Response Options no longer matter.
+            Phase::Paused | Phase::Leaving { .. } | Phase::Over => return,
         };
+        let before = self.passage.clone();
+        self.settle(from.clone());
+        let same = match (&before, &self.passage) {
+            _ if self.check.is_some() => false,
+            (Some(before), Some(now)) => now.bind().offers_the_same_as(&before.bind()),
+            (before, now) => before.is_none() && now.is_none(),
+        };
+        if same {
+            self.passage = before;
+        } else if self.phase == Phase::Paused {
+            self.phase = Phase::Updated { from };
+        }
+    }
+
+    /// Unless the game did something with this run since, when it heard of another.
+    pub fn announce_update(this: &mut Gd<Self>) {
+        let is_news = matches!(this.bind().phase, Phase::Updated { .. });
         if is_news {
             Self::announce(this);
         }

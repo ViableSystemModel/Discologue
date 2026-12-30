@@ -782,6 +782,89 @@ func test_several_conversations_share_values() -> void:
 	expect(heard.has("pier offers " + str(["friend"])), true, "the other one's options changed")
 
 
+## Two that go on at once, at Response Options with Skill Checks that take strength.
+func at_two_doors() -> Array[DiscoRun]:
+	Discologue.lock_check(VAULT_CHECKS.PEEK)
+	var runs: Array[DiscoRun] = [at_the_door(), Discologue.start(VAULT)]
+	await get_tree().process_frame
+	heard.clear()
+	return runs
+
+
+func test_every_conversation_is_up_to_date_when_the_game_hears_of_a_change() -> void:
+	var runs := await at_two_doors()
+	var seen := []
+	runs[0].options_changed.connect(func(_passage): seen.append(available(runs[1].passage)), CONNECT_ONE_SHOT)
+	Discologue.lock_checks_of(DiscoState.Voices.strength.Id)
+	expect(seen, [["cover"]], "the other one")
+	expect_heard(["gate offers []", "vault offers " + str(["cover"])], "each once")
+	Discologue.value_changed.connect(func(_id, _value): seen.append(available(runs[0].passage)), CONNECT_ONE_SHOT)
+	Discologue.set_value(TRUST, 50)
+	expect(seen, [["cover"], ["knock"]], "when a value changed")
+	expect_heard(["20 = 50.0", "gate offers " + str(["knock"])], "the value first")
+
+
+func test_the_game_can_do_anything_when_it_hears_of_one_of_several() -> void:
+	const STRENGTH = DiscoState.Voices.strength.Id
+	var runs := await at_two_doors()
+	var on_first := func(do: Callable): runs[0].options_changed.connect(func(_passage): do.call(), CONNECT_ONE_SHOT)
+	on_first.call(func(): Discologue.unlock_check(VAULT_CHECKS.KICK_DOOR))
+	Discologue.lock_checks_of(STRENGTH)
+	expect_heard(["gate offers []", "vault offers " + str(["kick", "cover"])], "changing it again")
+	on_first.call(func(): expect(runs[1].choose("pry"), true, "it's up to date"))
+	Discologue.unlock_checks_of(STRENGTH)
+	expect_heard(
+		["gate offers " + str(["force"]), "vault offers " + str(["pry", "kick", "cover"]), "asked for pry_door"], "choosing in the other"
+	)
+	runs[1].check.answer(false)
+	heard.clear()
+	on_first.call(func(): runs[1].go_to("last"))
+	Discologue.lock_checks_of(STRENGTH)
+	expect_heard(["gate offers []", "vault at last"], "sending the other elsewhere")
+	runs[1].go_to("vault")
+	heard.clear()
+	on_first.call(func(): runs[1].end())
+	Discologue.unlock_checks_of(STRENGTH)
+	expect_heard(["gate offers " + str(["force"]), "vault ended"], "ending the other")
+
+	runs = await at_two_doors_again()
+	on_first = func(do: Callable): runs[0].options_changed.connect(func(_passage): do.call(), CONNECT_ONE_SHOT)
+	on_first.call(func(): Discologue.reset())
+	Discologue.lock_checks_of(STRENGTH)
+	expect_heard(["gate offers []", "gate ended", "vault ended"], "a new playthrough")
+
+
+func at_two_doors_again() -> Array[DiscoRun]:
+	Discologue.reset()
+	return await at_two_doors()
+
+
+func test_a_skill_check_that_the_game_has_not_heard_of_yet() -> void:
+	var runs := await at_two_doors()
+	Discologue.lock_check(FORCE_DOOR)
+	heard.clear()
+	var saved := [{}]
+	var look := func(_passage):
+		expect(runs[1].check, null, "it wasn't asked yet")
+		saved[0] = Discologue.save_data()
+	runs[0].options_changed.connect(look, CONNECT_ONE_SHOT)
+	Discologue.unlock_all_checks()
+	expect_heard(["gate offers " + str(["force"]), "asked for peek"], "now it is")
+	runs[1].check.answer(true)
+	expect(available(runs[1].passage), ["pry", "kick", "peek", "cover"], "it goes on")
+	Discologue.load_data(saved[0])
+	await get_tree().process_frame
+	expect(Discologue.get_run(VAULT).check.name, "peek", "it's asked after loading")
+
+	runs = await at_two_doors_again()
+	Discologue.lock_check(FORCE_DOOR)
+	heard.clear()
+	runs[0].options_changed.connect(func(_passage): Discologue.lock_check(VAULT_CHECKS.PEEK), CONNECT_ONE_SHOT)
+	Discologue.unlock_all_checks()
+	expect(heard.has("asked for peek"), false, "it was locked before that")
+	expect([runs[1].check, available(runs[1].passage)], [null, ["pry", "kick", "cover"]], "it goes on without")
+
+
 func test_values_of_a_conversation_that_is_not_going_on() -> void:
 	Discologue.set_value(DiscoState.Conversations.pier.TIDE, "high")
 	Discologue.set_value(DiscoState.Conversations.gate.ASKED, true)
