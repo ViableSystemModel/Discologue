@@ -18,7 +18,7 @@ export const readBuildEnv = (variables: Record<string, string>) => createEnv({
     VITE_POSTHOG_HOST: v.optional(v.pipe(v.string(), v.url(ADDRESS), v.regex(/^https?:/, ADDRESS))),
   },
   server: {
-    POSTHOG_API_KEY: v.optional(v.string()),
+    POSTHOG_SOURCE_MAP_UPLOAD_KEY: v.optional(v.string()),
     POSTHOG_PROJECT_ID: v.optional(v.pipe(v.string(), v.digits("has to be a number"))),
   },
   onValidationError: (issues) => {

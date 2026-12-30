@@ -12,7 +12,7 @@ const problemWith = (variables: Record<string, string>) => {
 };
 
 it("needs nothing but what the site can't do without", () => {
-  expect(readBuildEnv({ ...SITE, POSTHOG_API_KEY: "", POSTHOG_PROJECT_ID: "12" })).toMatchObject({ POSTHOG_API_KEY: undefined, POSTHOG_PROJECT_ID: "12" });
+  expect(readBuildEnv({ ...SITE, POSTHOG_SOURCE_MAP_UPLOAD_KEY: "", POSTHOG_PROJECT_ID: "12" })).toMatchObject({ POSTHOG_SOURCE_MAP_UPLOAD_KEY: undefined, POSTHOG_PROJECT_ID: "12" });
   const problem = problemWith({ VITE_SPACETIME_DATABASE: "" });
   for (const name of Object.keys(SITE)) expect(problem).toContain(`${name} is missing.`);
 });

@@ -31,10 +31,10 @@ export default defineConfig(({ command, mode }) => ({
 
 /** So that the stack traces of reported errors can be read. See docs/error-reporting.md. */
 function uploadSourceMaps(env: ReturnType<typeof readBuildEnv>): Plugin | undefined {
-  if (!env.POSTHOG_API_KEY || !env.POSTHOG_PROJECT_ID || !env.VITE_POSTHOG_HOST) return;
+  if (!env.POSTHOG_SOURCE_MAP_UPLOAD_KEY || !env.POSTHOG_PROJECT_ID || !env.VITE_POSTHOG_HOST) return;
   return {
     ...posthog({
-      personalApiKey: env.POSTHOG_API_KEY,
+      personalApiKey: env.POSTHOG_SOURCE_MAP_UPLOAD_KEY,
       projectId: env.POSTHOG_PROJECT_ID,
       host: env.VITE_POSTHOG_HOST,
       // The site can go out without them.
