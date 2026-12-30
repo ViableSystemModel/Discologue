@@ -90,8 +90,8 @@ export type ConversationSession = Pick<EditingSession, "change" | "restorePassag
   setProfile: (profile: Profile) => void;
   /** Saves what's still waiting now, and not after the person stops typing. */
   flush: () => void;
-  /** Whether everything is saved, after waiting a moment for it unless the connection is gone. */
-  isSaved: () => Promise<boolean>;
+  /** What came of the last changes, after waiting a moment for them unless the connection is gone. */
+  settle: () => Promise<"saved" | "refused" | "unsaved">;
   /** Lets go of the Conversation, once what's still waiting is saved. */
   close: () => void;
 };
@@ -357,7 +357,7 @@ export function openConversation(
     }));
   };
 
-  const lastSave = Effect.promise(async () => editing?.flush());
+  const lastSave = Effect.promise(async () => editing?.flush() ?? true);
 
   const canWrite = () => info?.access.tag === "Write";
 
@@ -447,11 +447,12 @@ export function openConversation(
       if (connected && !closed) sendProfile(connection, next);
     },
     flush: () => void editing?.flush(),
-    isSaved: async () => {
+    settle: async () => {
       const { unsaved, saving } = editing?.status() ?? {};
-      if (!unsaved) return true;
-      if (saving !== "saving") return false;
-      return runtime.runPromise(lastSave.pipe(Effect.timeoutOption(LAST_SAVE_MS), Effect.map(Option.isSome)));
+      if (!unsaved) return "saved";
+      if (saving !== "saving") return "unsaved";
+      const isKept = await runtime.runPromise(lastSave.pipe(Effect.timeoutOption(LAST_SAVE_MS)));
+      return Option.match(isKept, { onNone: () => "unsaved", onSome: (isKept) => (isKept ? "saved" : "refused") });
     },
     close: () => {
       if (closed) return;

@@ -20,7 +20,7 @@ test("two people write together until one of them loses access", async () => {
   await waitFor(() => expect(olasEditor.passages()).toHaveLength(1));
   const passageId = olasEditor.passages()[0].id;
   olasEditor.setText(passageId, "The harbor sleeps.");
-  await expect(olasEditor.isSaved()).resolves.toBe(true);
+  await expect(olasEditor.settle()).resolves.toBe("saved");
   await waitFor(() => expect(anasEditor.text()).toBe("The harbor sleeps."));
   olasEditor.setText(passageId, "Tonight, the harbor sleeps.".replace("the", "The"));
   anasEditor.setText(passageId, "The harbor sleeps. 🌊");
@@ -403,7 +403,7 @@ test("work goes on through a broken connection", async () => {
   }));
   line.cut();
   await waitFor(() => expect(dis.open()).toMatchObject({ saving: "reconnecting", canEdit: true, unsaved: true }));
-  expect(await dis.isSaved()).toBe(false);
+  expect(await dis.settle()).toBe("unsaved");
   dis.setText(passageId, "Typed while away. ");
   eds.setText(passageId, "Meanwhile.");
   eds.setPassage(passageId, { title: "Ed's" });

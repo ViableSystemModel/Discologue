@@ -473,8 +473,9 @@ describe("while a save is under way", () => {
     await pause();
     expect(ana.passage("1")).toMatchObject({ title: "Waiting", text: "Waiting", voiceId: null });
     expect(ola.notes).toEqual(["This couldn't be saved: This Voice isn't in this Game."]);
-    expect(flushed).toHaveBeenCalled();
+    expect(flushed).toHaveBeenCalledWith(false);
     expect(server.sent).toBe(2);
+    expect(await ola.flush()).toBe(true);
   });
 
   it("drops what waits when Write is gone, and asks only once", async () => {

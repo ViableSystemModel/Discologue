@@ -19,7 +19,7 @@ let graph: ConversationGraph;
 /** Shows the graph as it is now, as when someone else changed it. */
 let tell = () => {};
 /** Whether something isn't saved yet, and what comes of waiting for it. */
-let unsaved: Promise<boolean> | undefined;
+let unsaved: Promise<"saved" | "refused" | "unsaved"> | undefined;
 vi.mock("~/backend/conversation", () => ({
   openConversation: (_of: unknown, on: { changed: (opened: unknown) => void }) => {
     const access = { tag: "Write" };
@@ -30,7 +30,7 @@ vi.mock("~/backend/conversation", () => ({
     queueMicrotask(tell);
     return {
       change: (make: (graph: ConversationGraph) => Partial<ConversationGraph>) => { graph = { ...graph, ...make(graph) }; tell(); },
-      undo() {}, redo() {}, setProfile() {}, setPlace() {}, flush() {}, close() {}, isSaved: async () => unsaved ?? true,
+      undo() {}, redo() {}, setProfile() {}, setPlace() {}, flush() {}, close() {}, settle: async () => unsaved ?? "saved",
     };
   },
 }));
@@ -339,14 +339,14 @@ describe("leaving", () => {
     const confirm = asks(false);
     await load();
     expect(wouldAsk()).toBe(false);
-    let save!: (isSaved: boolean) => void;
-    unsaved = new Promise((resolve) => { save = resolve; });
+    let settle!: (outcome: "saved") => void;
+    unsaved = new Promise((resolve) => { settle = resolve; });
     tell();
     flush();
     expect(wouldAsk()).toBe(true);
     await leave();
     expect(isHere()).toBe(true);
-    save(true);
+    settle("saved");
     await vi.waitFor(() => expect(isHere()).toBe(false));
     expect(confirm).not.toHaveBeenCalled();
   });
@@ -354,7 +354,7 @@ describe("leaving", () => {
   it("asks before it loses what can't be saved", async () => {
     const stays = asks(false);
     await load();
-    unsaved = Promise.resolve(false);
+    unsaved = Promise.resolve("unsaved");
     tell();
     flush();
     await leave();
@@ -364,5 +364,38 @@ describe("leaving", () => {
     await leave();
     expect(goes).toHaveBeenCalledTimes(1);
     expect(isHere()).toBe(false);
+  });
+
+  it("stays when the server refused something, as only this page says so", async () => {
+    const confirm = asks(true);
+    await load();
+    unsaved = Promise.resolve("refused");
+    tell();
+    flush();
+    await leave();
+    expect(isHere()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("asks once when they try twice, and only after the browser is back from Back", async () => {
+    const confirm = asks(false);
+    await load();
+    let settle!: (outcome: "unsaved") => void;
+    unsaved = new Promise((resolve) => { settle = resolve; });
+    tell();
+    flush();
+    await leave();
+    const go = vi.spyOn(history, "go").mockImplementation(() => {});
+    const arrive = (by: number) => {
+      history.replaceState({ _depth: history.state._depth + by }, "");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+    arrive(-1);
+    expect(go).toHaveBeenCalledWith(1);
+    settle("unsaved");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(confirm).not.toHaveBeenCalled();
+    arrive(1);
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
   });
 });

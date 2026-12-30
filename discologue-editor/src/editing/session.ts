@@ -95,7 +95,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   let typingPause: Fiber.Fiber<void> | undefined;
   /** Waiting for the connection to come back. */
   let offlineGrace: Fiber.Fiber<void> | undefined;
-  let settled: (() => void)[] = [];
+  let waiting: { done: (isKept: boolean) => void; isKept: boolean }[] = [];
 
   /** Everything that takes time runs in here, and stops when the session closes. */
   const runtime = startRuntime(Layer.empty);
@@ -206,12 +206,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   );
 
   const noteRefused = (refusals: Refused[]) => {
+    for (const each of waiting) each.isKept = false;
     const others = refusals.length > 1 ? " Some of your other changes couldn't be saved either." : "";
     on.note(`This couldn't be saved: ${refusals[0].message}${others}`);
   };
 
   const tellSettled = () => {
-    for (const done of settled.splice(0)) done();
+    for (const { done, isKept } of waiting.splice(0)) done(isKept);
   };
 
   const stopTypingPause = () => {
@@ -587,10 +588,10 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       }
       changed();
     },
-    /** Resolves once everything is saved, or can't be. */
+    /** Resolves once nothing waits anymore, with whether the server took all of it. */
     flush: () =>
-      new Promise<void>((resolve) => {
-        settled.push(resolve);
+      new Promise<boolean>((done) => {
+        waiting.push({ done, isKept: true });
         send();
       }),
     close: () => {

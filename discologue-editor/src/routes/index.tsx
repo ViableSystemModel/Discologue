@@ -196,11 +196,14 @@ export default function Home() {
     const returned = typeof leave.to === "number" &&
       new Promise((resolve) => window.addEventListener("popstate", resolve, { once: true }));
     guard(async (session: ConversationSession) => {
-      const isSaved = await session.isSaved();
+      const outcome = await session.settle();
       await returned;
       // They're on their way somewhere else by now.
       if (turn !== leavings) return;
-      if (isSaved || window.confirm("Your last changes aren’t saved yet. If you leave now, you’ll lose them.")) leave.retry(true);
+      // The note says what was refused, and is only here.
+      if (outcome === "refused") return;
+      // There's nothing to ask about either when they have just lost Access.
+      if (outcome === "saved" || !opened()?.unsaved || window.confirm("Your last changes aren’t saved yet. If you leave now, you’ll lose them.")) leave.retry(true);
     })(session);
   });
   let latestProfile: Profile = {};
