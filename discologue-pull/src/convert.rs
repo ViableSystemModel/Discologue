@@ -2,8 +2,8 @@
 //! `discologue-editor/src/backend/dialogue.ts`.
 
 use discologue_rules::{
-    CompareOp, Condition, Deleted, Kind, Logic, Mutation, MutationOp, Outcome, Passage, ResponseOption, Scope, Signal,
-    SignalField, SkillCheck, StateVariable, Value, Voice,
+    CompareOp, Condition, Deleted, Kind, LatestResult, Logic, Mutation, Outcome, Passage, ResponseOption, Scope, Signal, SignalField,
+    SkillCheck, StateVariable, Value, Voice,
 };
 
 use crate::spacetime_bindings as stored;
@@ -86,6 +86,7 @@ fn skill_check(row: stored::SkillCheck) -> SkillCheck {
         skill_id: row.skill.map(|id| id.to_string()),
         difficulty: row.difficulty,
         passive: row.passive,
+        once_only: row.once_only,
         success: outcome(row.success_mutations, row.success_signals),
         failure: outcome(row.failure_mutations, row.failure_signals),
         failure_target_id: match row.failure_target {
@@ -104,12 +105,14 @@ fn value(value: stored::StateValue) -> Value {
 }
 
 fn mutation(row: stored::StateMutation) -> Mutation {
-    let (op, value) = match row.change {
-        stored::StateChange::Set(to) => (MutationOp::Set, value(to)),
-        stored::StateChange::Increment(by) => (MutationOp::Increment, Value::Number(by)),
-        stored::StateChange::Toggle => (MutationOp::Toggle, Value::Boolean(true)),
-    };
-    Mutation { variable_id: row.state_variable_id.map(|id| id.to_string()), op, value }
+    let variable_id = row.state_variable_id.map(|id| id.to_string());
+    match row.change {
+        stored::StateChange::Set(to) => Mutation::Set { variable_id, value: value(to) },
+        stored::StateChange::Increment(by) => Mutation::Increment { variable_id, value: Value::Number(by) },
+        stored::StateChange::Toggle => Mutation::Toggle { variable_id },
+        stored::StateChange::Lock(id) => Mutation::Lock { check_id: id.to_string() },
+        stored::StateChange::Unlock(id) => Mutation::Unlock { check_id: id.to_string() },
+    }
 }
 
 fn signal(row: stored::Signal) -> Signal {
@@ -140,6 +143,14 @@ fn condition(stored: stored::Condition) -> Condition {
                 variable_id: comparison.state_variable_id.map(|id| id.to_string()),
                 op: compare_op(comparison.operator),
                 value: value(comparison.value),
+            },
+            stored::ConditionRule::SkillCheck(rule) => Condition::Check {
+                check_id: rule.skill_check_id.to_string(),
+                result: match rule.result {
+                    stored::SkillCheckResult::NotAttempted => LatestResult::NotAttempted,
+                    stored::SkillCheckResult::Succeeded => LatestResult::Succeeded,
+                    stored::SkillCheckResult::Failed => LatestResult::Failed,
+                },
             },
             stored::ConditionRule::Group(group) => {
                 let known = groups.iter().position(|(of, _)| *of == position);
