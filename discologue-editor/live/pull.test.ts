@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { type ConversationGraph, newStoredId, type ResponseOption } from "../src/domain/schema";
+import { type ConversationGraph, newStoredId, type Outcome, type ResponseOption } from "../src/domain/schema";
 import { closers, joinTeam, openEditor, png, server, signIn, startGame, waitFor } from "./people";
 
 /** Built by `./discocli check-live`. */
@@ -16,14 +16,18 @@ const pull = async (token: string, ...rest: string[]) =>
 
 /** Only what the game needs is in the files, and nothing that means nothing. */
 function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph) {
-  const option = ({ mutations, signals, ...rest }: ResponseOption) => ({
-    ...rest,
+  const outcome = ({ mutations, signals }: Outcome) => ({
     mutations: mutations.map(({ id: _, ...mutation }) => mutation),
     signals: signals.map(({ id: _, ...signal }) => signal),
   });
+  const option = ({ check, ...rest }: ResponseOption) => ({
+    ...rest,
+    ...outcome(rest),
+    check: check && { ...check, success: outcome(check.success), failure: outcome(check.failure) },
+  });
   return {
     conversation: JSON.parse(JSON.stringify({
-      schemaVersion: 4, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
+      schemaVersion: 5, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
       stateVariables: stateVariables.filter((variable) => variable.scope === "conversation" && !variable.deleted),
       voices: [],
       nodes: nodes.map(({ position: _, ...node }) => ({ ...node, options: node.options.map(option) })),
@@ -67,7 +71,7 @@ test("a Pull has everything that the editor shows", async () => {
     ...scene,
     startNodeId: second,
     nodes: [
-      { ...scene.nodes[0], voiceId: mara, skillCheck: "Empathy, Easy", options: [
+      { ...scene.nodes[0], voiceId: mara, options: [
         option(newStoredId(), {
           text: "Go. 🌊", targetId: second, toneTag: "Calm", hideWhenUnmet: true,
           condition: { kind: "group", logic: "and", negate: false, rules: [
@@ -84,6 +88,20 @@ test("a Pull has everything that the editor shows", async () => {
             { id: "c", variableId: null, op: "set", value: "x" },
           ],
           signals: [{ id: "s", name: "sting", fields: [{ name: "cue", value: "fog" }, { name: "loud", value: false }] }],
+        }),
+        option(newStoredId(), {
+          targetId: second,
+          check: {
+            id: newStoredId(), name: "steer_clear", skillId: mara, difficulty: 12.5, failureTargetId: deleted,
+            success: { mutations: [{ id: "d", variableId: trust, op: "set", value: 4 }], signals: [] },
+            failure: { mutations: [], signals: [{ id: "t", name: "crash", fields: [{ name: "loud", value: true }] }] },
+          },
+        }),
+        option(newStoredId(), {
+          check: {
+            id: newStoredId(), name: "unfinished", skillId: gone, difficulty: 0, failureTargetId: null,
+            success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
+          },
         }),
         option(newStoredId(), { text: "" }),
         option(newStoredId(), { targetId: deleted }),
@@ -108,11 +126,11 @@ test("a Pull has everything that the editor shows", async () => {
   expect(expected.conversation.nodes).toHaveLength(2);
   expect(await read("conversations/dockside.disco")).toEqual(expected.conversation);
   const game = await read("game.json");
-  expect(game).toMatchObject({ schemaVersion: 4, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
+  expect(game).toMatchObject({ schemaVersion: 5, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
   expect(game.stateVariables.map((each: { name: string }) => each.name)).toEqual(["trust", "days"]);
   expect(game.voices).toEqual([
     { id: mara, name: "Mara", identifier: "mara", title: "Pilot", color: "#e6bb62", portrait: "portraits/mara.png" },
-    { id: gone, name: "Gone", identifier: "gone", color: "#aabbcc" },
+    { id: gone, name: "Gone", identifier: "gone", color: "#aabbcc", deleted: true },
   ]);
   expect(new Uint8Array(await readFile(join(folder, "portraits/mara.png")))).toEqual(portrait);
 

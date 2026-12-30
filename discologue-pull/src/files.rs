@@ -3,7 +3,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use discologue_rules::{Conversation, SharedDefinitions};
+use discologue_rules::read_unchanging;
+use serde::Deserialize;
 
 use crate::{GameChoice, Pulled};
 
@@ -19,6 +20,24 @@ pub struct Report {
     pub unchanged: usize,
     /// Files that weren't part of the Pull, as they are in the project.
     pub left_alone: Vec<String>,
+}
+
+/// What it has to know of the files that are there. They may be from before the plugin was updated.
+#[derive(Deserialize)]
+struct SharedBefore {
+    id: String,
+    name: String,
+    voices: Vec<VoiceBefore>,
+}
+
+#[derive(Deserialize)]
+struct VoiceBefore {
+    portrait: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ConversationBefore {
+    id: String,
 }
 
 /// The Game that a project's folder already has.
@@ -124,7 +143,7 @@ fn existing(folder: &Path) -> Result<Vec<Existing>, String> {
             } else if path.extension().is_some_and(|extension| extension == EXTENSION) {
                 let text = fs::read(&path).map_err(|error| unusable(&path, error))?;
                 let text = String::from_utf8_lossy(&text).into_owned();
-                found.push(Existing { id: Conversation::from_json(&text).ok().map(|each| each.id), path, text });
+                found.push(Existing { id: read_unchanging(&text).ok().map(|each: ConversationBefore| each.id), path, text });
             }
         }
     }
@@ -132,10 +151,10 @@ fn existing(folder: &Path) -> Result<Vec<Existing>, String> {
     Ok(found)
 }
 
-fn read_shared(folder: &Path) -> Result<Option<SharedDefinitions>, String> {
+fn read_shared(folder: &Path) -> Result<Option<SharedBefore>, String> {
     let path = folder.join(SHARED);
     let Some(text) = read(&path)? else { return Ok(None) };
-    SharedDefinitions::from_json(&text).map(Some).map_err(|error| format!("{}: {error}", path.display()))
+    read_unchanging(&text).map(Some).map_err(|error| format!("{}: {error}", path.display()))
 }
 
 fn read(path: &Path) -> Result<Option<String>, String> {
@@ -191,7 +210,7 @@ fn unusable(path: &Path, error: std::io::Error) -> String {
 mod tests {
     use std::collections::BTreeMap;
 
-    use discologue_rules::Voice;
+    use discologue_rules::{Conversation, SharedDefinitions, Voice};
 
     use super::*;
 
@@ -215,6 +234,7 @@ mod tests {
             title: String::new(),
             color: "#5cb0d6".to_string(),
             portrait: Some(name.to_string()),
+            deleted: false,
         };
         Pulled {
             shared: SharedDefinitions {
@@ -292,6 +312,29 @@ mod tests {
         assert_eq!(files["act_two/gate.disco.uid"], "uid://pier");
         assert!(files["act_two/gate.disco"].contains("\"title\": \"Pier\""));
         assert_eq!(files.len(), 5, "{files:?}");
+    }
+
+    #[test]
+    fn replaces_files_from_before_the_plugin_was_updated() {
+        let temporary = tempfile::tempdir().unwrap();
+        let folder = temporary.path();
+        let all_of_it = pulled(&[conversation("1", "gate", "Gate")], &["portraits/mara.png"]);
+        write(folder, &all_of_it).unwrap();
+        let new = all(folder);
+        let set_version = |version: &str| {
+            for name in ["game.json", "conversations/gate.disco"] {
+                fs::write(folder.join(name), new[name].replace("\"schemaVersion\": 5", &format!("\"schemaVersion\": {version}"))).unwrap();
+            }
+        };
+        set_version("4");
+        assert_eq!(linked_game(folder).unwrap().unwrap().id, "3");
+        let report = write(folder, &all_of_it).unwrap();
+        assert_eq!(report, Report { changed: names(&["gate"]), ..Report::default() });
+        assert_eq!(all(folder), new);
+
+        // Someone else on the project has a newer plugin. This one would undo what theirs wrote.
+        set_version("6");
+        assert!(write(folder, &all_of_it).unwrap_err().contains("newer version"));
     }
 
     #[test]

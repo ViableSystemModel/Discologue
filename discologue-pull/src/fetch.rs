@@ -57,7 +57,13 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
             connection.rows(|db| db.list_my_conversations().iter().filter(|each| each.game_id == game.game_id).collect());
         let passages: Vec<Passage> =
             connection.rows(|db| db.conversation_passages().iter().filter(|each| each.deleted.is_none()).collect());
-        let views = ["conversation_passages", "conversation_passage_options", "conversation_voices", "conversation_state_variables"];
+        let views = [
+            "conversation_passages",
+            "conversation_passage_options",
+            "conversation_skill_checks",
+            "conversation_voices",
+            "conversation_state_variables",
+        ];
         let of_conversations = conversations
             .iter()
             .flat_map(|each| views.map(|view| format!("SELECT * FROM {view}({})", each.conversation_id)));
@@ -78,6 +84,13 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
     for option in connection.db().conversation_passage_options().iter().filter(|option| option.deleted.is_none()) {
         options.entry(option.passage_id).or_default().push(option);
     }
+    let mut checks: HashMap<u64, SkillCheck> = connection
+        .db()
+        .conversation_skill_checks()
+        .iter()
+        .filter(|check| check.deleted.is_none())
+        .filter_map(|check| Some((check.passage_option_id?, check)))
+        .collect();
     // In an order that stays the same, so that only what writers changed shows up as changed.
     let mut passages_by_conversation: HashMap<u64, Vec<Passage>> = HashMap::new();
     for passage in passages {
@@ -110,7 +123,8 @@ pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool)
             });
             let own = own.into_iter().map(|option| {
                 let text = texts.read(option.passage_id, Some(option.passage_option_id))?;
-                Ok(convert::option(option, text))
+                let check = checks.remove(&option.passage_option_id);
+                Ok(convert::option(option, text, check))
             });
             let own = own.collect::<Result<_, String>>()?;
             let text = texts.read(passage.passage_id, None)?;
