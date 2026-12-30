@@ -16,7 +16,7 @@ Add these where the site is built, which is in the project's environment variabl
 | `VITE_POSTHOG_HOST` | `https://us.i.posthog.com` |
 | `VITE_POSTHOG_KEY` | The project token |
 | `POSTHOG_PROJECT_ID` | `856349` |
-| `POSTHOG_API_KEY` | The key for uploading source maps |
+| `POSTHOG_SOURCE_MAP_UPLOAD_KEY` | The key for uploading source maps |
 
 The first two turn on reporting. The last two need `VITE_POSTHOG_HOST` as well, and only make the reports readable: without them, or when the upload fails, the site is built all the same. A setting that can't be right, such as a project id that isn't a number, does stop the build, and so do missing or wrong ones that the site can't do without (`src/env-variables.ts`). Don't give the last one a name that starts with `VITE_`, which would put it in the site.
 
