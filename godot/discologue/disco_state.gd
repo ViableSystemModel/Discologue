@@ -21,8 +21,23 @@ class _Voice_guard1:
 
 
 class _Conversations:
+	const cave = _Conversation_cave
 	const gate = _Conversation_gate
 	const pier = _Conversation_pier
+
+
+class _Conversation_cave:
+	const Checks = _Checks_cave
+	const FALLS = "41"
+	const TORCH_LIT = "40"
+
+
+class _Checks_cave:
+	const FEEL_DRAFT = "50"
+	const GRAB_ROOT = "54"
+	const HEAR_WATER = "51"
+	const KEEP_BALANCE = "53"
+	const SEE_CARVINGS = "52"
 
 
 class _Conversation_gate:

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use discologue_rules::{Conversation, Place, Refusal, Standing, Step, answer, choose, look};
+use discologue_rules::{CheckResult, Conversation, Place, Refusal, Step, answer, choose, look, settle};
 use godot::global::push_error;
 use godot::prelude::*;
 
@@ -17,26 +17,30 @@ use crate::variant::to_dictionary;
 pub struct DiscoRun {
     #[var(no_set)]
     conversation: Gd<DiscoConversation>,
-    /// The current one. Null when it no longer exists, and once the Conversation has ended.
+    /// The current one. Null while a Skill Check comes before the first, when it no longer exists, and
+    /// once the Conversation has ended.
     #[var(no_set)]
     passage: Option<Gd<DiscoPassage>>,
     /// The Skill Check that it waits for. Null when it doesn't. Until the game has answered it,
-    /// `passage` is still the one where it was chosen.
+    /// `passage` has no options, and is still the one before when the check comes before the next.
     #[var(no_set)]
     check: Option<Gd<DiscoCheck>>,
 
     content: Arc<Conversation>,
-    /// Even when the Passage doesn't exist.
+    /// Even when the Passage doesn't exist. Always settled.
     at: Place,
+    /// Whether the game got the current Passage since the player went there, or since the saved game
+    /// was loaded.
+    has_arrived: bool,
     phase: Phase,
     base: Base<RefCounted>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
-    /// The game hasn't had the first Passage yet, or the Skill Check that a saved game waits for. It
-    /// gets it once it had time to connect to `passage_arrived`.
-    Starting,
+    /// The game hasn't had the first Passage or Skill Check yet, or those of a saved game. It gets it
+    /// once it had time to connect to `passage_arrived`.
+    Starting { loaded: bool },
     Paused,
     /// The game is getting the Signals of what was chosen or of how a Skill Check went, and may still
     /// change values that what's next depends on.
@@ -46,12 +50,12 @@ enum Phase {
 
 #[godot_api]
 impl DiscoRun {
-    /// The Conversation pauses at another Passage.
+    /// The Conversation pauses at another Passage. One whose Skill Check failed never gets here.
     #[signal]
     pub fn passage_arrived(passage: Gd<DiscoPassage>);
 
-    /// Something changed which Response Options can be chosen while the Conversation is paused.
-    /// Gives the same Passage again, as it is now.
+    /// Something changed which Response Options can be chosen while the Conversation is paused, or the
+    /// game answered a Skill Check that decides that. Gives the same Passage again, as it is now.
     #[signal]
     pub fn options_changed(passage: Gd<DiscoPassage>);
 
@@ -71,7 +75,7 @@ impl DiscoRun {
         Self::arrive_first(&mut this);
         let phase = this.bind().phase.clone();
         match phase {
-            Phase::Starting | Phase::Paused => {}
+            Phase::Starting { .. } | Phase::Paused => {}
             Phase::Leaving { .. } => return refuse("The next Passage hasn't arrived yet. Choose once it has."),
             Phase::Over => return refuse("The Conversation has ended."),
         }
@@ -91,17 +95,19 @@ impl DiscoRun {
         true
     }
 
-    /// Goes straight to a Passage, by id. Applies and emits nothing. Gives false, and changes nothing,
-    /// while the Conversation waits for a Skill Check.
+    /// Goes straight to a Passage, by id, whose own Skill Check comes first as always. Applies and
+    /// emits nothing by itself. Gives false, and changes nothing, while the Conversation waits for a
+    /// Skill Check that the game was asked for.
     #[func(gd_self)]
     pub fn go_to(mut this: Gd<Self>, passage_id: GString) -> bool {
         if this.bind().phase == Phase::Over {
             return refuse("The Conversation has ended.");
         }
-        if this.bind().check.is_some() {
+        if this.bind().has_asked() {
             return refuse(WAITING);
         }
-        Self::arrive(&mut this, Place::at(&passage_id.to_string()));
+        let to = this.bind().place().going_to(&passage_id.to_string());
+        Self::arrive(&mut this, to);
         true
     }
 
@@ -124,7 +130,7 @@ impl DiscoRun {
     /// The Conversation leads to a Passage that doesn't exist, and is paused.
     #[func]
     fn is_missing(&self) -> bool {
-        self.phase != Phase::Over && self.passage.is_none()
+        self.phase != Phase::Over && self.at != Place::End && self.passage.is_none() && self.check.is_none()
     }
 
     #[func]
@@ -134,13 +140,13 @@ impl DiscoRun {
 }
 
 impl DiscoRun {
-    /// The first Passage arrives at the end of the frame. The game can already look at it.
-    pub fn new(conversation: Gd<DiscoConversation>, content: Arc<Conversation>, at: Place) -> Gd<Self> {
+    /// What's first arrives at the end of the frame. The game can already look at it.
+    pub fn new(conversation: Gd<DiscoConversation>, content: Arc<Conversation>, from: Place, loaded: bool) -> Gd<Self> {
         let mut run = Gd::from_init_fn(|base| {
-            let phase = Phase::Starting;
-            DiscoRun { conversation, passage: None, check: None, content, at: at.clone(), phase, base }
+            let (at, phase) = (from.clone(), Phase::Starting { loaded });
+            DiscoRun { conversation, passage: None, check: None, content, at, has_arrived: false, phase, base }
         });
-        run.bind_mut().settle(at);
+        run.bind_mut().settle(from);
         run
     }
 
@@ -152,8 +158,13 @@ impl DiscoRun {
     pub fn place(&self) -> &Place {
         match &self.phase {
             Phase::Leaving { to } => to,
-            Phase::Starting | Phase::Paused | Phase::Over => &self.at,
+            Phase::Starting { .. } | Phase::Paused | Phase::Over => &self.at,
         }
+    }
+
+    /// Whether it waits for a Skill Check that the game knows of, maybe from before it was saved.
+    fn has_asked(&self) -> bool {
+        self.check.is_some() && self.phase != Phase::Starting { loaded: false }
     }
 
     /// The Passage and the Skill Check know their run, so they'd keep each other in memory.
@@ -163,7 +174,7 @@ impl DiscoRun {
     }
 
     pub fn arrive_first(this: &mut Gd<Self>) {
-        if this.bind().phase == Phase::Starting {
+        if matches!(this.bind().phase, Phase::Starting { .. }) {
             Self::announce(this);
         }
     }
@@ -194,10 +205,8 @@ impl DiscoRun {
         }
         // Unless the game already sent the Conversation elsewhere when it got a Signal.
         let still_leaving = matches!(this.bind().phase, Phase::Leaving { .. });
-        match step.to {
-            _ if !still_leaving => {}
-            Place::End => Self::end(this.clone()),
-            to => Self::arrive(this, to),
+        if still_leaving {
+            Self::arrive(this, step.to);
         }
     }
 
@@ -206,63 +215,80 @@ impl DiscoRun {
         Self::announce(this);
     }
 
+    /// Tells the game where the Conversation is now.
     fn announce(this: &mut Gd<Self>) {
-        let (was_loaded, passage, check) = {
+        let (loaded, had_arrived, passage, check) = {
             let mut me = this.bind_mut();
-            // Otherwise it would start with a Passage.
-            let was_loaded = me.phase == Phase::Starting;
+            let loaded = me.phase == Phase::Starting { loaded: true };
             me.phase = Phase::Paused;
-            (was_loaded, me.passage.clone(), me.check.clone())
+            let had_arrived = me.has_arrived;
+            me.has_arrived |= me.passage.is_some() && me.check.is_none();
+            (loaded, had_arrived, me.passage.clone(), me.check.clone())
         };
         match (passage, check) {
-            (_, Some(check)) => Discologue::ask(&check, was_loaded),
+            _ if this.bind().at == Place::End => Self::end(this.clone()),
+            (_, Some(check)) => Discologue::ask(&check, loaded),
+            (Some(passage), None) if had_arrived => this.signals().options_changed().emit(&passage),
             (Some(passage), None) => this.signals().passage_arrived().emit(&passage),
             (None, None) => this.signals().passage_missing().emit(),
         }
     }
 
-    /// After values changed.
+    /// After values changed, which may also make a Condition fit whose Passive Skill Check wasn't
+    /// attempted yet.
     pub fn check_options(this: &mut Gd<Self>) {
-        let changed = {
+        let is_news = {
             let mut me = this.bind_mut();
-            // While it's leaving, its Response Options no longer matter, and while it waits for a Skill
-            // Check, none can be chosen.
-            if !matches!(me.phase, Phase::Starting | Phase::Paused) || me.check.is_some() {
+            // What's asked stays asked, and nothing can be chosen until it's answered.
+            if me.check.is_some() {
                 return;
             }
-            let ((Some(now), _), Some(before)) = (me.look(), me.passage.take()) else { return };
-            let same = now.bind().offers_the_same_as(&before.bind());
-            me.passage = Some(if same { before } else { now.clone() });
-            (!same && me.phase == Phase::Paused).then_some(now)
+            // Its Response Options no longer matter.
+            if matches!(me.phase, Phase::Leaving { .. } | Phase::Over) {
+                return;
+            }
+            let (before, at) = (me.passage.clone(), me.at.clone());
+            me.settle(at);
+            let same = match (&before, &me.passage) {
+                _ if me.check.is_some() => false,
+                (Some(before), Some(now)) => now.bind().offers_the_same_as(&before.bind()),
+                _ => true,
+            };
+            if same {
+                me.passage = before;
+            }
+            !same && me.phase == Phase::Paused
         };
-        if let Some(passage) = changed {
-            this.signals().options_changed().emit(&passage);
+        if is_news {
+            Self::announce(this);
         }
     }
 
-    fn settle(&mut self, at: Place) {
-        self.at = at;
+    fn settle(&mut self, to: Place) {
+        self.has_arrived &= matches!(&to, Place::Passage(visit) if visit.arrived);
+        let content = self.content.clone();
+        self.at = Discologue::singleton().bind_mut().with_values(|game, values| settle(&content, to, game, values));
         (self.passage, self.check) = self.look();
-        if let (Place::Check { passage_id, .. }, None) = (&self.at, &self.check) {
-            // A saved game waited for a Skill Check that can no longer be asked.
-            self.at = Place::at(passage_id);
-        }
     }
 
     fn look(&self) -> (Option<Gd<DiscoPassage>>, Option<Gd<DiscoCheck>>) {
+        let run = self.to_gd();
         Discologue::singleton().bind_mut().with_values(|game, values| {
             let look = look(&self.content, &self.at, game, values);
-            debug_assert_eq!(look.passage.is_none(), look.standing == Standing::Missing);
-            let led_here = match &self.at {
-                Place::Passage { reached_by: Some(result), .. } => self
-                    .content
-                    .skill_checks()
-                    .find(|check| check.id == result.check_id)
-                    .map(|check| DiscoCheck::new(check, Some(result.succeeded), self.to_gd(), game)),
-                _ => None,
+            // Those on the way to another Passage lead to that one.
+            let led_here: &[CheckResult] = match &self.at {
+                Place::Passage(visit) if visit.arrived => &visit.led_here,
+                _ => &[],
             };
-            let passage = look.passage.map(|passage| DiscoPassage::new(passage, &look, led_here, game));
-            (passage, look.asked.map(|asked| DiscoCheck::new(asked.check, None, self.to_gd(), game)))
+            let checks = || {
+                let results = led_here.iter().filter_map(|result| {
+                    let check = self.content.skill_checks().find(|check| check.id == result.check_id)?;
+                    Some(DiscoCheck::new(check, Some(result.succeeded), run.clone(), game))
+                });
+                results.collect()
+            };
+            let passage = look.passage.map(|passage| DiscoPassage::new(passage, &look, checks(), game, &run));
+            (passage, look.asked.map(|asked| DiscoCheck::new(asked.check, None, run.clone(), game)))
         })
     }
 }

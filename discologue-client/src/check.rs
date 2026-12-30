@@ -21,6 +21,10 @@ pub struct DiscoCheck {
     /// What it means is up to the game.
     #[var(no_set)]
     difficulty: f64,
+    /// Attempted without the player choosing it: before a Passage arrives, or to see whether a Response
+    /// Option is available. Otherwise it's an Active one, which the player chose.
+    #[var(no_set)]
+    is_passive: bool,
     #[var(no_set)]
     run: Gd<DiscoRun>,
     /// True or false, and null until the game has answered.
@@ -47,6 +51,7 @@ impl DiscoCheck {
             name: check.name.as_str().into(),
             skill: check.skill_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
             difficulty: check.difficulty,
+            is_passive: check.passive,
             run,
             succeeded: succeeded.map(|succeeded| succeeded.to_variant()).unwrap_or_default(),
         })

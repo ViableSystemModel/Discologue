@@ -135,23 +135,28 @@ mod tests {
         format!(r#"{{"id": "{id}", "name": "{name}", "type": "number", "scope": "{scope}", "defaultValue": 0{more}}}"#)
     }
 
+    /// The first Skill Check is the Passage's own.
     fn conversation(identifier: &str, variables: &[String], checks: &[(&str, &str)]) -> Conversation {
-        let option = |(id, name): &(&str, &str)| {
+        let check = |(id, name): &(&str, &str)| {
             format!(
-                r#"{{"id": "1", "text": "", "targetId": null, "mutations": [], "signals": [], "check": {{
-                    "id": "{id}", "name": "{name}", "skillId": null, "difficulty": 1, "failureTargetId": null,
+                r#""check": {{
+                    "id": "{id}", "name": "{name}", "passive": true, "skillId": null, "difficulty": 1, "failureTargetId": null,
                     "success": {{"mutations": [], "signals": []}}, "failure": {{"mutations": [], "signals": []}}
-                }}}}"#
+                }}"#
             )
         };
+        let option = |of: &(&str, &str)| {
+            format!(r#"{{"id": "1", "text": "", "targetId": null, "mutations": [], "signals": [], {}}}"#, check(of))
+        };
+        let own = checks.first().map(|first| check(first) + ",").unwrap_or_default();
         Conversation::from_json(&format!(
             r##"{{"schemaVersion": 5, "id": "{identifier}", "title": "", "identifier": "{identifier}", "subtitle": "", "startNodeId": "1",
-                "nodes": [{{"id": "1", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, "options": [{}]}}],
+                "nodes": [{{"id": "1", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, {own} "options": [{}]}}],
                 "stateVariables": [{}], "voices": [
                     {{"id": "7", "name": "Guard", "identifier": "guard1", "color": "#ffffff"}},
                     {{"id": "8", "name": "Self", "identifier": "self", "color": "#ffffff"}}
                 ]}}"##,
-            checks.iter().map(option).collect::<Vec<_>>().join(","),
+            checks.iter().skip(1).map(option).collect::<Vec<_>>().join(","),
             variables.join(",")
         ))
         .unwrap()
