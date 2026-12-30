@@ -67,6 +67,13 @@ export function createTexts(changed: () => void) {
     changed();
   };
 
+  const forget = (of: TextOwner, id: string) => {
+    const text = texts.get(key(of, id));
+    text?.mine.destroy();
+    text?.doc.destroy();
+    texts.delete(key(of, id));
+  };
+
   /** Changes only the part that differs, so that others' edits around it survive. */
   const replace = ({ doc, text }: Text, next: string, origin: symbol) => {
     const current = text.toString();
@@ -120,14 +127,9 @@ export function createTexts(changed: () => void) {
     putBack: (updates: ReadonlyArray<TextUpdate>) => {
       for (const { of, id, update } of updates) open(of, id).unsent.unshift(update);
     },
-    /** Forgets every text, also what wasn't sent. */
-    clear: () => {
-      for (const { doc, mine } of texts.values()) {
-        mine.destroy();
-        doc.destroy();
-      }
-      texts.clear();
-    },
+    /** Also what wasn't sent. */
+    forget,
+    clear: () => { for (const { of, id } of [...texts.values()]) forget(of, id); },
   };
 
   function step(text: Text | undefined, direction: "undo" | "redo"): number {
