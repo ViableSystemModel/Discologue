@@ -1,20 +1,28 @@
+import { Cause, Effect, type Fiber, Layer } from "effect";
 import type { Scene } from "../domain/schema";
-import { guard } from "../errors/errors";
+import { ExpectedError, guard, startRuntime } from "../errors/errors";
 import {
   type Cell, type Content, type Edit, type OptionRecord, type PassageRecord, applyEdits, createSceneReader, editsBetween, optionsOf, readCell, same, sameCell,
 } from "./content";
 import { type TextOwner, type TextUpdate, createTexts } from "./texts";
 
-/** Thrown by `save` when the connection broke, so it isn't known whether the edits arrived. */
-export class Interrupted extends Error {}
+/** The connection broke during a save, so it isn't known whether the edits arrived. */
+export class Interrupted extends ExpectedError {
+  readonly _tag = "Interrupted";
+}
+
+/** The server didn't allow a save. The message says why. */
+export class Refused extends ExpectedError {
+  readonly _tag = "Refused";
+}
 
 /** What the session needs from the server. */
 export type Store = {
   /**
-   * Saves all of it or none. Once it resolves, the session has received the result. Saving the same
-   * twice does no harm. Fails with `Interrupted`, or with why the server refused.
+   * Saves all of it or none. Once it succeeds, the session has received the result. Saving the same
+   * twice does no harm. Anything else that goes wrong is a defect, which the session reports.
    */
-  save: (edits: ReadonlyArray<Edit>, texts: ReadonlyArray<TextUpdate>) => Promise<void>;
+  save: (edits: ReadonlyArray<Edit>, texts: ReadonlyArray<TextUpdate>) => Effect.Effect<void, Interrupted | Refused>;
   /** Every update the server has to the texts, for starting over. */
   texts: () => Iterable<TextUpdate>;
 };
@@ -68,9 +76,16 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   let connected = true;
   let paused = false;
   let closed = false;
-  let pauseTimer: ReturnType<typeof setTimeout> | undefined;
-  let sendTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Waiting for more typing before saving. */
+  let typingPause: Fiber.Fiber<void> | undefined;
+  /** Waiting for the connection to come back. */
+  let offlineGrace: Fiber.Fiber<void> | undefined;
   let settled: (() => void)[] = [];
+
+  /** Everything that takes time runs in here, and stops when the session closes. */
+  const runtime = startRuntime(Layer.empty);
+  const later = (ms: number, work: () => void) =>
+    runtime.runFork(Effect.sleep(ms).pipe(Effect.andThen(Effect.sync(work))));
 
   let telling = false;
   const changed = () => {
@@ -101,47 +116,56 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   // ---- Saving ----
 
   const send = () => {
-    clearTimeout(sendTimer);
-    sendTimer = undefined;
-    if (sending || !connected) return;
-    if (allSaved()) {
-      for (const done of settled.splice(0)) done();
-      return;
-    }
+    stopTypingPause();
+    if (sending || !connected || closed) return;
+    if (allSaved()) return tellSettled();
     const batch = { edits: unsent, texts: texts.takeUnsent() };
     sending = batch;
     unsent = [];
-    store.save(batch.edits, batch.texts).then(
-      () => {
-        sending = undefined;
-        if (closed) return;
-        changed();
-        // What was typed meanwhile waits for its own pause.
-        if (sendTimer === undefined) send();
-      },
-      (error: unknown) => {
-        sending = undefined;
-        if (closed) return;
-        changed();
-        if (error instanceof Interrupted) {
-          unsent = [...batch.edits, ...unsent];
-          texts.putBack(batch.texts);
-          // The connection may be back already. If the session hasn't heard that it broke, this
-          // tries again until it has.
-          sendSoon(true);
-        } else {
-          startOver();
-          on.note(`This couldn't be saved: ${error instanceof Error ? error.message : String(error)}`);
-          for (const done of settled.splice(0)) done();
-        }
-      },
-    );
+    runtime.runFork(store.save(batch.edits, batch.texts).pipe(
+      Effect.tapDefect((defect) => Effect.logError(Cause.die(defect))),
+      // A save can't be taken back, so closing the session only stops what comes after it. If it
+      // breaks, that's still reported.
+      Effect.uninterruptible,
+      Effect.matchCause({
+        onSuccess: () => {
+          sending = undefined;
+          changed();
+          // What was typed meanwhile waits for its own pause.
+          if (!typingPause) send();
+        },
+        onFailure: (cause) => {
+          sending = undefined;
+          changed();
+          const error = Cause.squash(cause);
+          if (error instanceof Interrupted) {
+            unsent = [...batch.edits, ...unsent];
+            texts.putBack(batch.texts);
+            // The connection may be back already. If the session hasn't heard that it broke, this
+            // tries again until it has.
+            sendSoon(true);
+          } else {
+            startOver();
+            on.note(`This couldn't be saved: ${error instanceof Error ? error.message : String(error)}`);
+            tellSettled();
+          }
+        },
+      }),
+    ));
+  };
+
+  const tellSettled = () => {
+    for (const done of settled.splice(0)) done();
+  };
+
+  const stopTypingPause = () => {
+    typingPause?.interruptUnsafe();
+    typingPause = undefined;
   };
 
   /** Back to what the server has. Anything after a refused edit may have built on it. */
   const startOver = () => {
-    clearTimeout(sendTimer);
-    sendTimer = undefined;
+    stopTypingPause();
     unsent = [];
     past = [];
     future = [];
@@ -151,10 +175,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   };
 
   const sendSoon = (typing: boolean) => {
-    clearTimeout(sendTimer);
-    sendTimer = undefined;
-    if (typing) sendTimer = setTimeout(guard(send), TYPING_PAUSE_MS);
-    else send();
+    stopTypingPause();
+    if (!typing) return send();
+    typingPause = later(TYPING_PAUSE_MS, () => {
+      // It's over, so there's nothing left to stop.
+      typingPause = undefined;
+      send();
+    });
   };
 
   const queue = (edits: ReadonlyArray<Edit>) => {
@@ -391,15 +418,15 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     setConnected: (now: boolean) => {
       if (now === connected) return;
       connected = now;
-      clearTimeout(pauseTimer);
+      offlineGrace?.interruptUnsafe();
       if (now) {
         paused = false;
         send();
       } else {
-        pauseTimer = setTimeout(guard(() => {
+        offlineGrace = later(OFFLINE_GRACE_MS, () => {
           paused = true;
           changed();
-        }), OFFLINE_GRACE_MS);
+        });
       }
       changed();
     },
@@ -411,8 +438,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       }),
     close: () => {
       closed = true;
-      clearTimeout(pauseTimer);
-      clearTimeout(sendTimer);
+      void runtime.dispose();
       texts.clear();
     },
   };

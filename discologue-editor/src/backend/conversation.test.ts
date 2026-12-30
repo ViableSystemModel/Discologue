@@ -251,7 +251,9 @@ describe("letting go of a Conversation", () => {
     const answers: { resolve: () => void; reject: (error: Error) => void }[] = [];
     const save = vi.fn(() => new Promise<void>((resolve, reject) => { answers.push({ resolve, reject }); }));
     connection.reducers.editConversation = save;
-    const disconnect = vi.spyOn(connection, "disconnect");
+    // Calls that weren't answered fail with it.
+    const disconnect = vi.spyOn(connection, "disconnect")
+      .mockImplementation(() => answers.forEach(({ reject }) => reject(sdkError("UnknownCallResultError"))));
     connection.db.openConversation.rows.push(conversationRow);
     connection.db.conversationPassages.rows.push(passageRow(1n));
     connection.connected(connection);
@@ -280,6 +282,7 @@ describe("letting go of a Conversation", () => {
     answers[0].resolve();
     await moment();
     expect(disconnect).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(save).toHaveBeenCalledTimes(1);
     expect(page.notes).toEqual([]);
@@ -305,6 +308,9 @@ describe("letting go of a Conversation", () => {
     session.close();
     await moment();
     expect(disconnect).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    session.close();
+    expect(disconnect).toHaveBeenCalledTimes(1);
 
     const early = openConversation(
       { uri: "http://fake", database: "fake", token: "", conversationId: 1n, profile: {} },
@@ -326,6 +332,7 @@ describe("letting go of a Conversation", () => {
     expect(disconnect).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(disconnect).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(save).toHaveBeenCalledTimes(when === "while offline" ? 0 : 1);
     expect(page.notes).toEqual([]);

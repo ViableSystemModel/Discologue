@@ -1,7 +1,9 @@
+import { Cause, Effect, Layer, Logger } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PassageNode, ResponseOption, Scene } from "../domain/schema";
+import { alsoLogTo, startRuntime } from "../errors/errors";
 import { type Content, type Edit, applyEdits, placesFor } from "./content";
-import { type EditingSession, Interrupted, createEditingSession } from "./session";
+import { type EditingSession, Interrupted, Refused, createEditingSession } from "./session";
 import type { TextUpdate } from "./texts";
 
 /** The server, as far as an editing session can tell. Everyone hears of every edit at once. */
@@ -31,11 +33,12 @@ function createServer() {
     join: (userId: string, changed = () => {}) => {
       const notes: string[] = [];
       const store = {
-        save: async (edits: ReadonlyArray<Edit>, updates: ReadonlyArray<TextUpdate>) => {
+        save: Effect.fnUntraced(function* (edits: ReadonlyArray<Edit>, updates: ReadonlyArray<TextUpdate>) {
           server.sent++;
-          if (server.hold) await server.hold;
+          // Even the fastest answer takes a moment.
+          yield* Effect.promise(async () => server.hold);
           const { failure } = server;
-          if (failure && !failure.after) throw failure.with;
+          if (failure && !failure.after) yield* fail(failure.with);
           saves.push({ edits, texts: updates });
           content = applyEdits(content, edits);
           for (const edit of edits) {
@@ -48,8 +51,8 @@ function createServer() {
             session.receive(content);
             for (const { of, id, update } of updates) session.receiveText(of, id, update);
           }
-          if (failure) throw failure.with;
-        },
+          if (failure) yield* fail(failure.with);
+        }),
         texts: () => texts,
       };
       const session = createEditingSession(content, store, {
@@ -84,6 +87,9 @@ function createServer() {
   };
   return server;
 }
+
+const fail = (error: Error) =>
+  error instanceof Interrupted || error instanceof Refused ? Effect.fail(error) : Effect.die(error);
 
 const option = (id: string, change: Partial<ResponseOption> = {}): ResponseOption =>
   ({ id, text: "", targetId: null, mutations: [], signals: [], ...change });
@@ -175,7 +181,7 @@ describe("saving", () => {
   it("goes back to what the server has when it refuses", async () => {
     ola.setPassage("1", { text: "Kept" });
     await pause();
-    server.failure = { with: new Error("You can read this Conversation, but not change it.") };
+    server.failure = { with: new Refused("You can read this Conversation, but not change it.") };
     ola.setPassage("1", { title: "Refused", text: "Refused" });
     ola.add({ id: "4" });
     await pause();
@@ -311,7 +317,7 @@ describe("while a save is under way", () => {
     ola.setPassage("1", { text: "Waiting" });
     const flushed = vi.fn();
     void ola.flush().then(flushed);
-    server.failure = { with: new Error("No.") };
+    server.failure = { with: new Refused("No.") };
     await answer();
     expect(ola.passage("1")).toMatchObject({ title: "P1", text: "", voiceId: null });
     expect(ola.notes).toEqual(["This couldn't be saved: No."]);
@@ -381,6 +387,51 @@ describe("saving everything now", () => {
   });
 });
 
+describe("reporting", () => {
+  let reported: unknown[];
+  beforeEach(() => {
+    reported = [];
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    alsoLogTo(Logger.make(({ cause, logLevel }) => { if (logLevel === "Error") reported.push(Cause.squash(cause)); }));
+  });
+  afterEach(() => {
+    alsoLogTo(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it("hears once of a save that breaks, which starts over like when it's refused", async () => {
+    const crash = new TypeError("Broken.");
+    server.failure = { with: crash };
+    ola.setPassage("1", { title: "Typed" });
+    await pause();
+    expect(reported).toEqual([crash]);
+    expect(ola.notes).toEqual(["This couldn't be saved: Broken."]);
+    expect(ola.passage("1").title).toBe("P1");
+    expect(ola.status().saving).toBe("saved");
+  });
+
+  it("hears of a save that breaks after closing", async () => {
+    const who = server.join("Eli");
+    const crash = new TypeError("Broken too.");
+    server.failure = { with: crash };
+    who.setPassage("1", { voiceId: "7" });
+    who.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reported).toEqual([crash]);
+    expect(who.notes).toEqual([]);
+  });
+
+  it("never hears of a save that's lost or refused, whatever becomes of it", async () => {
+    const runtime = startRuntime(Layer.empty);
+    for (const error of [new Interrupted(), new Refused("No.")]) {
+      runtime.runFork(Effect.fail(error));
+      runtime.runFork(Effect.die(error));
+    }
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reported).toEqual([]);
+  });
+});
+
 describe("a closed session", () => {
   /** Someone who closes theirs, which the others don't notice. */
   const eli = () => {
@@ -406,7 +457,7 @@ describe("a closed session", () => {
     expect(ana.passage("1").title).toBe("P1");
   });
 
-  it.each([["saved", undefined], ["refused", new Error("No.")], ["lost", new Interrupted()]])("doesn't act on a save that's %s afterwards", async (_how, failure) => {
+  it.each([["saved", undefined], ["refused", new Refused("No.")], ["lost", new Interrupted()]])("doesn't act on a save that's %s afterwards", async (_how, failure) => {
     const who = eli();
     let answer!: () => void;
     server.hold = new Promise((resolve) => { answer = resolve; });
