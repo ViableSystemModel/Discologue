@@ -1,4 +1,4 @@
-import { Effect, Exit, Layer, Scope } from "effect";
+import { Effect, Layer } from "effect";
 import type { ConversationGraph, Definitions, Scene, StateValue, StateVariableScope, StateVariableType } from "../domain/schema";
 import { EMPTY_GRAPH } from "../domain/seed";
 import type { Content } from "../editing/content";
@@ -272,7 +272,7 @@ export function openConversation(
     }));
   });
 
-  const connect = (): DbConnection => DbConnection.builder()
+  const connection: DbConnection = DbConnection.builder()
     .withUri(target.uri)
     .withDatabaseName(target.database)
     .withToken(target.token)
@@ -324,11 +324,6 @@ export function openConversation(
     .build();
 
   const runtime = startRuntime(Layer.empty);
-  /** Closing it closes the connection, and the subscriptions with it. */
-  const scope = Scope.makeUnsafe();
-  const connection = runtime.runSync(
-    Effect.acquireRelease(Effect.sync(connect), (opened) => Effect.sync(() => opened.disconnect())).pipe(Scope.provide(scope)),
-  );
 
   const watch = (conn: DbConnection) => {
     for (const view of [
@@ -452,8 +447,8 @@ export function openConversation(
       const lastSave = Effect.promise(async () => editing?.flush());
       runtime.runFork(lastSave.pipe(
         Effect.timeoutOption(LAST_SAVE_MS),
-        Effect.andThen(Effect.sync(() => editing?.close())),
-        Effect.ensuring(Scope.close(scope, Exit.void)),
+        Effect.ensuring(Effect.sync(() => editing?.close())),
+        Effect.ensuring(Effect.sync(() => connection.disconnect())),
       ));
     },
   };

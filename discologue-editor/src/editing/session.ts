@@ -1,6 +1,6 @@
-import { Cause, Effect, type Fiber, Layer } from "effect";
+import { Effect, type Fiber, Layer } from "effect";
 import type { Scene } from "../domain/schema";
-import { ExpectedError, guard, startRuntime } from "../errors/errors";
+import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
   type Cell, type Content, type Edit, type OptionRecord, type PassageRecord, applyEdits, createSceneReader, editsBetween, optionsOf, readCell, same, sameCell,
 } from "./content";
@@ -122,36 +122,39 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     const batch = { edits: unsent, texts: texts.takeUnsent() };
     sending = batch;
     unsent = [];
-    runtime.runFork(store.save(batch.edits, batch.texts).pipe(
-      Effect.tapDefect((defect) => Effect.logError(Cause.die(defect))),
+    const save = store.save(batch.edits, batch.texts).pipe(
+      // To the person, a bug looks the same as a refusal.
+      Effect.catchDefect((defect) => {
+        report(defect);
+        return Effect.fail(new Refused(defect instanceof Error ? defect.message : String(defect), { cause: defect }));
+      }),
       // A save can't be taken back, so closing the session only stops what comes after it. If it
       // breaks, that's still reported.
       Effect.uninterruptible,
-      Effect.matchCause({
-        onSuccess: () => {
-          sending = undefined;
-          changed();
-          // What was typed meanwhile waits for its own pause.
-          if (!typingPause) send();
-        },
-        onFailure: (cause) => {
-          sending = undefined;
-          changed();
-          const error = Cause.squash(cause);
-          if (error instanceof Interrupted) {
-            unsent = [...batch.edits, ...unsent];
-            texts.putBack(batch.texts);
-            // The connection may be back already. If the session hasn't heard that it broke, this
-            // tries again until it has.
-            sendSoon(true);
-          } else {
-            startOver();
-            on.note(`This couldn't be saved: ${error instanceof Error ? error.message : String(error)}`);
-            tellSettled();
-          }
-        },
-      }),
-    ));
+    );
+    runtime.runFork(Effect.match(save, {
+      onSuccess: () => {
+        sending = undefined;
+        changed();
+        // What was typed meanwhile waits for its own pause.
+        if (!typingPause) send();
+      },
+      onFailure: (error) => {
+        sending = undefined;
+        changed();
+        if (error._tag === "Interrupted") {
+          unsent = [...batch.edits, ...unsent];
+          texts.putBack(batch.texts);
+          // The connection may be back already. If the session hasn't heard that it broke, this
+          // tries again until it has.
+          sendSoon(true);
+        } else {
+          startOver();
+          on.note(`This couldn't be saved: ${error.message}`);
+          tellSettled();
+        }
+      },
+    }));
   };
 
   const tellSettled = () => {
@@ -178,7 +181,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     stopTypingPause();
     if (!typing) return send();
     typingPause = later(TYPING_PAUSE_MS, () => {
-      // It's over, so there's nothing left to stop.
+      // Otherwise `send` would stop the very work it runs in, and nobody would hear of an error in it.
       typingPause = undefined;
       send();
     });

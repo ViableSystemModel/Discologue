@@ -410,6 +410,18 @@ describe("reporting", () => {
     expect(ola.status().saving).toBe("saved");
   });
 
+  it("hears of a save that can't even begin after typing", async () => {
+    const crash = new TypeError("Not yet.");
+    const store = { save: () => { throw crash; }, texts: () => [] };
+    const session = createEditingSession(server.content(), store, { changed: () => {}, note: () => {}, nameOf: () => undefined });
+    session.setMayWrite(true);
+    session.change((scene) => ({ ...scene, title: "Typed" }));
+    expect(reported).toEqual([]);
+    await pause();
+    expect(reported).toEqual([crash]);
+    session.close();
+  });
+
   it("hears of a save that breaks after closing", async () => {
     const who = server.join("Eli");
     const crash = new TypeError("Broken too.");
