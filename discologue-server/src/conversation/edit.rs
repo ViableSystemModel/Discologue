@@ -107,6 +107,8 @@ pub enum SkillCheckChange {
     FailureTarget(FailureTarget),
     /// Whether it's attempted without anyone choosing it. A Passage's own always is.
     Passive(bool),
+    /// Whether it gets a Check Lock as soon as it was attempted.
+    OnceOnly(bool),
 }
 
 /// The only way to change what's in a Conversation. Makes all of the edits, or none if any is
@@ -395,6 +397,7 @@ impl Editing<'_> {
                 }
                 check.passive = passive;
             }
+            SkillCheckChange::OnceOnly(once_only) => check.once_only = once_only,
         }
         self.ctx.db.skill_check().skill_check_id().update(SkillCheck { updated: Some(self.now.clone()), ..check });
         Ok(())
@@ -415,6 +418,7 @@ impl Editing<'_> {
             name: identifier_from("", "check", |each| self.is_check_name_taken(skill_check_id, each)),
             skill: None,
             passive: passage_option_id.is_none(),
+            once_only: false,
             difficulty: 0.0,
             success_mutations: vec![],
             success_signals: vec![],
@@ -539,9 +543,16 @@ impl Editing<'_> {
             if !in_a_group {
                 return Err(MISSHAPEN.to_string());
             }
-            if let ConditionRule::Comparison(comparison) = &part.rule {
-                self.check_state_variable(comparison.state_variable_id)?;
-                check_value(&comparison.value)?;
+            match &part.rule {
+                ConditionRule::Group(_) => {}
+                ConditionRule::Comparison(comparison) => {
+                    self.check_state_variable(comparison.state_variable_id)?;
+                    check_value(&comparison.value)?;
+                }
+                // One of this Conversation's, deleted or not.
+                ConditionRule::SkillCheck(rule) => {
+                    self.check(rule.skill_check_id)?;
+                }
             }
         }
         Ok(())
@@ -558,6 +569,9 @@ impl Editing<'_> {
                 StateChange::Set(value) => check_value(value)?,
                 StateChange::Increment(by) => check_value(&StateValue::Number(*by))?,
                 StateChange::Toggle => {}
+                StateChange::Lock(skill_check_id) | StateChange::Unlock(skill_check_id) => {
+                    self.check(*skill_check_id)?;
+                }
             }
         }
         Ok(())
