@@ -10,7 +10,7 @@ Each file has a `scene`, in the format the editor exports, and `playthroughs` wi
 | --- | --- | --- |
 | `start` | | A new playthrough: every value at its default, at the Entry Point. |
 | `startAgain` | | The Conversation starts again in the same playthrough. |
-| `startAt` | `passage` | Goes straight to a Passage. Values stay as they are, and a Skill Check that was waited for is forgotten. A game can't do that with `go_to` in Godot, only by loading. |
+| `startAt` | `passage` | Goes straight to a Passage, whose own Skill Check comes first as always. Values stay as they are, and a Skill Check that was waited for is forgotten. While it waits for one, a game can't do that with `go_to` in Godot, only by loading. |
 | `choose` | `option` | Selects a Response Option. |
 | `set` | `variable`, `value` | The game changes a State Variable by itself. |
 | `answer` | `check`, `succeeded` | The game says how a Skill Check went. |
@@ -23,15 +23,21 @@ Anything a step doesn't mention isn't checked by it.
 | Field | Meaning |
 | --- | --- |
 | `standing` | `open`: waits for a choice. `waiting`: waits for the game to answer a Skill Check. `stuck`: every Response Option is unavailable, so the Conversation stays paused and the game decides. `ended`: the last choice ended it, or the Passage has no Response Options. `missing`: the Passage doesn't exist. |
-| `passage` | The id of the current Passage, or `null` after something that ended the Conversation. While it waits for a Skill Check, that's still the Passage where it was chosen. |
-| `reachedBy` | The `check` that led to the current Passage and whether it `succeeded`, or `null` when none did. |
-| `asks` | What the game is told of the Skill Check that the Conversation waits for: `check` is its id, `skill` that of a Voice, and then its `name` and `difficulty`. `null` when it doesn't wait. |
+| `passage` | The id of the current Passage, or `null` after something that ended the Conversation. A Passage only becomes that when it arrives, so while a Skill Check comes before it, that's still the one before it, or `null` before the first. |
+| `reachedBy` | The Skill Checks that led from the Passage before to the current one, in order, each with its `check` and whether it `succeeded`. That can be an Active one, and then the own ones of Passages. Empty when none did, and until the Passage arrives. |
+| `asks` | What the game is told of the Skill Check that the Conversation waits for: `check` is its id, `skill` that of a Voice, and then its `name`, its `difficulty`, and whether it's `passive`. `null` when it doesn't wait. |
 | `available` | The ids of the Response Options that can be chosen, in order. |
 | `locked` | The ids of those that can't be chosen but are shown to the player, in order. |
 | `hidden` | The ids of those that can't be chosen and that the player doesn't see, in order. |
 | `values` | Values by State Variable id. State Variables that aren't mentioned aren't checked. |
 | `results` | The latest result by Skill Check id: `true` when it succeeded, `false` when it failed, and `null` when it was never attempted. Those that aren't mentioned aren't checked. |
 | `emits` | The Signals this step emits, in order. |
-| `refused` | The step isn't possible, and changes nothing. `unavailable`: the Condition isn't met or the Skill Check is unfinished, whether the Response Option is locked or hidden. `absent`: the current Passage doesn't have the Response Option. `waiting`: nothing can be chosen while it waits for a Skill Check. `unasked`: it isn't waiting for this Skill Check. `value`: the State Variable can't have this value. |
+| `refused` | The step isn't possible, and changes nothing. `unavailable`: the Condition isn't met, the Skill Check is unfinished, or its Passive one failed, whether the Response Option is locked or hidden. `absent`: the current Passage doesn't have the Response Option. `waiting`: nothing can be chosen while it waits for a Skill Check. `unasked`: it isn't waiting for this Skill Check. `value`: the State Variable can't have this value. |
+
+## Passive Skill Checks
+
+A Passage's own one comes before anything else, and then those of its Response Options in order, for as long as their Condition is met. Only then does the Passage arrive. When a later Skill Check or the game changes a value, those that nobody attempted yet in this visit are looked at again, also after the Passage arrived. What's asked stays asked, even when its Condition isn't met anymore.
+
+When a Passage's own one fails, the Passage never arrives, and the one that failure leads to is next. On the way from one Passage to the next, each one fails at most once: coming back to it ends the Conversation, as it could otherwise go round forever. An unfinished one goes the way of failure without anything being asked, changed or emitted.
 
 Numbers are 64-bit floating point. Text is compared without regard to upper and lower case.
