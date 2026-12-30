@@ -1,9 +1,11 @@
+use std::cmp::Ordering;
+
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::{Condition, Kind, Value};
 
-const SCHEMA_VERSION: u32 = 4;
+const SCHEMA_VERSION: u32 = 5;
 
 /// What a Conversation's file holds. An exported one has the Voices and State Variables it uses. A
 /// pulled one has only its own State Variables, as the rest is in the Game's file.
@@ -58,18 +60,41 @@ fn write(content: &impl Serialize) -> String {
 }
 
 fn read<Content: DeserializeOwned>(json: &str, otherwise: &str) -> Result<Content, String> {
+    match version_of(json, otherwise)? {
+        Version::Current => parse(json, otherwise),
+        Version::Older => Err("This is from an older version of Discologue. Pull or export it again.".to_string()),
+    }
+}
+
+/// Reads parts that no version has changed, also from a file that's too old to play. A Pull has to
+/// know whose files it replaces.
+pub fn read_unchanging<Part: DeserializeOwned>(json: &str) -> Result<Part, String> {
+    let otherwise = "This isn't from Discologue";
+    version_of(json, otherwise).and_then(|_| parse(json, otherwise))
+}
+
+enum Version {
+    Current,
+    Older,
+}
+
+/// Fails for a newer one, as nobody can know what that has.
+fn version_of(json: &str, otherwise: &str) -> Result<Version, String> {
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
-    struct Version {
+    struct Versioned {
         schema_version: u32,
     }
-    let not_ours = |error: serde_json::Error| format!("{otherwise}: {error}");
-    let Version { schema_version } = serde_json::from_str(json).map_err(not_ours)?;
-    match schema_version {
-        SCHEMA_VERSION => serde_json::from_str(json).map_err(not_ours),
-        older if older < SCHEMA_VERSION => Err("This is from an older version of Discologue. Pull or export it again.".to_string()),
-        _ => Err("This is from a newer version of Discologue. Update the Discologue plugin.".to_string()),
+    let Versioned { schema_version } = parse(json, otherwise)?;
+    match schema_version.cmp(&SCHEMA_VERSION) {
+        Ordering::Equal => Ok(Version::Current),
+        Ordering::Less => Ok(Version::Older),
+        Ordering::Greater => Err("This is from a newer version of Discologue. Update the Discologue plugin.".to_string()),
     }
+}
+
+fn parse<Content: DeserializeOwned>(json: &str, otherwise: &str) -> Result<Content, String> {
+    serde_json::from_str(json).map_err(|error| format!("{otherwise}: {error}"))
 }
 
 impl Conversation {
@@ -84,6 +109,11 @@ impl Conversation {
 
     pub fn passage(&self, id: &str) -> Option<&Passage> {
         self.passages.iter().find(|passage| passage.id == id)
+    }
+
+    /// Those of every Passage.
+    pub fn skill_checks(&self) -> impl Iterator<Item = &SkillCheck> {
+        self.passages.iter().flat_map(|passage| &passage.options).filter_map(|option| option.check.as_ref())
     }
 }
 
@@ -102,6 +132,9 @@ pub struct Voice {
     /// The picture's file, from the folder that the Game's file is in. Exported files don't have it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub portrait: Option<String>,
+    /// Passages may still have it, but it can't be the skill of a Skill Check.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub deleted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,9 +194,6 @@ pub struct Passage {
     /// None until a writer picks a Voice.
     pub voice_id: Option<String>,
     pub text: String,
-    /// Only a label.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub skill_check: String,
     pub options: Vec<ResponseOption>,
 }
 
@@ -173,17 +203,44 @@ pub struct ResponseOption {
     pub id: String,
     /// Empty for one that only continues.
     pub text: String,
-    /// None when it ends the Conversation.
+    /// Where it leads, or where success leads when it has a Skill Check. None when that ends the
+    /// Conversation.
     pub target_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<Condition>,
-    /// While its Condition isn't met, players don't see it at all. Otherwise they see it as locked.
+    /// While it's unavailable, players don't see it at all. Otherwise they see it as locked.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hide_when_unmet: bool,
     pub mutations: Vec<Mutation>,
     pub signals: Vec<Signal>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tone_tag: String,
+    /// Attempted by selecting it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub check: Option<SkillCheck>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkillCheck {
+    pub id: String,
+    /// Unique within the Conversation.
+    pub name: String,
+    /// The Voice that is the skill. None while unfinished.
+    pub skill_id: Option<String>,
+    /// What it means is up to the game.
+    pub difficulty: f64,
+    pub success: Outcome,
+    pub failure: Outcome,
+    /// None when failure ends the Conversation.
+    pub failure_target_id: Option<String>,
+}
+
+/// What a result of a Skill Check does, besides leading somewhere.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Outcome {
+    pub mutations: Vec<Mutation>,
+    pub signals: Vec<Signal>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

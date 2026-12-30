@@ -9,7 +9,10 @@ mod value;
 
 pub use condition::{CompareOp, Condition, Logic};
 pub use conversation::{
-    Conversation, Deleted, Mutation, MutationOp, Passage, ResponseOption, Scope, SharedDefinitions, Signal, SignalField, StateVariable, Voice,
+    Conversation, Deleted, Mutation, MutationOp, Outcome, Passage, ResponseOption, Scope, SharedDefinitions, Signal, SignalField,
+    SkillCheck, StateVariable, Voice, read_unchanging,
 };
-pub use play::{Availability, Choice, Emitted, Game, Look, Refusal, Standing, Step, Values, choose, look};
+pub use play::{
+    Asked, Availability, CheckResult, Choice, Emitted, Game, Look, Place, Refusal, Standing, Step, Values, answer, choose, look,
+};
 pub use value::{Kind, Value};

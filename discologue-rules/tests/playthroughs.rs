@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use discologue_rules::{Availability, Conversation, Game, Refusal, Standing, Value, Values, choose, look};
+use discologue_rules::{Availability, CheckResult, Conversation, Game, Place, Refusal, Standing, Value, Values, answer, choose, look};
 use serde::Deserialize;
 use serde::de::Deserializer;
 
@@ -30,6 +30,8 @@ struct Step {
     option: Option<String>,
     variable: Option<String>,
     value: Option<Value>,
+    check: Option<String>,
+    succeeded: Option<bool>,
     #[serde(default)]
     expect: Expected,
 }
@@ -42,21 +44,45 @@ enum Action {
     StartAt,
     Choose,
     Set,
+    Answer,
+    Reload,
 }
 
 #[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Expected {
     standing: Option<String>,
     #[serde(default, deserialize_with = "mentioned")]
     passage: Option<Option<String>>,
+    #[serde(default, deserialize_with = "mentioned")]
+    reached_by: Option<Option<Reached>>,
+    #[serde(default, deserialize_with = "mentioned")]
+    asks: Option<Option<Asks>>,
     available: Option<Vec<String>>,
     locked: Option<Vec<String>>,
     hidden: Option<Vec<String>>,
     #[serde(default)]
     values: HashMap<String, Value>,
+    #[serde(default)]
+    results: HashMap<String, Option<bool>>,
     emits: Option<Vec<Emits>>,
     refused: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reached {
+    check: String,
+    succeeded: bool,
+}
+
+#[derive(Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Asks {
+    check: String,
+    name: String,
+    skill: String,
+    difficulty: f64,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -67,7 +93,7 @@ struct Emits {
 }
 
 /// Tells `null` apart from a field that isn't there.
-fn mentioned<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<String>>, D::Error> {
+fn mentioned<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<Option<Option<T>>, D::Error> {
     Option::deserialize(deserializer).map(Some)
 }
 
@@ -88,30 +114,45 @@ fn plays_every_playthrough() {
             played += 1;
         }
     }
-    assert!(played >= 15, "found only {played}");
+    assert!(played >= 28, "found only {played}");
 }
 
 fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
     let mut game = Game::default();
     game.add(&conversation.voices, &conversation.state_variables);
-    let entry_point = Some(conversation.start_node_id.clone());
-    let (mut values, mut at) = (Values::default(), entry_point.clone());
+    let entry_point = Place::at(&conversation.start_node_id);
+    let (mut values, mut place) = (Values::default(), entry_point.clone());
 
     for (index, step) in playthrough.steps.iter().enumerate() {
         let label = format!("{label}, step {}: {:?}", index + 1, step.r#do);
-        let (mut emitted, mut refused) = (vec![], None);
+        let mut emitted = vec![];
+        let mut refused = None;
+        let mut take = |outcome: Result<discologue_rules::Step, Refusal>, place: &mut Place| match outcome {
+            Ok(next) => (emitted, *place) = (next.emitted, next.to),
+            Err(Refusal::Unavailable) => refused = Some("unavailable"),
+            Err(Refusal::Absent) => refused = Some("absent"),
+            Err(Refusal::Waiting) => refused = Some("waiting"),
+            Err(Refusal::Unasked) => refused = Some("unasked"),
+        };
         match step.r#do {
-            Action::Start => (values, at) = (Values::default(), entry_point.clone()),
+            Action::Start => (values, place) = (Values::default(), entry_point.clone()),
             Action::StartAgain => {
                 values.start(conversation);
-                at = entry_point.clone();
+                place = entry_point.clone();
             }
-            Action::StartAt => at = step.passage.clone(),
-            Action::Choose => match choose(conversation, at.as_deref(), step.option.as_ref().unwrap(), &game, &mut values) {
-                Ok(next) => (emitted, at) = (next.emitted, next.to),
-                Err(Refusal::Unavailable) => refused = Some("unavailable"),
-                Err(Refusal::Absent) => refused = Some("absent"),
-            },
+            Action::StartAt => place = Place::at(step.passage.as_ref().unwrap()),
+            Action::Choose => {
+                take(choose(conversation, &place, step.option.as_ref().unwrap(), &game, &mut values), &mut place);
+            }
+            Action::Answer => {
+                let (check, succeeded) = (step.check.as_ref().unwrap(), step.succeeded.unwrap());
+                take(answer(conversation, &place, check, succeeded, &game, &mut values), &mut place);
+            }
+            Action::Reload => {
+                let set: Vec<_> = values.saved().map(|(id, value)| (id.to_string(), value.clone())).collect();
+                let results: Vec<_> = values.saved_results().map(|(id, succeeded)| (id.to_string(), succeeded)).collect();
+                values = Values::restore(set, results);
+            }
             Action::Set => {
                 let variable = game.variable(step.variable.as_ref().unwrap());
                 if !variable.is_some_and(|variable| values.set(variable, step.value.clone().unwrap())) {
@@ -120,7 +161,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
             }
         }
 
-        let now = look(conversation, at.as_deref(), &game, &values);
+        let now = look(conversation, &place, &game, &values);
         let options = |availability| -> Vec<String> {
             now.choices.iter().filter(|each| each.availability == availability).map(|each| each.option.id.clone()).collect()
         };
@@ -129,6 +170,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
         if let Some(standing) = &expect.standing {
             let actual = match now.standing {
                 Standing::Open => "open",
+                Standing::Waiting => "waiting",
                 Standing::Stuck => "stuck",
                 Standing::Ended => "ended",
                 Standing::Missing => "missing",
@@ -136,7 +178,25 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
             assert_eq!(actual, standing, "{label}");
         }
         if let Some(passage) = &expect.passage {
-            assert_eq!(&at, passage, "{label}");
+            assert_eq!(place.passage_id(), passage.as_deref(), "{label}");
+        }
+        if let Some(expected) = &expect.reached_by {
+            let actual = match &place {
+                Place::Passage { reached_by: Some(CheckResult { check_id, succeeded }), .. } => {
+                    Some(Reached { check: check_id.clone(), succeeded: *succeeded })
+                }
+                _ => None,
+            };
+            assert_eq!(&actual, expected, "{label}");
+        }
+        if let Some(expected) = &expect.asks {
+            let actual = now.asked.map(|asked| Asks {
+                check: asked.check.id.clone(),
+                name: asked.check.name.clone(),
+                skill: asked.skill.id.clone(),
+                difficulty: asked.check.difficulty,
+            });
+            assert_eq!(&actual, expected, "{label}");
         }
         for (availability, expected) in [
             (Availability::Available, &expect.available),
@@ -149,6 +209,9 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
         }
         for (id, expected) in &expect.values {
             assert_eq!(values.current(game.variable(id).unwrap()), expected, "{label}: {id}");
+        }
+        for (id, expected) in &expect.results {
+            assert_eq!(&values.result(id), expected, "{label}: {id}");
         }
         if let Some(expected) = &expect.emits {
             let actual: Vec<Emits> = emitted
@@ -164,7 +227,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
 fn says_what_is_wrong_with_a_file() {
     let refused = |json: &str| Conversation::from_json(json).unwrap_err();
     assert!(refused(r#"{"name": "something else"}"#).starts_with("This isn't a Conversation from Discologue"));
-    assert!(refused(r#"{"schemaVersion": 3}"#).contains("export it again"));
-    assert!(refused(r#"{"schemaVersion": 5}"#).contains("Update the Discologue plugin"));
-    assert!(refused(r#"{"schemaVersion": 4}"#).contains("missing field"));
+    assert!(refused(r#"{"schemaVersion": 4}"#).contains("export it again"));
+    assert!(refused(r#"{"schemaVersion": 6}"#).contains("Update the Discologue plugin"));
+    assert!(refused(r#"{"schemaVersion": 5}"#).contains("missing field"));
 }
