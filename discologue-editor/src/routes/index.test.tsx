@@ -209,6 +209,13 @@ it("duplicates a Passage with a Check of its own", async () => {
   expect(original.check).toEqual(check("notice", { failureTargetId: "a" }));
 });
 
+it("keeps the title of a copy as short as the server wants it", async () => {
+  graph = { ...graph, startNodeId: "a", nodes: [{ ...passage("a", 0), title: "🎲".repeat(200) }] };
+  await load();
+  press("Duplicate passage");
+  expect(graph.nodes[1].title).toBe(`${"🎲".repeat(193)} (copy)`);
+});
+
 it("shows on the canvas where the playtest is, and what led there", async () => {
   // Each click is long after the one before.
   let now = 0;
@@ -259,6 +266,7 @@ it("goes on without the playtest when that can't be loaded, and can try again", 
   vi.mocked(fetch).mockRestore();
   press("Playtest");
   await appears("Restart");
+  expect(document.body.textContent).not.toContain("The playtest couldn’t be loaded.");
 });
 
 it("goes on when the playtest can't play the Conversation, and plays it once it can", async () => {

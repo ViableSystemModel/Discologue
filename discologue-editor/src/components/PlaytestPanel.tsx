@@ -33,7 +33,7 @@ const asCheck = (beat: Beat) => (beat.kind === "check" ? beat : undefined);
 /** What a Response Option without text looks like. */
 const NO_TEXT = "Continue…";
 
-const NO_VOICE_COLOR = "#cfc5b0";
+const nameColor = (voiceColor: string | undefined) => (voiceColor ? readableAccent(voiceColor) : "var(--color-bone-200)");
 
 export function PlaytestPanel(props: PlaytestPanelProps) {
   const [showHidden, setShowHidden] = createSignal(false);
@@ -221,7 +221,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       {(check) => (
                         <span class="flex flex-wrap items-center gap-x-1.5 pl-3 font-mono text-sm text-bone-200">
                           <Show when={check().succeeded} fallback={<X class="h-3.5 w-3.5" />}><CheckMark class="h-3.5 w-3.5" /></Show>
-                          <span class="font-semibold wrap-anywhere uppercase" style={{ color: readableAccent(check().voiceColor ?? NO_VOICE_COLOR) }}>{check().voiceName ?? check().name}</span>
+                          <span class="font-semibold wrap-anywhere uppercase" style={{ color: nameColor(check().voiceColor) }}>{check().voiceName ?? check().name}</span>
                           <span>{check().difficulty}: {check().succeeded ? "Success" : "Failure"}</span>
                           <Show when={check().passive}>
                             <span class="min-w-0 truncate text-bone-400">{check().optionId === undefined ? "before" : "for"} “{check().from || NO_TEXT}”</span>
@@ -232,7 +232,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   }>
                     {(choice) => (
                       <>
-                        <span class="block font-serif text-[19px] leading-[1.55] text-bone-200">
+                        <span class="block font-serif text-[19px] leading-[1.55] wrap-anywhere text-bone-200">
                           <span
                             class="mr-1.5 font-sans text-sm font-semibold tracking-[0.08em] uppercase"
                             style={{ color: readableAccent(choice().voiceColor ?? "#d4b054") }}
@@ -242,7 +242,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                           <span class="text-bone-400">—</span>{" "}
                           <span class="whitespace-pre-wrap">{choice().text}</span>
                         </span>
-                        <span class="block pl-3 font-sans text-[19px] text-vermilion-400 italic">
+                        <span class="block pl-3 font-sans text-[19px] wrap-anywhere text-vermilion-400 italic">
                           ▸ {choice().chosenText || NO_TEXT}
                         </span>
                       </>
@@ -273,7 +273,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       <Dices class="h-3.5 w-3.5" />
                       {asked().check.passive ? "Passive " : ""}Check
                     </div>
-                    <div class="font-sans text-lg font-semibold wrap-anywhere" style={{ color: readableAccent(asked().voice?.color ?? NO_VOICE_COLOR) }}>
+                    <div class="font-sans text-lg font-semibold wrap-anywhere" style={{ color: nameColor(asked().voice?.color) }}>
                       {asked().voice?.name ?? asked().check.name} · {asked().check.difficulty}
                     </div>
                     <Show when={asked().voice}>
@@ -282,7 +282,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   </div>
                 </div>
                 <Show when={asked().check.passive}>
-                  <p class="text-sm leading-relaxed text-bone-100">
+                  <p class="text-sm leading-relaxed wrap-anywhere text-bone-100">
                     <Show when={asked().option} fallback={<>Decides whether “{asked().passage.title || "Untitled Passage"}” is shown.</>}>
                       {(option) => <>Decides whether “{option().text || NO_TEXT}” can be chosen{props.now.passage === asked().passage ? "" : ` in “${asked().passage.title || "Untitled Passage"}”`}.</>}
                     </Show>
@@ -326,7 +326,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                     </div>
                   </div>
 
-                  <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap text-bone-100">
+                  <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-bone-100">
                     {node().text || "(Empty passage)"}
                   </p>
 
@@ -368,7 +368,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                   </span>
                                   <div class="min-w-0 flex-1 space-y-1.5">
                                     <span
-                                      class={`block text-base leading-[1.45] font-medium ${
+                                      class={`block text-base leading-[1.45] font-medium wrap-anywhere ${
                                         unlocked()
                                           ? "text-bone-100 group-hover:text-vermilion-400"
                                           : "text-bone-300 line-through decoration-bone-400/70"

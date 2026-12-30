@@ -391,6 +391,7 @@ export default function Home() {
     setActiveTab("inspector");
   };
 
+  const COPY = " (copy)";
   const handleDuplicateNode = (nodeId: string) => {
     const original = graph().nodes.find((n) => n.id === nodeId);
     if (!original || !canEdit()) return;
@@ -398,7 +399,7 @@ export default function Home() {
     const copy: PassageNode = {
       ...structuredClone(original),
       id,
-      title: `${original.title} (copy)`,
+      title: `${[...original.title].slice(0, MAX_LABEL_LENGTH - COPY.length).join("")}${COPY}`,
       position: { x: original.position.x + 48, y: original.position.y + 48 },
       ...copyContents(original, id, checkNames(graph().nodes)),
     };
@@ -462,13 +463,15 @@ export default function Home() {
   let opening: Promise<OpenPlaytest | undefined> | undefined;
   /** Undefined when it can't be loaded, after saying so. */
   const loadPlaytest = async () => {
+    const problem = "The playtest couldn’t be loaded. Check your connection, or reload the page.";
     setPlaytestProblem("");
     try {
       const opened = await runtime.openPlaytest();
       setPlaytest(() => opened);
+      // It could still cover the panel on a phone.
+      if (untrack(note) === problem) setNote("");
       return opened;
     } catch {
-      const problem = "The playtest couldn’t be loaded. Check your connection, or reload the page.";
       setPlaytestProblem(problem);
       showNote(problem);
     } finally {

@@ -140,6 +140,10 @@ export function getAllowedMutationOps(
 
 type ValueRule = Pick<StateVariable, "type" | "enumValues">;
 
+/** Whether it's only on the way to another number, like "-", or the "-0" of "-0.5". That would come back
+ * to the field as "0", and spoil what's typed next. */
+export const isHalfwayNumber = (typed: string): boolean => typed === "" || Object.is(Number(typed), -0);
+
 export function coerceValue(raw: StateValue, variable: ValueRule): StateValue {
   if (variable.type === "boolean") {
     return typeof raw === "boolean" ? raw : String(raw) === "true";

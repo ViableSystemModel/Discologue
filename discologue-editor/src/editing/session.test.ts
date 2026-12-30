@@ -654,6 +654,17 @@ describe("undo", () => {
     expect(ola.scene().startNodeId).toBe("2");
     expect(ola.notes).toEqual(["Nothing was undone. The previous Entry Point was deleted."]);
   });
+
+  it("can't set an Entry Point again that was deleted meanwhile", async () => {
+    ola.change((scene) => ({ ...scene, startNodeId: "2" }));
+    ola.undo();
+    await pause();
+    ana.remove("2");
+    await pause();
+    ola.redo();
+    expect(ola.scene().startNodeId).toBe("1");
+    expect(ola.notes).toEqual(["Nothing was redone. That Passage was deleted."]);
+  });
 });
 
 describe("deleting", () => {

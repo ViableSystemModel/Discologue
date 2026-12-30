@@ -336,7 +336,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         if (!same(now, to)) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has changed this ${what} since.`);
         continue;
       } else if (field === "entryPoint" && isGone(content, "passage", to as string)) {
-        skipped.push("The previous Entry Point was deleted.");
+        skipped.push(back ? "The previous Entry Point was deleted." : "That Passage was deleted.");
         continue;
       }
       queue([{ of, id, field, value: to } as Edit]);

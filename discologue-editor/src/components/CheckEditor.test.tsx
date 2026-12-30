@@ -110,6 +110,11 @@ it("tidies a name, and never empties the difficulty", () => {
   expect(option().check!.difficulty).toBe(10);
   fill(difficulty, "-2.5", "input");
   expect(option().check!.difficulty).toBe(-2.5);
+  // On the way to -0.5.
+  fill(difficulty, "-0", "input");
+  expect(difficulty.value).toBe("-0");
+  fill(difficulty, "-0.5", "input");
+  expect([option().check!.difficulty, difficulty.value]).toEqual([-0.5, "-0.5"]);
 });
 
 it("becomes Passive and Active again without losing anything", () => {

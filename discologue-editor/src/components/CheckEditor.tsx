@@ -5,6 +5,7 @@ import {
   type ConversationGraph, type Outcome, type PassageNode, type References, type ResponseOption, type Check, usable, voiceLabel, voiceOf,
 } from "~/domain/schema";
 import { MAX_CHECK_NAME_LENGTH, checkNames, freeName, nameInCode, newCheck } from "~/domain/checks";
+import { isHalfwayNumber } from "~/domain/expressions";
 import { ChoiceBar } from "./ChoiceBar";
 import { MutationEditor } from "./MutationEditor";
 import { PassageSelect } from "./PassageSelect";
@@ -193,9 +194,8 @@ export function CheckEditor(props: CheckEditorProps) {
                       step="any"
                       value={String(check().difficulty)}
                       onInput={(e) => {
-                        // Empty is only on the way to another number.
                         const { value } = e.currentTarget;
-                        if (value !== "" && Number.isFinite(Number(value))) change({ difficulty: Number(value) });
+                        if (!isHalfwayNumber(value) && Number.isFinite(Number(value))) change({ difficulty: Number(value) });
                       }}
                       onBlur={(e) => { e.currentTarget.value = String((props.option ?? props.passage).check?.difficulty ?? ""); }}
                       class={`${INPUT} mt-1`}
