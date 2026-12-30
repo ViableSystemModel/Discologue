@@ -71,6 +71,28 @@
           }
         },
         {
+          "id": "kick",
+          "text": "Kick it.",
+          "targetId": "last",
+          "mutations": [],
+          "signals": [],
+          "check": {
+            "id": "63",
+            "name": "kick_door",
+            "skillId": "2",
+            "difficulty": 9,
+            "success": {
+              "mutations": [],
+              "signals": []
+            },
+            "failure": {
+              "mutations": [],
+              "signals": []
+            },
+            "failureTargetId": "vault"
+          }
+        },
+        {
           "id": "peek",
           "text": "Look through the keyhole.",
           "targetId": "vault",

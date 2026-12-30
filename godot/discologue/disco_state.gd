@@ -88,6 +88,7 @@ class _Conversation_vault:
 
 
 class _Checks_vault:
+	const KICK_DOOR = "63"
 	const PEEK = "61"
 	const PRY_DOOR = "60"
 	const RECALL_CODE = "62"
