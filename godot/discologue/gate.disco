@@ -110,7 +110,18 @@
           "text": "[Bribe]",
           "targetId": "after",
           "mutations": [],
-          "signals": [],
+          "signals": [
+            {
+              "id": "s1",
+              "name": "paid",
+              "fields": []
+            },
+            {
+              "id": "s2",
+              "name": "looked_away",
+              "fields": []
+            }
+          ],
           "condition": {
             "kind": "compare",
             "variableId": "20",
