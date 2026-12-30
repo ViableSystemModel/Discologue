@@ -126,12 +126,7 @@ impl DiscoRun {
         if this.bind().phase == Phase::Over {
             return;
         }
-        {
-            let mut me = this.bind_mut();
-            me.phase = Phase::Over;
-            me.let_go();
-        }
-        Discologue::singleton().bind_mut().drop_run(&this);
+        Self::stop(&this);
         this.signals().ended().emit();
     }
 
@@ -183,6 +178,17 @@ impl DiscoRun {
     pub fn let_go(&mut self) {
         self.passage = None;
         self.check = None;
+    }
+
+    /// Ends it without a word.
+    pub fn stop(this: &Gd<Self>) {
+        {
+            let mut run = this.clone();
+            let mut me = run.bind_mut();
+            me.phase = Phase::Over;
+            me.let_go();
+        }
+        Discologue::singleton().bind_mut().drop_run(this);
     }
 
     pub fn arrive_first(this: &mut Gd<Self>) {
