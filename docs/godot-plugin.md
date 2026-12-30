@@ -123,6 +123,18 @@ Discologue.get_check_result(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # 
 
 A game can be saved while a Conversation waits for a Skill Check. After loading, it gets `check_attempted` for it again instead of a Passage, and `run.passage` is the one where it was chosen.
 
+That happens at the end of the frame in which the game calls `load_data`. If what handles Skill Checks only connects later, for example because the game changes scenes after loading, it has to look for one that's already waiting:
+
+```gdscript
+func _ready() -> void:
+	Discologue.check_attempted.connect(decide)
+	for run in Discologue.get_runs():
+		if run.check:
+			decide(run.check)
+```
+
+Don't do that in the same frame as `load_data`, or `decide` gets the same Skill Check twice.
+
 ## Working on the plugin
 
 `discologue-rules` decides how Conversations play, and `discologue-pull` signs in and Pulls. Neither knows anything of Godot. `discologue-client` is the plugin. Its `editor` feature has everything that finished games leave out, including `discologue-pull`. `godot` is a project that tests it:

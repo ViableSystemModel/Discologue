@@ -116,7 +116,10 @@ func test_a_skill_check_that_is_answered_later() -> void:
 	expect([run.check, check.succeeded, Discologue.get_check_result(FORCE_DOOR)], [null, true, true], "the result")
 	var led_here := run.passage.check
 	expect([led_here.id, led_here.succeeded, led_here.skill.name], [FORCE_DOOR, true, "Strength"], "what led there")
+	var errors := listen()
 	expect(check.answer(false), false, "only the first answer counts")
+	OS.remove_logger(errors)
+	expect(errors.heard, [], "which isn't a mistake")
 	expect([check.succeeded, Discologue.get_check_result(FORCE_DOOR), run.passage.id], [true, true, "last"], "unchanged")
 
 
@@ -180,16 +183,28 @@ func test_a_skill_check_that_nothing_handles() -> void:
 	var handlers := Discologue.check_attempted.get_connections()
 	for handler in handlers:
 		Discologue.check_attempted.disconnect(handler.callable)
-	var errors := Errors.new()
-	OS.add_logger(errors)
+	var errors := listen()
 	var run := at_the_door()
 	run.choose("force")
+	expect(errors.heard.size(), 1, "errors")
+	expect("force_door" in errors.heard[0] and "Discologue.check_attempted" in errors.heard[0], true, "says how to")
+
+	# The game may connect only after changing scenes.
+	errors.heard.clear()
+	Discologue.load_data(Discologue.save_data())
+	await get_tree().process_frame
 	OS.remove_logger(errors)
 	for handler in handlers:
 		Discologue.check_attempted.connect(handler.callable)
-	expect(errors.heard.size(), 1, "errors")
-	expect("force_door" in errors.heard[0] and "Discologue.check_attempted" in errors.heard[0], true, "says how to")
-	expect(run.check.answer(true), true, "it can still be answered")
+	expect(errors.heard, [], "after loading")
+	expect(Discologue.get_run(GATE).check.answer(true), true, "it can still be answered")
+
+
+## Hears errors until it's removed from OS.
+func listen() -> Errors:
+	var errors := Errors.new()
+	OS.add_logger(errors)
+	return errors
 
 
 class Errors extends Logger:

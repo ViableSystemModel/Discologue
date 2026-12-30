@@ -171,7 +171,8 @@ impl DiscoRun {
     pub fn answer(mut this: Gd<Self>, mut check: Gd<DiscoCheck>, succeeded: bool) -> bool {
         Self::arrive_first(&mut this);
         if this.bind().check.as_ref() != Some(&check) {
-            return refuse("The Conversation doesn't wait for this attempt at a Skill Check, or no longer. Only the first answer counts.");
+            // Nothing's wrong: the player may have loaded a saved game while the dice were rolling.
+            return false;
         }
         let id = check.bind().id();
         check.bind_mut().set_result(succeeded);
@@ -206,13 +207,15 @@ impl DiscoRun {
     }
 
     fn announce(this: &mut Gd<Self>) {
-        let (passage, check) = {
+        let (was_loaded, passage, check) = {
             let mut me = this.bind_mut();
+            // Otherwise it would start with a Passage.
+            let was_loaded = me.phase == Phase::Starting;
             me.phase = Phase::Paused;
-            (me.passage.clone(), me.check.clone())
+            (was_loaded, me.passage.clone(), me.check.clone())
         };
         match (passage, check) {
-            (_, Some(check)) => Discologue::ask(&check),
+            (_, Some(check)) => Discologue::ask(&check, was_loaded),
             (Some(passage), None) => this.signals().passage_arrived().emit(&passage),
             (None, None) => this.signals().passage_missing().emit(),
         }

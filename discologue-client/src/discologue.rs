@@ -50,7 +50,8 @@ impl Discologue {
 
     /// The player chose a Response Option with a Skill Check, or a saved game waits for one. The
     /// Conversation waits until the game calls `answer()` on it, now or later. A game that has Skill
-    /// Checks has to connect to this.
+    /// Checks has to connect to this. If it does so only after loading a saved game, it may be too
+    /// late for the one that's waited for, which is the run's `check`.
     #[signal]
     pub fn check_attempted(check: Gd<DiscoCheck>);
 
@@ -220,9 +221,11 @@ impl Discologue {
         result
     }
 
-    pub fn ask(check: &Gd<DiscoCheck>) {
+    pub fn ask(check: &Gd<DiscoCheck>, was_loaded: bool) {
         let this = Discologue::singleton();
-        if this.get_signal_connection_list("check_attempted").is_empty() {
+        // After loading, the game may still be changing scenes, and look at the run's check later. If it
+        // doesn't handle any, it was told so before it saved.
+        if !was_loaded && this.get_signal_connection_list("check_attempted").is_empty() {
             let name = check.bind().name();
             push_error(&[format!(
                 "The Conversation waits for the Skill Check \"{name}\", but nothing in the game decides those. Connect a function to \

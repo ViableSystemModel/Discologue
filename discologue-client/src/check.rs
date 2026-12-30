@@ -14,7 +14,8 @@ pub struct DiscoCheck {
     /// No other one in the Conversation has the same.
     #[var(no_set)]
     name: GString,
-    /// Null when a writer deleted it after the player attempted the check.
+    /// Always there while the Conversation waits for the check. Afterwards, null if the Voice is no
+    /// longer in the project's files.
     #[var(no_set)]
     skill: Option<Gd<DiscoVoice>>,
     /// What it means is up to the game.
