@@ -674,13 +674,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
                 <Show when={node().check}>
                   {(check) => (
                     <div
-                      data-option=""
-                      class={`group relative border-t border-bone-300/12 pt-2 ${
+                      class={`border-t border-bone-300/12 ${
                         props.lastStep?.passageId === node().id && props.lastStep.optionId === undefined ? "bg-brass-500/14" : "bg-ink-950/45"
                       }`}
                     >
-                      <div class="flex px-4">{checkChip(check)}</div>
-                      {outcomeRow(undefined, () => "Skill Check", () => node().check, true, () => check().failureTargetId)}
+                      <div data-option="" class="group relative pt-2">
+                        <div class="flex px-4">{checkChip(check)}</div>
+                        {outcomeRow(undefined, () => "Skill Check", () => node().check, true, () => check().failureTargetId)}
+                      </div>
                     </div>
                   )}
                 </Show>
