@@ -1,3 +1,4 @@
+import { guard, report } from "../errors/errors";
 import { DbConnection } from "../spacetime_bindings";
 import type {
   MyConversation,
@@ -6,6 +7,7 @@ import type {
   MyTeamInvite,
   MyTeamMember,
 } from "../spacetime_bindings/types";
+import { reportConnection } from "./connection";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
@@ -39,7 +41,7 @@ export function connectWorkspace(
     .withUri(target.uri)
     .withDatabaseName(target.database)
     .withToken(target.token)
-    .onConnect((conn) => {
+    .onConnect(guard((conn) => {
       connected = true;
       sendProfile(conn, profile);
       const views = [
@@ -53,7 +55,7 @@ export function connectWorkspace(
       const emit = () => {
         if (emitting) return;
         emitting = true;
-        queueMicrotask(() => {
+        queueMicrotask(guard(() => {
           emitting = false;
           if (closed) return;
           on.data({
@@ -63,18 +65,21 @@ export function connectWorkspace(
             members: [...conn.db.listMyTeamMembers.iter()],
             invites: [...conn.db.listMyTeamInvites.iter()],
           });
-        });
+        }));
       };
       conn
         .subscriptionBuilder()
-        .onApplied(() => {
+        .onApplied(guard(() => {
           for (const view of views) {
             view.onInsert(emit);
             view.onDelete(emit);
           }
           emit();
-        })
-        .onError((ctx) => on.error(`SpacetimeDB subscription failed: ${ctx.event?.message ?? "unknown error"}`))
+        }))
+        .onError(guard((ctx) => {
+          on.error(`SpacetimeDB subscription failed: ${ctx.event?.message ?? "unknown error"}`);
+          report(ctx.event);
+        }))
         .subscribe([
           "SELECT * FROM list_my_games",
           "SELECT * FROM list_my_teams",
@@ -82,8 +87,12 @@ export function connectWorkspace(
           "SELECT * FROM list_my_team_members",
           "SELECT * FROM list_my_team_invites",
         ]);
-    })
-    .onConnectError((_ctx, error) => on.error(`SpacetimeDB connection failed: ${error.message}`))
+    }))
+    .onDisconnect(guard((_ctx, error) => { if (!closed) reportConnection(error); }))
+    .onConnectError(guard((_ctx, error) => {
+      reportConnection(error);
+      on.error(`SpacetimeDB connection failed: ${error.message}`);
+    }))
     .build();
 
   return {

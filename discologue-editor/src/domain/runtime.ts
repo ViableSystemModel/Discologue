@@ -1,11 +1,12 @@
-import { Effect, Layer, ManagedRuntime, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { startRuntime } from "../errors/errors";
 import { Playtest } from "../playtest/playtest";
 import { type ConversationGraph, type GraphDiagnostic, ConversationGraphSchema, conversationForExport } from "./schema";
 import { GraphValidator } from "./validator";
 
 /** Runs the Effect services of the editor for the page, which isn't written with Effect. */
 export function createEditorRuntime() {
-  const runtime = ManagedRuntime.make(Layer.merge(Playtest.layer, GraphValidator.layer));
+  const runtime = startRuntime(Layer.merge(Playtest.layer, GraphValidator.layer));
 
   /** Straight away, so that the next step always builds on this one. */
   const play = <A>(step: (playtest: Playtest["Service"]) => Effect.Effect<A>): A =>

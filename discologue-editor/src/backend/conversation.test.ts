@@ -1,5 +1,7 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { Cause, Logger } from "effect";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as Y from "yjs";
+import { alsoLogTo } from "../errors/errors";
 import type { PassageText } from "../spacetime_bindings/types";
 import { type ConversationState, openConversation } from "./conversation";
 
@@ -110,7 +112,18 @@ const inOrder = (rows: PassageText[]) => rows.map((row) => row.updateId).sort((a
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 let close: () => void;
-afterEach(() => close());
+/** What was reported. */
+let errors: unknown[];
+beforeEach(() => {
+  errors = [];
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  alsoLogTo(Logger.make(({ cause, logLevel }) => { if (logLevel === "Error") errors.push(Cause.squash(cause)); }));
+});
+afterEach(() => {
+  close();
+  alsoLogTo(undefined);
+  vi.restoreAllMocks();
+});
 
 it("applies each text's updates in the order they were made, however they're held", async () => {
   let state = { phase: "loading" } as ConversationState;
@@ -156,11 +169,57 @@ it("applies each text's updates in the order they were made, however they're hel
   expect(appliedOf(later)).toEqual(inOrder(later));
 
   // One that can't be read doesn't stop those that come after it.
-  const queued = vi.spyOn(globalThis, "queueMicrotask").mockImplementationOnce((work) => expect(work).toThrow());
+  errors = [];
   connection.db.passageText.insert({ ...later[0], updateId: 14n, update: new Uint8Array([255]) });
-  expect(queued).toHaveBeenCalled();
-  queued.mockRestore();
+  await settle();
+  expect(errors).toHaveLength(1);
   connection.db.passageText.insert(...typing("rain", 15n, undefined, 2n));
   await settle();
   expect(texts()[1][0]).toContain("rain");
+});
+
+it("reports what goes wrong in saving, but not what's refused or lost", async () => {
+  const notes: string[] = [];
+  const session = openConversation(
+    { uri: "http://fake", database: "fake", token: "", conversationId: 1n, profile: {} },
+    { changed: () => {}, presence: () => {}, note: (message) => notes.push(message), error: () => {} },
+  );
+  close = session.close;
+  const connection = fake.current;
+  connection.db.openConversation.rows.push({
+    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, userId: 1n, gameId: 1n,
+    access: { tag: "Write" }, gameAccess: { tag: "Write" },
+  });
+  connection.db.conversationPassages.rows.push(passageRow(1n));
+  connection.connected(connection);
+  await settle();
+  const change = async (to: { voiceId?: string; position?: { x: number; y: number } }) => {
+    session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, ...to })) }));
+    await settle();
+  };
+
+  // An id that can't be converted never gets to the server.
+  await change({ voiceId: "not an id" });
+  expect(errors).toEqual([expect.any(SyntaxError)]);
+  expect(notes).toHaveLength(1);
+
+  const failWith = (name: string) => async () => { throw Object.assign(new Error("No."), { name }); };
+  connection.reducers.editConversation = failWith("SenderError");
+  await change({ position: { x: 1, y: 1 } });
+  expect(notes).toHaveLength(2);
+  connection.reducers.editConversation = failWith("DisconnectedError");
+  await change({ position: { x: 2, y: 2 } });
+  expect(notes).toHaveLength(2);
+  expect(errors).toHaveLength(1);
+
+  // It's saved, so the person isn't told otherwise.
+  const broken = new Error("Can't be read.");
+  connection.reducers.editConversation = async () => {
+    connection.db.conversationPassages.insert(passageRow(2n));
+    vi.spyOn(connection.db.openConversation, "iter").mockImplementationOnce(() => { throw broken; });
+  };
+  await change({ position: { x: 3, y: 3 } });
+  await new Promise((resolve) => setTimeout(resolve, 1200));
+  expect(errors.slice(1)).toEqual([broken]);
+  expect(notes).toHaveLength(2);
 });

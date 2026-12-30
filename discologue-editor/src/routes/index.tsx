@@ -38,6 +38,7 @@ import {
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { computeAutoLayout } from "~/domain/layout";
 import { createEditorRuntime } from "~/domain/runtime";
+import { ExpectedError, guard } from "~/errors/errors";
 import { type EmittedSignal, type Playthrough, BEGINNING, look } from "~/playtest/rules";
 import { GraphCanvas, heldKeys, targetOf } from "~/components/GraphCanvas";
 import { type CanvasState, createCanvas } from "~/canvas/canvas";
@@ -137,7 +138,7 @@ export default function Home() {
   const showNote = (message: string) => {
     setNote(message);
     window.clearTimeout(noteTimer);
-    noteTimer = window.setTimeout(() => setNote(""), 7000);
+    noteTimer = window.setTimeout(guard(() => setNote("")), 7000);
   };
 
   const select = canvas.select;
@@ -247,13 +248,13 @@ export default function Home() {
     const savedTheme = localStorage.getItem("discologue-theme");
     if (savedTheme === "light" || savedTheme === "dark") setThemePreference(savedTheme);
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const syncSystemTheme = () => {
+    const syncSystemTheme = guard(() => {
       if (themePreference() === "system") {
         document.documentElement.classList.toggle("dark", media.matches);
       }
-    };
+    });
     media.addEventListener("change", syncSystemTheme);
-    const onKeyDown = (e: KeyboardEvent) => {
+    const onKeyDown = guard((e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : undefined;
       // Dialogs have their own keys.
       if (target?.closest("[role=dialog]")) return;
@@ -267,20 +268,21 @@ export default function Home() {
       // Space and Enter press the button that has the focus.
       if (!on && (e.key === " " || e.key === "Enter")) return;
       if (input.keyDown(e.key, held, on)) e.preventDefault();
-    };
-    const onKeyUp = (e: KeyboardEvent) => input.keyUp(e.key, heldKeys(e));
+    });
+    const onKeyUp = guard((e: KeyboardEvent) => input.keyUp(e.key, heldKeys(e)));
 
     // The browser then asks whether to leave anyway.
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+    const onBeforeUnload = guard((e: BeforeUnloadEvent) => {
       if (!opened() || opened()!.saving === "saved") return;
       session?.flush();
       e.preventDefault();
-    };
-    const onHidden = () => { if (document.hidden) session?.flush(); };
+    });
+    const onHidden = guard(() => { if (document.hidden) session?.flush(); });
+    const onBlur = guard(input.reset);
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", input.reset);
+    window.addEventListener("blur", onBlur);
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("visibilitychange", onHidden);
     return () => {
@@ -288,7 +290,7 @@ export default function Home() {
       document.removeEventListener("visibilitychange", onHidden);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", input.reset);
+      window.removeEventListener("blur", onBlur);
       media.removeEventListener("change", syncSystemTheme);
     };
   });
@@ -378,7 +380,7 @@ export default function Home() {
   const handleAutoLayout = () => {
     session?.change((scene) => computeAutoLayout(scene, canvas.heightOf));
     // Once the Passages are where they should be.
-    requestAnimationFrame(() => perform("fitView"));
+    requestAnimationFrame(guard(() => perform("fitView")));
   };
 
   const actions: Record<Action, (moment: Performed) => void> = {
@@ -399,7 +401,7 @@ export default function Home() {
     playAgain: () => arriveAt(runtime.play((playtest) => playtest.startAgain(graph()))),
     restartPlaytest: () => arriveAt(runtime.play((playtest) => playtest.restart)),
   };
-  const input = createInput(DEFAULT_BINDINGS, (action, moment) => actions[action](moment));
+  const input = createInput(DEFAULT_BINDINGS, guard((action, moment) => actions[action](moment)));
   /** For buttons, which aren't anywhere on the canvas. */
   const perform = (action: Action) => {
     const nowhere = { x: 0, y: 0 };
@@ -445,13 +447,13 @@ export default function Home() {
     if (signals.length > 0) {
       setEmitted(signals);
       window.clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => setEmitted([]), 3200);
+      toastTimer = window.setTimeout(guard(() => setEmitted([])), 3200);
     }
   };
 
   /** For what's saved straight away. The forms show the message when it fails. */
   const defining = () => {
-    if (!session) throw new Error("The Conversation isn't open.");
+    if (!session) throw new ExpectedError("The Conversation isn't open.");
     return session;
   };
 
@@ -563,7 +565,7 @@ export default function Home() {
 
           <button
             type="button"
-            onClick={handleExport}
+            onClick={guard(handleExport)}
             class="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-3 font-mono text-sm text-bone-100 transition hover:border-brass-400/60"
           >
             <Download class="h-3.5 w-3.5" />

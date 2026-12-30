@@ -12,7 +12,12 @@ import NewConversationPage from "./routes/conversations-new";
 import "./app.css";
 import { ClerkProvider, useAuth } from "clerk-solidjs";
 import { createContext, createEffect, createSignal, onCleanup, useContext } from "solid-js";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { env } from "./env";
+import { report } from "./errors/errors";
+import { startReporting } from "./errors/setup";
+
+startReporting({ key: env.VITE_POSTHOG_KEY, host: env.VITE_POSTHOG_HOST });
 
 const AuthTokenContext = createContext<() => string | null | undefined>(() => undefined);
 export function useAuthToken() {
@@ -36,9 +41,11 @@ const Router = createRouter({
 
 export default function App() {
   return (
-    <ClerkProvider publishableKey={env.VITE_CLERK_PUBLISHABLE_KEY}>
-      <Router>{(props) => <AuthContext>{props.children}</AuthContext>}</Router>
-    </ClerkProvider>
+    <ErrorBoundary>
+      <ClerkProvider publishableKey={env.VITE_CLERK_PUBLISHABLE_KEY}>
+        <Router>{(props) => <AuthContext>{props.children}</AuthContext>}</Router>
+      </ClerkProvider>
+    </ErrorBoundary>
   );
 }
 
@@ -62,7 +69,7 @@ function AuthContext(props: { children?: import("@solidjs/web").JSX.Element }) {
       if (currentRequest === request) setToken(nextToken);
     } catch (error) {
       if (currentRequest === request) {
-        console.error("Failed to get Clerk token:", error);
+        report(error);
         setToken(null);
       }
     }

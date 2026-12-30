@@ -5,6 +5,7 @@ import { ArrowUpRight, CheckCircle2, UserPlus } from "@lucide/solid";
 import { PageShell } from "~/components/PageShell";
 import { ErrorNote } from "~/components/StatusNote";
 import { Button } from "~/components/ui/button";
+import { report } from "~/errors/errors";
 import { useWorkspace } from "~/lib/workspace";
 
 export default function AcceptInvitePage() {
@@ -23,6 +24,7 @@ export default function AcceptInvitePage() {
       await workspace.run((server) => server.acceptTeamInvite({ token: params.token }));
       setAccepted(true);
     } catch (err) {
+      report(err);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
