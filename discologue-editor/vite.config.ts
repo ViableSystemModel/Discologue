@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { nitro } from "nitro/vite";
 import { loadEnv, type Plugin } from "vite";
 import posthog from "@posthog/rollup-plugin";
+import { readBuildEnv } from "./build-env";
 
 export default defineConfig(({ mode }) => ({
   test: {
@@ -20,12 +21,12 @@ export default defineConfig(({ mode }) => ({
     tailwindcss(),
     solid({ start: true, ssr: true }),
     nitro({ serverEntry: false }),
-    uploadSourceMaps(loadEnv(mode, process.cwd(), ["POSTHOG_", "VITE_POSTHOG_"])),
+    uploadSourceMaps(readBuildEnv(loadEnv(mode, process.cwd(), ["POSTHOG_", "VITE_POSTHOG_"]))),
   ],
 }));
 
 /** So that the stack traces of reported errors can be read. See docs/error-reporting.md. */
-function uploadSourceMaps(env: Record<string, string>): Plugin | undefined {
+function uploadSourceMaps(env: ReturnType<typeof readBuildEnv>): Plugin | undefined {
   if (!env.POSTHOG_API_KEY || !env.POSTHOG_PROJECT_ID || !env.VITE_POSTHOG_HOST) return;
   return {
     ...posthog({

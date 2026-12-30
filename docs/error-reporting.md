@@ -18,7 +18,7 @@ Add these where the site is built, which is in the project's environment variabl
 | `POSTHOG_PROJECT_ID` | `856349` |
 | `POSTHOG_API_KEY` | The key for uploading source maps |
 
-The first two turn on reporting. The last two need `VITE_POSTHOG_HOST` as well, and only make the reports readable: without them, or when the upload fails, the site is built all the same. Don't give the last one a name that starts with `VITE_`, which would put it in the site.
+The first two turn on reporting. The last two need `VITE_POSTHOG_HOST` as well, and only make the reports readable: without them, or when the upload fails, the site is built all the same. A setting that can't be right, such as a project id that isn't a number, does stop the build. Don't give the last one a name that starts with `VITE_`, which would put it in the site.
 
 In PostHog's settings for the project, under **General**, set **IP data capture configuration** to discard IP addresses. The editor doesn't send one, but PostHog sees where each report comes from.
 
