@@ -392,7 +392,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                         !opt().targetId
                                       }
                                     >
-                                      <div class="flex flex-wrap gap-1.5">
+                                      <div class="flex flex-wrap gap-1.5 wrap-anywhere">
                                         <Show when={opt().condition && unlocked()}>
                                           <span
                                             class="inline-flex items-center gap-1 rounded-[2px] border px-1.5 py-0.5 font-mono text-sm"
@@ -423,7 +423,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                           {(check) => (
                                             <span class="inline-flex items-center gap-1 rounded-[2px] border border-bone-200/45 bg-bone-100/[0.07] px-1.5 py-0.5 font-mono text-sm text-bone-100" title={`Check: ${check().name}`}>
                                               <Dices class="h-3.5 w-3.5 shrink-0" />
-                                              <span class="wrap-anywhere">{checkHeading(check(), props.graph.voices)} · {check().difficulty}{check().onceOnly ? " · Once Only" : ""}{check().passive ? " · Passive" : ""}</span>
+                                              <span>{checkHeading(check(), props.graph.voices)} · {check().difficulty}{check().onceOnly ? " · Once Only" : ""}{check().passive ? " · Passive" : ""}</span>
                                             </span>
                                           )}
                                         </Show>
