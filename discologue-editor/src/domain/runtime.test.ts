@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { Cause, Logger } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { alsoLogTo } from "../errors/errors";
 import { createEditorRuntime } from "./runtime";
 import { type ConversationGraph, type PassageNode, type StateVariable, voiceLabel } from "./schema";
 
@@ -67,5 +69,22 @@ describe("checking and exporting", () => {
     const option = { id: "o", text: "", targetId: null, signals: [], mutations };
     const ids = start().validateGraph(graph([passage("a", { options: [option] })])).map(({ id }) => id);
     expect(ids).toEqual(["badval-kv-o-m1", "badval-kv-o-m2", "badop-kv-o-m3", "empty-kv-o-m4"]);
+  });
+
+  it("reports it once when a check breaks", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const errors: unknown[] = [];
+    alsoLogTo(Logger.make(({ cause }) => { errors.push(Cause.squash(cause)); }));
+    let thrown: unknown;
+    try {
+      start().validateGraph({ ...graph([passage("a")]), nodes: null as unknown as PassageNode[] });
+    } catch (error) {
+      thrown = error;
+    }
+    await Promise.resolve();
+    alsoLogTo(undefined);
+    vi.restoreAllMocks();
+    expect(thrown).toBeInstanceOf(TypeError);
+    expect(errors).toEqual([thrown]);
   });
 });
