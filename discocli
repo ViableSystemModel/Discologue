@@ -152,6 +152,16 @@ function put-plugin {
   done
 }
 
+declare "build-rules" "build the rules for playing for the editor's playtest, after changing discologue-rules" "commit what it builds"
+function cmd-build-rules {
+  local web=./discologue-rules/web
+  # The built file would otherwise have the paths of this computer in it.
+  RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=." \
+    cargo build --release --target wasm32-unknown-unknown --manifest-path "$web/Cargo.toml" --target-dir "$web/target"
+  cp "$web/target/wasm32-unknown-unknown/release/discologue_rules_web.wasm" "$web/discologue_rules.wasm"
+  node "$web/built-from.mjs"
+}
+
 declare "check-godot" "test the rules for playing and the Godot plugin" "GODOT is the Godot to use, 4.5 or later: GODOT=~/Godot ./discocli check-godot"
 function cmd-check-godot {
   local godot="${GODOT:-godot}"

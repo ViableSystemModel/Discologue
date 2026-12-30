@@ -555,6 +555,7 @@ fn parse_place(saved: &Variant) -> Option<Visit> {
         led_here: results("led_here")?,
         tried: results("tried")?,
         asks: id("waits_for").map(|check_id| Attempt { check_id, chosen }),
+        skipped: vec![],
     })
 }
 

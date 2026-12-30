@@ -1,18 +1,14 @@
 import { Clock, Context, Effect, Layer, Ref, Schema } from "effect";
 import { type StateValue, StateValueSchema } from "../domain/schema";
+import { Module } from "./module";
 import {
+  type Look,
   type Playthrough,
   type Script,
   BEGINNING,
-  answer,
-  choose,
   clearSignals,
+  createRules,
   goBack,
-  resetValues,
-  setLocked,
-  setValue,
-  startAgain,
-  startAt,
 } from "./rules";
 
 /** Its Condition isn't met, its Skill Check is unfinished or locked, or its Passive one failed. */
@@ -65,17 +61,20 @@ export class Playtest extends Context.Service<Playtest, {
   /** Forgets how Skill Checks went, and unlocks them, too. */
   resetValues(script: Script): Effect.Effect<Playthrough>;
   clearSignals: Effect.Effect<Playthrough>;
+  /** How a playthrough stands, given how the Conversation is now. */
+  look(play: Playthrough, script: Script): Look;
 }>()("discologue/playtest/Playtest") {
   static readonly layer = Layer.effect(
     Playtest,
     Effect.gen(function* () {
+      const rules = createRules(yield* Module);
       const playthrough = yield* Ref.make(BEGINNING);
       const update = (step: (play: Playthrough) => Playthrough) => Ref.updateAndGet(playthrough, step);
 
       return Playtest.of({
         choose: Effect.fnUntraced(function* (script, optionId) {
           const now = yield* Clock.currentTimeMillis;
-          const next = choose(yield* Ref.get(playthrough), script, optionId, now);
+          const next = rules.choose(yield* Ref.get(playthrough), script, optionId, now);
           if (!("refused" in next)) return yield* update(() => next);
           if (next.refused === "unavailable") return yield* new OptionUnavailable({ optionId, reason: next.reason });
           if (next.refused === "waiting") return yield* new CheckPending({ optionId });
@@ -83,20 +82,21 @@ export class Playtest extends Context.Service<Playtest, {
         }),
         answer: Effect.fnUntraced(function* (script, checkId, succeeded) {
           const now = yield* Clock.currentTimeMillis;
-          const next = answer(yield* Ref.get(playthrough), script, checkId, succeeded, now);
+          const next = rules.answer(yield* Ref.get(playthrough), script, checkId, succeeded, now);
           return "refused" in next ? yield* new CheckNotAsked({ checkId }) : yield* update(() => next);
         }),
         goBack: (index) => update((play) => goBack(play, index)),
         restart: update(() => BEGINNING),
-        startAgain: (script) => update((play) => startAgain(play, script)),
-        startAt: (script, passageId) => update((play) => startAt(play, script, passageId)),
+        startAgain: (script) => update((play) => rules.startAgain(play, script)),
+        startAt: (script, passageId) => update((play) => rules.startAt(play, script, passageId)),
         setValue: Effect.fnUntraced(function* (script, variableId, value) {
-          const next = setValue(yield* Ref.get(playthrough), script, variableId, value);
+          const next = rules.setValue(yield* Ref.get(playthrough), script, variableId, value);
           return next ? yield* update(() => next) : yield* new ValueRefused({ variableId, value });
         }),
-        setLocked: (script, checkId, locked) => update((play) => setLocked(play, script, checkId, locked)),
-        resetValues: (script) => update((play) => resetValues(play, script)),
+        setLocked: (script, checkId, locked) => update((play) => rules.setLocked(play, script, checkId, locked)),
+        resetValues: (script) => update((play) => rules.resetValues(play, script)),
         clearSignals: update(clearSignals),
+        look: rules.look,
       });
     })
   );

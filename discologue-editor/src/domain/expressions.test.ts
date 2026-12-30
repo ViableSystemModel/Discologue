@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildVariableMap,
-  evaluateCondition,
   formatCondition,
   validateCondition,
   type CompareOp,
@@ -11,6 +10,8 @@ import {
   type StateValue,
   type StateVariable,
 } from "./schema";
+import { type Script, BEGINNING } from "../playtest/rules";
+import { loadRules } from "../playtest/testing";
 
 const stateVariables: StateVariable[] = [
   { id: "1", name: "trust", type: "number", scope: "character", voiceId: "7", defaultValue: 2 },
@@ -19,11 +20,9 @@ const stateVariables: StateVariable[] = [
   { id: "4", name: "gone", type: "boolean", scope: "global", defaultValue: true, deleted: "itself" },
   { id: "5", name: "trust", type: "number", scope: "character", voiceId: "8", defaultValue: 0, deleted: "voice" },
 ];
+const voices = [{ id: "7", name: "Ivo", identifier: "ivo", color: "#5cb0d6" }, { id: "8", name: "Mara", identifier: "mara", color: "#5cb0d6", deleted: true }];
 const known: References = {
-  variables: buildVariableMap({
-    stateVariables,
-    voices: [{ id: "7", name: "Ivo", identifier: "ivo", color: "#5cb0d6" }, { id: "8", name: "Mara", identifier: "mara", color: "#5cb0d6", deleted: true }],
-  }),
+  variables: buildVariableMap({ stateVariables, voices }),
   checks: new Map([["1", { id: "1", name: "sway" }], ["4", { id: "4", name: "charm", deleted: true }]]),
 };
 
@@ -33,13 +32,27 @@ const all = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logi
 const any = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logic: "or", negate: false, rules });
 const not = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logic: "and", negate: true, rules });
 const went = (checkId: string, result: CheckOutcome): ConditionExpr => ({ kind: "check", checkId, result });
-const passes = (expr: ConditionExpr, values = {}, results = {}) => evaluateCondition(expr, { values, results }, known).passed;
-const reasonFor = (expr: ConditionExpr, results = {}) => evaluateCondition(expr, { values: {}, results }, known).reason;
+
+const { look } = await loadRules();
+const nothing = { mutations: [], signals: [] };
+/** Whether a Response Option with this Condition can be chosen. */
+const evaluate = (condition: ConditionExpr, values = {}, results = {}) => {
+  const checks = [["1", "sway"], ["2", "other"]].map(([id, name]) =>
+    ({ id, text: "", targetId: null, ...nothing, check: { id, name, skillId: "7", difficulty: 1, success: nothing, failure: nothing } }));
+  const option = { id: "o", text: "", targetId: null, ...nothing, condition };
+  const script: Script = {
+    startNodeId: "a", stateVariables, voices, deletedChecks: [{ id: "4", name: "charm" }],
+    nodes: [{ id: "a", title: "", voiceId: null, text: "", position: { x: 0, y: 0 }, options: [option, ...checks] }],
+  };
+  return look({ ...BEGINNING, values, results }, script).choices[0].availability;
+};
+const passes = (expr: ConditionExpr, values = {}, results = {}) => evaluate(expr, values, results).passed;
+const reasonFor = (expr: ConditionExpr, results = {}) => evaluate(expr, {}, results).reason;
 
 describe("Conditions", () => {
   it("use current values, and defaults where there are none", () => {
     expect(passes(compare("1", "gte", 3), { 1: 4 })).toBe(true);
-    expect(evaluateCondition(compare("1", "gte", 3), { values: {}, results: {} }, known)).toEqual({
+    expect(evaluate(compare("1", "gte", 3))).toEqual({
       passed: false, reason: "ivo.trust is 2 (need >= 3)",
     });
   });
@@ -81,7 +94,7 @@ describe("Conditions", () => {
     ["a value of the wrong type", compare("1", "eq", "2"), "does not match"],
   ])("never pass with %s, not even negated or beside something true", (_what, rule, reason) => {
     for (const expr of [rule, not(rule), any(compare("1", "eq", 2), rule), not(all(any(rule)))]) {
-      expect(evaluateCondition(expr, { values: {}, results: {} }, known)).toEqual({ passed: false, reason: expect.stringContaining(reason) });
+      expect(evaluate(expr)).toEqual({ passed: false, reason: expect.stringContaining(reason) });
       expect(validateCondition(expr, known)).toHaveLength(1);
     }
   });

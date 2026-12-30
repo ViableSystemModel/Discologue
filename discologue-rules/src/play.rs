@@ -1,4 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use serde::{Deserialize, Serialize};
 
 use crate::{Conversation, Mutation, Passage, ResponseOption, Scope, Signal, SkillCheck, StateVariable, Value, Voice};
 
@@ -50,15 +52,16 @@ impl Game {
 /// The values of State Variables in a playthrough, and the latest results and the Check Locks of Skill
 /// Checks, which all its Conversations share. Begins with every value at its default, and nothing
 /// locked.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Values {
     /// By State Variable id, and only what was set. May hold some that no longer fit.
-    set: HashMap<String, Value>,
+    #[serde(rename = "values")]
+    set: BTreeMap<String, Value>,
     /// Whether each succeeded, by Skill Check id. Only of those that were attempted.
-    results: HashMap<String, bool>,
+    results: BTreeMap<String, bool>,
     /// The ids of the Skill Checks with a Check Lock. Like results, they stay when a writer deletes the
     /// Skill Check, who may restore it.
-    locked: HashSet<String>,
+    locked: BTreeSet<String>,
 }
 
 impl Values {
@@ -151,15 +154,17 @@ impl Values {
 }
 
 /// Where a Conversation is.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Place {
     Passage(Visit),
-    End,
+    End(Detours),
 }
 
 /// Being at a Passage, or on the way to it. What a choice or an answer leads to has to be settled
 /// before it's looked at.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Visit {
     pub passage_id: String,
     /// Nothing is left to attempt before the game gets it.
@@ -173,15 +178,49 @@ pub struct Visit {
     pub tried: Vec<CheckResult>,
     /// It waits for the game to answer this one.
     pub asks: Option<Attempt>,
+    /// Only for telling a writer.
+    pub skipped: Vec<Skipped>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// What happened on the way to the end without the game being asked. Only for telling a writer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Detours {
+    pub skipped: Vec<Skipped>,
+    /// It ended because failure led round again.
+    pub went_round: bool,
+}
+
+/// A Skill Check that kept its Passage from arriving without being attempted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Skipped {
+    pub name: String,
+    pub why: Obstacle,
+}
+
+/// Why a Response Option can't be chosen, or a Skill Check can't be attempted.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Obstacle {
+    /// The Condition isn't met.
+    Condition,
+    /// The Skill Check has no skill.
+    Unfinished,
+    /// The Passive Skill Check failed in this visit.
+    Failed,
+    /// The Skill Check has a Check Lock.
+    Locked,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CheckResult {
     pub check_id: String,
     pub succeeded: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Attempt {
     pub check_id: String,
     /// By selecting its Response Option, as opposed to a Passive one.
@@ -198,7 +237,7 @@ impl Place {
     pub fn going_to(&self, passage_id: &str) -> Self {
         match self {
             Place::Passage(visit) => visit.leading_to(Some(passage_id), vec![]),
-            Place::End => Place::toward(passage_id),
+            Place::End(_) => Place::toward(passage_id),
         }
     }
 
@@ -207,7 +246,7 @@ impl Place {
         match self {
             Place::Passage(visit) if visit.asks.is_some() && !visit.arrived => visit.before.as_deref(),
             Place::Passage(visit) => Some(&visit.passage_id),
-            Place::End => None,
+            Place::End(_) => None,
         }
     }
 }
@@ -215,7 +254,7 @@ impl Place {
 impl Visit {
     fn leading_to(&self, target_id: Option<&str>, led_here: Vec<CheckResult>) -> Place {
         let before = if self.arrived { Some(self.passage_id.clone()) } else { self.before.clone() };
-        target_id.map_or(Place::End, |id| {
+        target_id.map_or(Place::End(Detours::default()), |id| {
             Place::Passage(Visit { passage_id: id.to_string(), before, led_here, ..Visit::default() })
         })
     }
@@ -236,8 +275,8 @@ fn result_in(results: &[CheckResult], check: &SkillCheck) -> Option<bool> {
 /// On the way from one Passage to the next, each one's own Skill Check fails at most once. Coming back
 /// to it ends the Conversation, as it would otherwise go round and round.
 pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &Values) -> Place {
-    let Place::Passage(mut visit) = place else { return Place::End };
-    let mut skipped: Vec<String> = vec![];
+    let Place::Passage(mut visit) = place else { return place };
+    let mut passed_over: Vec<String> = vec![];
     loop {
         let Some(passage) = conversation.passage(&visit.passage_id) else {
             return Place::Passage(Visit { asks: None, ..visit });
@@ -251,16 +290,17 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
         if let Some(check) = own {
             match result_in(&visit.led_here, check) {
                 Some(true) => {}
-                Some(false) => return Place::End,
-                None if can_attempt(check, game, values) => {
-                    visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false });
-                    return Place::Passage(visit);
-                }
+                Some(false) => return Place::End(Detours { skipped: visit.skipped, went_round: true }),
                 None => {
-                    skipped.push(passage.id.clone());
+                    let Some(why) = obstacle_to(check, game, values) else {
+                        visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false });
+                        return Place::Passage(visit);
+                    };
+                    passed_over.push(passage.id.clone());
+                    visit.skipped.push(Skipped { name: check.name.clone(), why });
                     match &check.failure_target_id {
-                        Some(target) if !skipped.contains(target) => visit.passage_id = target.clone(),
-                        _ => return Place::End,
+                        Some(target) if !passed_over.contains(target) => visit.passage_id = target.clone(),
+                        target => return Place::End(Detours { skipped: visit.skipped, went_round: target.is_some() }),
                     }
                     continue;
                 }
@@ -268,7 +308,7 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
         }
 
         let due = passage.options.iter().find_map(|option| {
-            let check = option.check.as_ref().filter(|check| check.passive && can_attempt(check, game, values))?;
+            let check = option.check.as_ref().filter(|check| check.passive && obstacle_to(check, game, values).is_none())?;
             (is_met(option, conversation, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
         });
         match due {
@@ -279,7 +319,8 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Standing {
     /// Waits for a choice.
     Open,
@@ -307,6 +348,8 @@ pub enum Availability {
 pub struct Choice<'a> {
     pub option: &'a ResponseOption,
     pub availability: Availability,
+    /// None when it's available. The first of them, when there are several.
+    pub obstacle: Option<Obstacle>,
     /// How its Passive Skill Check went. None when it has none that was attempted in this visit.
     pub tried: Option<bool>,
 }
@@ -363,9 +406,13 @@ fn asked<'a>(passage: &'a Passage, visit: &Visit, game: &'a Game) -> Option<Aske
     Some(Asked { check, skill: game.skill(check)?, option })
 }
 
-/// Not while it's unfinished, or has a Check Lock.
-fn can_attempt(check: &SkillCheck, game: &Game, values: &Values) -> bool {
-    game.skill(check).is_some() && !values.is_locked(&check.id)
+/// Why it can't be attempted.
+fn obstacle_to(check: &SkillCheck, game: &Game, values: &Values) -> Option<Obstacle> {
+    if game.skill(check).is_none() {
+        Some(Obstacle::Unfinished)
+    } else {
+        values.is_locked(&check.id).then_some(Obstacle::Locked)
+    }
 }
 
 fn is_met(option: &ResponseOption, conversation: &Conversation, game: &Game, values: &Values) -> bool {
@@ -375,21 +422,29 @@ fn is_met(option: &ResponseOption, conversation: &Conversation, game: &Game, val
 fn choice<'a>(option: &'a ResponseOption, visit: &Visit, conversation: &Conversation, game: &Game, values: &Values) -> Choice<'a> {
     let passive = option.check.as_ref().filter(|check| check.passive);
     let tried = passive.and_then(|check| result_in(&visit.tried, check));
-    let allows = option.check.as_ref().is_none_or(|check| match check.passive {
-        // One that succeeded and got locked since doesn't take back what it made available.
-        true => tried == Some(true) && game.skill(check).is_some(),
-        false => can_attempt(check, game, values),
-    });
-    let availability = match is_met(option, conversation, game, values) && allows {
-        true => Availability::Available,
-        false if option.hide_when_unmet => Availability::Hidden,
-        false => Availability::Locked,
+    let obstacle = match &option.check {
+        _ if !is_met(option, conversation, game, values) => Some(Obstacle::Condition),
+        Some(check) if check.passive && game.skill(check).is_some() => match tried {
+            // One that succeeded and got locked since doesn't take back what it made available.
+            Some(true) => None,
+            Some(false) => Some(Obstacle::Failed),
+            // It would have been attempted before the Passage arrived.
+            None => Some(Obstacle::Locked),
+        },
+        Some(check) => obstacle_to(check, game, values),
+        None => None,
     };
-    Choice { option, availability, tried }
+    let availability = match obstacle {
+        None => Availability::Available,
+        Some(_) if option.hide_when_unmet => Availability::Hidden,
+        Some(_) => Availability::Locked,
+    };
+    Choice { option, availability, obstacle, tried }
 }
 
 /// Why something isn't possible.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Refusal {
     Unavailable,
     /// The Passage doesn't have this Response Option.
@@ -466,7 +521,11 @@ pub fn answer(
             visit.leading_to(target_id.as_deref(), with(&[]))
         }
         None if succeeded => Place::Passage(Visit { led_here: with(&visit.led_here), asks: None, ..visit.clone() }),
-        None => visit.leading_to(check.failure_target_id.as_deref(), with(&visit.led_here)),
+        None => match visit.leading_to(check.failure_target_id.as_deref(), with(&visit.led_here)) {
+            // Still on the way.
+            Place::Passage(next) => Place::Passage(Visit { skipped: visit.skipped.clone(), ..next }),
+            Place::End(_) => Place::End(Detours { skipped: visit.skipped.clone(), went_round: false }),
+        },
     };
     Ok(take(&outcome.mutations, &outcome.signals, to, conversation, game, values))
 }

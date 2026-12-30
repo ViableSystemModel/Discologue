@@ -43,13 +43,36 @@ pub enum Logic {
     Or,
 }
 
+/// How a Condition was worked out, for telling a writer.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Verdict {
+    /// None when any part of it can't be worked out. Negating that doesn't make it true.
+    pub met: Option<bool>,
+    /// Those of a group's rules, in order.
+    pub rules: Vec<Verdict>,
+}
+
 impl Condition {
     pub(crate) fn is_met(&self, conversation: &Conversation, game: &Game, values: &Values) -> bool {
-        self.work_out(conversation, game, values).unwrap_or(false)
+        self.work_out(conversation, game, values).met == Some(true)
     }
 
-    /// None when any part of it can't be worked out. Negating that doesn't make it true.
-    fn work_out(&self, conversation: &Conversation, game: &Game, values: &Values) -> Option<bool> {
+    pub fn work_out(&self, conversation: &Conversation, game: &Game, values: &Values) -> Verdict {
+        let Condition::Group { logic, negate, rules } = self else {
+            return Verdict { met: self.is_true(conversation, game, values), rules: vec![] };
+        };
+        let rules: Vec<Verdict> = rules.iter().map(|rule| rule.work_out(conversation, game, values)).collect();
+        let met: Option<Vec<bool>> = rules.iter().map(|rule| rule.met).collect();
+        let met = met.map(|met| match logic {
+            Logic::And => met.iter().all(|each| *each),
+            // An empty group is met, whichever it is.
+            Logic::Or => met.is_empty() || met.contains(&true),
+        });
+        Verdict { met: met.map(|met| met != *negate), rules }
+    }
+
+    /// Only for a single rule. None when it can't be worked out.
+    fn is_true(&self, conversation: &Conversation, game: &Game, values: &Values) -> Option<bool> {
         match self {
             Condition::Compare { variable_id, op, value } => {
                 let variable = game.variable(variable_id.as_deref()?)?;
@@ -65,15 +88,7 @@ impl Condition {
                 };
                 Some(latest == *result)
             }
-            Condition::Group { logic, negate, rules } => {
-                let met: Vec<bool> = rules.iter().map(|rule| rule.work_out(conversation, game, values)).collect::<Option<_>>()?;
-                let met = match logic {
-                    Logic::And => met.iter().all(|each| *each),
-                    // An empty group is met, whichever it is.
-                    Logic::Or => met.is_empty() || met.contains(&true),
-                };
-                Some(met != *negate)
-            }
+            Condition::Group { .. } => None,
         }
     }
 }

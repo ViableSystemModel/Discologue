@@ -133,7 +133,7 @@ impl DiscoRun {
     /// The Conversation leads to a Passage that doesn't exist, and is paused.
     #[func]
     fn is_missing(&self) -> bool {
-        self.phase != Phase::Over && self.at != Place::End && self.passage.is_none() && self.check.is_none()
+        self.phase != Phase::Over && !matches!(self.at, Place::End(_)) && self.passage.is_none() && self.check.is_none()
     }
 
     #[func]
@@ -248,7 +248,7 @@ impl DiscoRun {
             (loaded, had_arrived, me.passage.clone(), me.check.clone())
         };
         match (passage, check) {
-            _ if this.bind().at == Place::End => Self::end(this.clone()),
+            _ if matches!(this.bind().at, Place::End(_)) => Self::end(this.clone()),
             (_, Some(check)) => Discologue::ask(&check, loaded),
             (Some(passage), None) if had_arrived => this.signals().options_changed().emit(&passage),
             (Some(passage), None) => this.signals().passage_arrived().emit(&passage),

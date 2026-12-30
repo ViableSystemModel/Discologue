@@ -1,8 +1,8 @@
 import { Result } from "effect";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createEditorRuntime } from "../domain/runtime";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { type OpenPlaytest, createEditorRuntime } from "../domain/runtime";
 import type { PassageNode, ResponseOption, SkillCheck, StateVariable } from "../domain/schema";
-import { type Script, look } from "./rules";
+import type { Script } from "./rules";
 
 const option = (id: string, targetId: string | null, change: Partial<ResponseOption> = {}): ResponseOption =>
   ({ id, text: id, targetId, mutations: [], signals: [], ...change });
@@ -22,9 +22,11 @@ const script: Script = {
 const withNodes = (update: (nodes: Script["nodes"]) => Script["nodes"]): Script => ({ ...script, nodes: update(script.nodes) });
 
 describe("the playtest", () => {
-  let runtime: ReturnType<typeof createEditorRuntime>;
-  beforeEach(() => { runtime = createEditorRuntime(); });
-  afterEach(() => runtime.dispose());
+  const editor = createEditorRuntime();
+  afterAll(() => editor.dispose());
+  let runtime: OpenPlaytest;
+  beforeEach(async () => { runtime = await editor.openPlaytest(); });
+  const look: OpenPlaytest["look"] = (play, on) => runtime.look(play, on);
 
   const attempt = (optionId: string, on = script) => runtime.tryPlay((playtest) => playtest.choose(on, optionId));
   const choose = (...optionIds: string[]) => optionIds.map((id) => Result.getOrThrow(attempt(id))).at(-1)!;

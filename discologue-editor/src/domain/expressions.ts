@@ -221,11 +221,6 @@ export function formatCondition(expr: ConditionExpr | undefined, known: Referenc
   return expr.negate ? `NOT (${inner})` : inner;
 }
 
-export interface ConditionEvalResult {
-  readonly passed: boolean;
-  readonly reason: string;
-}
-
 /** What a Condition is about, by the ids of State Variables and Skill Checks. */
 export type Facts = {
   readonly values: Readonly<Record<string, StateValue>>;
@@ -233,76 +228,39 @@ export type Facts = {
   readonly results: Readonly<Record<string, boolean>>;
 };
 
-/** Evaluates a Condition. One that can't be worked out never passes, not even when negated. */
-export function evaluateCondition(
-  expr: ConditionExpr | undefined,
-  facts: Facts,
-  known: References
-): ConditionEvalResult {
-  if (!expr) return { passed: true, reason: "always visible" };
-  const [obstacle] = findObstacles(expr, known);
-  return obstacle ? { passed: false, reason: obstacle } : evaluate(expr, facts, known);
-}
+/** How the rules worked out a Condition. */
+export type Verdict = {
+  /** Null when any part of it can't be worked out. */
+  readonly met: boolean | null;
+  /** Those of a group's rules, in order. */
+  readonly rules: ReadonlyArray<Verdict>;
+};
+
+/** Says why a Condition isn't met. */
+export const explainUnmet = (expr: ConditionExpr, verdict: Verdict, facts: Facts, known: References): string =>
+  findObstacles(expr, known)[0] ?? whyUnmet(expr, verdict, facts, known);
 
 /** Only for a Condition without obstacles. */
-function evaluate(expr: ConditionExpr, facts: Facts, known: References): ConditionEvalResult {
+function whyUnmet(expr: ConditionExpr, { rules }: Verdict, facts: Facts, known: References): string {
   if (expr.kind === "check") {
     const result = outcomeOf(facts.results[expr.checkId]);
     const { name } = known.checks.get(expr.checkId)!;
-    return {
-      passed: result === expr.result,
-      reason: `${name} ${result === "notAttempted" ? "wasn't attempted" : result} (need ${CHECK_OUTCOME_LABELS[expr.result]})`,
-    };
+    return `${name} ${result === "notAttempted" ? "wasn't attempted" : result} (need ${CHECK_OUTCOME_LABELS[expr.result]})`;
   }
   if (expr.kind === "compare") {
-    const variable = known.variables.get(expr.variableId!)!;
-    const actual = facts.values[variable.id] ?? variable.defaultValue;
-    return {
-      passed: compare(actual, expr.op, expr.value),
-      reason: `${variable.label} is ${formatLiteral(actual)} (need ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)})`,
-    };
+    const { id, label } = known.variables.get(expr.variableId!)!;
+    return `${label} is ${formatLiteral(facts.values[id])} (need ${COMPARE_OP_LABELS[expr.op]} ${formatLiteral(expr.value)})`;
   }
-
-  if (expr.rules.length === 0) {
-    return { passed: !expr.negate, reason: expr.negate ? "negated empty group" : "empty group" };
-  }
-
-  const results = expr.rules.map((r) => evaluate(r, facts, known));
-  const rawPassed =
-    expr.logic === "and"
-      ? results.every((r) => r.passed)
-      : results.some((r) => r.passed);
-  const passed = expr.negate ? !rawPassed : rawPassed;
-
-  const failingReasons = results.filter((r) => !r.passed).map((r) => r.reason);
-  const reason = passed
-    ? formatCondition(expr, known)
-    : expr.negate
-      ? `NOT condition matched (${formatCondition({ ...expr, negate: false }, known)})`
-      : failingReasons.join(expr.logic === "and" ? " & " : " | ");
-
-  return { passed, reason };
+  if (expr.rules.length === 0) return "negated empty group";
+  if (expr.negate) return `NOT condition matched (${formatCondition({ ...expr, negate: false }, known)})`;
+  return expr.rules
+    .flatMap((rule, index) => (rules[index].met ? [] : [whyUnmet(rule, rules[index], facts, known)]))
+    .join(expr.logic === "and" ? " & " : " | ");
 }
 
 /** Given whether a Skill Check succeeded the last time. */
 export const outcomeOf = (succeeded: boolean | undefined): CheckOutcome =>
   succeeded === undefined ? "notAttempted" : succeeded ? "succeeded" : "failed";
-
-function compare(actual: StateValue, op: CompareOp, expected: StateValue): boolean {
-  const [a, b] = [foldCase(actual), foldCase(expected)];
-  switch (op) {
-    case "eq": return a === b;
-    case "neq": return a !== b;
-    case "lt": return a < b;
-    case "lte": return a <= b;
-    case "gt": return a > b;
-    case "gte": return a >= b;
-    case "contains": return String(a).includes(String(b));
-  }
-}
-
-/** Text is compared without regard to upper and lower case. */
-const foldCase = (value: StateValue) => (typeof value === "string" ? value.toLowerCase() : value);
 
 /** What keeps a Condition from being worked out at all. */
 function findObstacles(expr: ConditionExpr, known: References): string[] {

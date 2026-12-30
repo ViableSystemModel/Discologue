@@ -1,7 +1,10 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { ConversationGraphSchema, StateValueSchema } from "../domain/schema";
-import { type Choice, type Playthrough, BEGINNING, answer, choose, look, setLocked, setValue, startAgain, startAt } from "./rules";
+import { type Choice, type Playthrough, BEGINNING, toward } from "./rules";
+import { loadRules } from "./testing";
+
+const { answer, choose, look, setLocked, setValue, startAgain, startAt } = await loadRules();
 
 /** What `playthroughs/README.md` describes. */
 const PlaythroughFile = Schema.Struct({
@@ -59,7 +62,7 @@ function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refu
     case "unlock": return setLocked(play, scene, step.check!, false);
     // The playtest is never saved, but it does have to consist of plain data.
     case "reload": return JSON.parse(JSON.stringify(play));
-    case "loadOld": return { ...play, at: { kind: "passage", id: step.passage!, arrived: true, ledHere: [], tried: [] }, results: {}, locked: [], path: [] };
+    case "loadOld": return { ...play, at: { ...toward(step.passage!), arrived: true }, results: {}, locked: [], path: [] };
   }
 }
 

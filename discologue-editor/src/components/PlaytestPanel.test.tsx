@@ -5,11 +5,14 @@ import { expect, it, vi } from "vitest";
 import type { ConversationGraph, ResponseOption, SkillCheck } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { DEFAULT_BINDINGS } from "~/input/bindings";
-import { BEGINNING, type Playthrough, answer, choose, look, setLocked } from "~/playtest/rules";
+import { BEGINNING, type Playthrough } from "~/playtest/rules";
+import { loadRules } from "~/playtest/testing";
 import { PlaytestPanel } from "./PlaytestPanel";
 
 // Its thousands of files take seconds to load, and no icon is drawn here.
 vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, name) => name === "then" ? undefined : () => null }));
+
+const { answer, choose, look, setLocked } = await loadRules();
 
 const nothing = { mutations: [], signals: [] };
 const voices = [{ id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" }];

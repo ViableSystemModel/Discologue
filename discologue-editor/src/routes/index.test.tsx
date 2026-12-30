@@ -16,10 +16,12 @@ vi.mock("~/lib/account", () => ({
   loginUrl: () => "/login",
 }));
 let graph: ConversationGraph;
+/** Shows the graph as it is now, as when someone else changed it. */
+let tell = () => {};
 vi.mock("~/backend/conversation", () => ({
   openConversation: (_of: unknown, on: { changed: (opened: unknown) => void }) => {
     const access = { tag: "Write" };
-    const tell = () => on.changed({
+    tell = () => on.changed({
       phase: "open", graph, canEdit: true, saving: "saved", canUndo: false, canRedo: false,
       info: { conversationId: 1n, gameId: 1n, teamId: 1n, name: "Harbor", access, gameAccess: access },
     });
@@ -39,6 +41,10 @@ const press = (name: string) => {
   button(name).click();
   flush();
 };
+const appears = (name: string) => vi.waitFor(() => {
+  flush();
+  expect(button(name)).toBeDefined();
+});
 const key = (name: string, { on = document.body as Element, repeat = false } = {}) => {
   const e = new KeyboardEvent("keydown", { key: name, code: `Key${name.toUpperCase()}`, repeat, bubbles: true, cancelable: true });
   on.dispatchEvent(e);
@@ -225,6 +231,7 @@ it("shows on the canvas where the playtest is, and what led there", async () => 
   const lit = () => [["a", "go"], ["a", "see"], ["b"], ["c"]].filter(([node, option]) => isLit(node, option)).map((each) => each.join());
 
   press("Playtest");
+  await appears("Success");
   // It comes before the Passage.
   expect([at(), lit()]).toEqual([["a"], []]);
   press("Success");
@@ -237,4 +244,68 @@ it("shows on the canvas where the playtest is, and what led there", async () => 
   // It only shows the Passage that failure led to already.
   press("Success");
   expect([at(), lit()]).toEqual([["c"], ["b"]]);
+});
+
+it("goes on without the playtest when that can't be loaded, and can try again", async () => {
+  await load();
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+  press("Playtest");
+  await appears("Try again");
+  expect(find("[role=tabpanel]").textContent).toContain("The playtest couldn’t be loaded.");
+  const before = passages();
+  press("Passage");
+  expect(passages()).toBe(before + 1);
+
+  vi.mocked(fetch).mockRestore();
+  press("Playtest");
+  await appears("Restart");
+});
+
+it("goes on when the playtest can't play the Conversation, and plays it once it can", async () => {
+  const go = (op: string) => passage("a", 0, [{ id: "o", text: "Go", targetId: "a", signals: [], mutations: [{ id: "m", variableId: "1", op: op as "set", value: 1 }] }]);
+  graph = { ...graph, startNodeId: "a", nodes: [go("set")] };
+  await load();
+  press("Playtest");
+  await appears("Restart");
+  const become = (op: string) => {
+    graph = { ...graph, nodes: [go(op)] };
+    tell();
+    flush();
+  };
+  become("from a newer version");
+  expect(find("[role=tabpanel]").textContent).toContain("can’t be played as it is now");
+  expect(find("[role=tabpanel]").textContent).not.toContain("Loading");
+  const before = passages();
+  press("Passage");
+  expect(passages()).toBe(before + 1);
+  press("Playtest");
+  become("set");
+  expect(button("Restart")).toBeDefined();
+});
+
+it("doesn't start in a Conversation that someone opened while the playtest was loading", async () => {
+  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0)] };
+  await load();
+  const { fetch } = globalThis;
+  let arrive = () => {};
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (...args) => {
+    await new Promise<void>((resolve) => { arrive = resolve; });
+    return fetch(...args);
+  });
+  for (const type of ["pointerdown", "pointerup"]) {
+    find("[data-node-id=a]").dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse", button: 0, clientX: 80, clientY: 160 }));
+  }
+  flush();
+  find("[title='Playtest starting from this passage']").click();
+  flush();
+  graph = { ...graph, startNodeId: "x", nodes: [{ ...passage("x", 0), text: "Elsewhere" }] };
+  history.pushState(null, "", "/?conversationId=2");
+  dispatchEvent(new PopStateEvent("popstate"));
+  await vi.waitFor(() => {
+    flush();
+    expect(find("[data-node-id=x]")).not.toBeNull();
+  });
+  arrive();
+  await appears("Restart");
+  expect(find("[role=tabpanel]").textContent).toContain("Elsewhere");
 });
