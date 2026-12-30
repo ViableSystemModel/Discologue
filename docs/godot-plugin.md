@@ -166,10 +166,12 @@ Locks come from three places:
 
 | To lock | To unlock | Which |
 | --- | --- | --- |
-| `lock_check(id)` | `unlock_check(id)` | One Skill Check |
-| `lock_checks_of(voice_id)` | `unlock_checks_of(voice_id)` | All with one skill, in every Conversation |
-| `lock_checks_in(conversation_id)` | `unlock_checks_in(conversation_id)` | All in one Conversation |
-| `lock_all_checks()` | `unlock_all_checks()` | All in the Game |
+| `Discologue.lock_check(id)` | `Discologue.unlock_check(id)` | One Skill Check |
+| `Discologue.lock_checks_of(voice_id)` | `Discologue.unlock_checks_of(voice_id)` | All with one skill, in every Conversation of the project |
+| `Discologue.lock_checks_in(conversation_id)` | `Discologue.unlock_checks_in(conversation_id)` | All in one Conversation |
+| `Discologue.lock_all_checks()` | `Discologue.unlock_all_checks()` | All in every Conversation of the project |
+
+They reach the Skill Checks that the project's files have at that moment. A Conversation that a Pull left out, because you have no Access to it, isn't among them. Those that take an id print an error and return false when nothing has it.
 
 For example, while the lights are out, nothing that takes Perception can be attempted:
 
@@ -191,13 +193,13 @@ Discologue.is_check_locked(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # f
 
 What's on screen follows at once: the game gets `options_changed`, or `check_attempted` when a Passive Skill Check of a Response Option is unlocked that wasn't attempted since the player got there. One that waits for its answer still takes it, also when it's locked meanwhile. A Passive one that already succeeded keeps its Response Option available until the player leaves the Passage.
 
-These functions lock the Skill Checks that the project has at that moment. They print an error and return false when nothing has that id.
+No signal says that a lock changed, whether Once Only, a State Mutation or the game did it. If the game shows locks somewhere else, such as in a journal, it can ask `is_check_locked` when it needs to know. When a writer's lock should be news to the game, the writer can add a Signal next to it.
 
 ## Saved games
 
 `Discologue.save_data()` gives a Dictionary with every value, the latest result of each Skill Check, which ones are locked, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, puts the values back at their defaults, forgets the results, and unlocks every Skill Check. What was said so far isn't part of it: an interface that shows it has to save it.
 
-Saved games keep working when the Conversations change. A Skill Check that's new in an update of the game isn't locked in them, even if the game had locked all others like it. When that matters, lock them again after `load_data`. Saved games from a version of the plugin without Skill Checks can be loaded too.
+Saved games keep working when the Conversations change. A Skill Check that's new in an update of the game isn't locked in them, even if the game had locked all others like it. When that matters, lock them again after `load_data`. Saved games from older versions of the plugin can be loaded too. In those from before there were Check Locks, nothing is locked.
 
 A game can be saved while a Conversation waits for a Skill Check. After loading, it gets `check_attempted` for it again instead of a Passage. `run.passage` is the one where an Active Skill Check was chosen, or the one before a Passive one. What was already answered isn't asked again.
 
