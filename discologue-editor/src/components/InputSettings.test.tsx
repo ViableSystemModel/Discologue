@@ -11,6 +11,7 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 
 const [choices, setChoices] = createSignal<Choices>({});
 const [open, setOpen] = createSignal(false);
+let keeps: boolean;
 let stop: () => void;
 
 const dialog = () => document.querySelector("[role=dialog]")!;
@@ -29,17 +30,34 @@ const type = (key: string, options: KeyboardEventInit = {}) => {
   }
 };
 const heard = () => dialog().querySelector("#recorder-result")?.textContent;
+const pad = () => dialog().querySelector("[role=application]")!;
+/** What someone does with a mouse or finger in the picture. */
+const point = (on: Element, name: string, x = 0, options = {}) => {
+  on.dispatchEvent(Object.assign(new Event(name, { bubbles: true, cancelable: true }),
+    { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: 0, ...options }));
+  flush();
+};
+const click = (on: Element, options = {}) => {
+  point(on, "pointerdown", 0, options);
+  point(on, "pointerup", 0, options);
+};
+const status = () => [...dialog().querySelectorAll("[role=status]")].at(-1)?.textContent;
+const useIt = () => dialog().querySelector<HTMLButtonElement>("[aria-describedby=recorder-result]")!;
 const focused = () => document.activeElement?.textContent;
 
 beforeEach(() => {
   setChoices({});
+  keeps = true;
   setOpen(true);
   stop = render(() => (
-    <InputSettings open={open()} choices={choices()} onChange={(next) => { setChoices(next); return true; }} onClose={() => setOpen(false)} />
+    <InputSettings open={open()} choices={choices()} onChange={(next) => { setChoices(next); return keeps; }} onClose={() => setOpen(false)} />
   ), document.body);
   flush();
 });
-afterEach(() => stop());
+afterEach(() => {
+  stop();
+  vi.restoreAllMocks();
+});
 
 it("lists every action, also those without an input", () => {
   const rows = [...dialog().querySelectorAll('[data-row^="mouse-"]')].map((row) => row.querySelector("span")?.textContent);
@@ -81,5 +99,97 @@ it("lets people with only a keyboard out, also where Escape can be recorded", as
 it("doesn't let the last input go, and says why", async () => {
   await press("Remove Escape from Cancel what's being dragged");
   expect(choices()).toEqual({});
-  expect([...dialog().querySelectorAll("[role=status]")].at(-1)?.textContent).toContain("has no button");
+  expect(status()).toContain("has no button");
+  // Only one action has it, and it's the last way to do that.
+  await press("Add a way to do Undo");
+  type("Escape");
+  expect(useIt().disabled).toBe(true);
+});
+
+it("records what's done with a mouse, only there or anywhere", async () => {
+  await press("Add a way to do Fit everything in view");
+  const passage = pad().querySelector("[data-node-id]")!;
+  expect(useIt().disabled).toBe(true);
+  click(passage, { button: 1 });
+  expect(heard()).toContain("middle-click on a Passage");
+  const [there, anywhere] = dialog().querySelectorAll<HTMLInputElement>("[type=radio]");
+  expect(there!.checked).toBe(true);
+  anywhere!.click();
+  flush();
+  expect(heard()).toContain("middle-click anywhere");
+  await press("Use it");
+  expect(choices()).toEqual({ fitView: ["F", "MiddleClick"] });
+
+  await press("Add a way to do Fit everything in view");
+  click(pad().querySelector("[data-node-id]")!, { button: 2 });
+  await press("Use it");
+  expect(choices().fitView).toContain("RightClick@card");
+
+  // This always needs a Passage.
+  await press("Add a way to do Zoom to a Passage");
+  click(pad().querySelector("[data-node-id]")!, { button: 1, clientX: 90 });
+  expect(heard()).toContain("middle-click");
+  expect(dialog().querySelector("[type=radio]")).toBeNull();
+});
+
+it("keeps what was recorded when someone scrolls on, or holds the key", async () => {
+  await press("Add a way to do Undo");
+  type("u");
+  point(pad(), "wheel", 0, { deltaX: 0, deltaY: 50, deltaMode: 0 });
+  expect(heard()).toBe("U");
+  expect(focused()).toBe("Use it");
+  const again = new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true, cancelable: true });
+  document.activeElement!.dispatchEvent(again);
+  expect(again.defaultPrevented).toBe(true);
+});
+
+it("says that Tab then no longer goes to the next button", async () => {
+  await press("Add a way to do Undo");
+  type("Tab");
+  expect(heard()).toContain("no longer moves to the next button");
+  expect(useIt().disabled).toBe(false);
+});
+
+it("offers to swap with the action that has it", async () => {
+  await press("Change F for Fit everything in view");
+  type("y", { ctrlKey: true });
+  expect(heard()).toContain("“F” will do that");
+  await press("Swap them");
+  expect(choices()).toEqual({ fitView: ["Mod+Y"], redo: ["Mod+Shift+Z", "F"] });
+  expect(status()).toBe("“Ctrl+Y” now does “Fit everything in view”. “F” now does “Redo”.");
+});
+
+it("resets one action on one device, or everything, which can be undone", async () => {
+  const own: Choices = { fitView: ["G", "Tap@dot"], undo: ["U"] };
+  setChoices(own);
+  flush();
+  const mouseRow = dialog().querySelector('[data-row="mouse-fitView"]')!;
+  mouseRow.querySelector<HTMLElement>("[aria-label^=Reset]")!.click();
+  flush();
+  expect(choices().fitView?.toSorted()).toEqual(["F", "Tap@dot"]);
+  expect(choices().undo).toEqual(["U"]);
+  const before = choices();
+  await press("Reset all");
+  expect(choices()).toEqual({});
+  await press("Undo");
+  expect(choices()).toEqual(before);
+});
+
+it("says when the browser doesn't keep what was chosen", async () => {
+  await press("Remove F from Fit everything in view");
+  expect(status()).not.toContain("doesn’t keep");
+  keeps = false;
+  await press("Reset all");
+  expect(status()).toContain("doesn’t keep settings");
+});
+
+it("starts with what the person has: a touch screen, or a mouse and keyboard", () => {
+  const first = () => dialog().querySelector("h3")?.textContent;
+  expect(first()).toBe("With a mouse and keyboard");
+  setOpen(false);
+  flush();
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({ matches: query === "(pointer: coarse)" }) as MediaQueryList);
+  setOpen(true);
+  flush();
+  expect(first()).toBe("On a touch screen");
 });

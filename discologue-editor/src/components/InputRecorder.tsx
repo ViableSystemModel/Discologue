@@ -1,10 +1,10 @@
 import { createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 import { Button } from "~/components/ui/button";
 import { guard } from "~/errors/errors";
-import { ACTIONS, type Action } from "~/input/actions";
-import { type Input, type Where, PLACES, describeInput, parseInput } from "~/input/bindings";
+import { type Action, infoOf } from "~/input/actions";
+import { type Input, type Where, PLACES, describeInput, describeUse, isMac, parseInput } from "~/input/bindings";
 import {
-  type Choices, type Device, addInput, caution, clashesWith, combine, hasAlready, refusal, takesKeys, whyKept,
+  type Choices, type Device, addInput, caution, clashesWith, combine, hasAlready, labelled, refusal, swapInput, takesKeys, whyKept,
 } from "~/input/choices";
 import { followPointers, heldKeys, keyName } from "~/input/dom";
 import { createRecorder } from "~/input/record";
@@ -16,18 +16,17 @@ interface InputRecorderProps {
   /** The input it replaces. */
   instead?: Input;
   choices: Choices;
-  mac: boolean;
-  onUse: (input: Input) => void;
+  onUse: (choices: Choices, input: Input, swappedWith?: Action) => void;
   onCancel: () => void;
 }
 
 const THINGS: Record<Where, string> = { background: "the background", card: "the Passage", dot: "the link dot", line: "the link" };
 
 function instructions(action: Action, device: Device, mac: boolean): string {
-  const { takes, on } = { on: undefined, ...ACTIONS[action] };
+  const { takes, on, keysOnly } = infoOf(action);
   const where = on ? THINGS[on] : "in the picture";
   const holding = `You can hold ${mac ? "Cmd" : "Ctrl"}, Shift, Alt or Space.`;
-  if (takes === "pinch") return `Pinch ${where} with two fingers.`;
+  if (keysOnly) return "Press a key or combination.";
   if (takes === "scroll") return `Scroll ${where}. ${holding}`;
   if (takes === "drag") return device === "touch" ? `Drag ${where} with one finger. You can press long first.` : `Drag ${where} with any mouse button. ${holding}`;
   if (device === "touch") return `Tap, double-tap or long press ${where}.`;
@@ -44,32 +43,35 @@ export function InputRecorder(props: InputRecorderProps) {
   let useButton!: HTMLButtonElement;
   let cancelButton!: HTMLButtonElement;
 
+  const mac = isMac();
   const bindings = createMemo(() => combine(props.choices));
-  const name = (input: string) => describeInput(input.split("@")[0] as Input, props.mac);
+  const name = (input: string) => describeInput(input.split("@")[0] as Input, mac);
   /** Where a gesture was made, if people can choose whether that matters. */
   const place = createMemo(() => {
     const { where } = parseInput(heard() ?? "");
-    return where && !("on" in ACTIONS[props.action]) && !refusal(props.action, heard()!) ? (where as Where) : undefined;
+    return where && !infoOf(props.action).on && !refusal(props.action, heard()!) ? (where as Where) : undefined;
   });
   const input = createMemo(() => (place() && anywhere() ? heard()!.split("@")[0] : heard()));
-  const refused = createMemo(() => { const text = input(); return text && refusal(props.action, text, props.mac); });
+  const refused = createMemo(() => { const text = input(); return text && refusal(props.action, text, mac); });
 
-  /** What using it would mean, and whether it can be used. */
-  const verdict = createMemo<{ usable: boolean; takes?: boolean; lines: string[] }>(() => {
-    if (input() === undefined) return { usable: false, lines: [] };
-    if (refused()) return { usable: false, lines: [refused()!] };
+  /** What using it would mean, and what would change if it can be used. */
+  const verdict = createMemo<{ next?: Choices; swappedWith?: Action; button?: string; lines: string[] }>(() => {
+    if (input() === undefined) return { lines: [] };
+    if (refused()) return { lines: [refused()!] };
+    const { action, instead } = props;
     const fits = input() as Input;
-    if (hasAlready(bindings(), props.action, fits, props.instead)) return { usable: false, lines: ["It does this already."] };
-    const others = [...new Set(clashesWith(bindings(), props.action, fits).map(({ action }) => `“${ACTIONS[action].label}”`))];
+    if (hasAlready(bindings(), action, fits, instead)) return { lines: ["It does this already."] };
+    const others = [...new Set(clashesWith(bindings(), action, fits).map((use) => labelled(use.action)))];
     const now = others.length > 0 ? [`This does ${others.join(" and ")} now.`] : [];
-    const why = whyKept(bindings(), combine(addInput(props.choices, props.action, fits, props.instead)));
-    if (why) return { usable: false, lines: [...now, why] };
+    const swap = instead && swapInput(props.choices, action, fits, instead);
+    const next = swap ? swap.choices : addInput(props.choices, action, fits, instead);
+    const why = whyKept(bindings(), combine(next));
+    if (why) return { lines: [...now, why] };
     const warning = caution(fits);
-    return {
-      usable: true,
-      takes: others.length > 0,
-      lines: [...now, ...(others.length > 0 ? ["If you use it here, it won’t do that anymore."] : []), ...(warning ? [warning] : [])],
-    };
+    const lines = [...now, ...(warning ? [warning] : [])];
+    if (swap) return { next, swappedWith: swap.other, button: "Swap them", lines: [...lines, `If you swap them, “${describeUse(swap.other, instead!, mac)}” will do that.`] };
+    if (others.length > 0) return { next, button: "Use it here instead", lines: [...lines, "If you use it here, it won’t do that anymore."] };
+    return { next, lines };
   });
 
   const help = () => {
@@ -77,11 +79,16 @@ export function InputRecorder(props: InputRecorderProps) {
     return listening() ? "Press Escape twice to stop" : "To try another key, go back to the picture. Press Escape to stop";
   };
 
-  const choose = () => { if (verdict().usable) props.onUse(input() as Input); };
+  const choose = () => {
+    const { next, swappedWith } = verdict();
+    if (next) props.onUse(next, input() as Input, swappedWith);
+  };
 
   onSettled(() => {
     let count = 0;
     const recorder = createRecorder(props.action, (text) => {
+      // Someone scrolls to read on, which shouldn't lose what they recorded.
+      if (parseInput(text).takes === "scroll" && infoOf(props.action).takes !== "scroll" && verdict().next) return;
       count++;
       setHeard(text);
     });
@@ -98,7 +105,7 @@ export function InputRecorder(props: InputRecorderProps) {
       if (count === before) return;
       flush();
       if (refused()) return;
-      (verdict().usable ? useButton : cancelButton).focus();
+      (verdict().next ? useButton : cancelButton).focus();
     };
     const onKeyDown = guard((e: KeyboardEvent) => {
       // Holding the key that was just recorded shouldn't press the button that has the focus now.
@@ -136,12 +143,13 @@ export function InputRecorder(props: InputRecorderProps) {
   });
 
   /** Makes the place that an action needs stand out. */
-  const dimmed = (where: Where) => { const { on } = { on: undefined, ...ACTIONS[props.action] }; return on !== undefined && on !== where; };
+  const dimmed = (where: Where) => { const { on } = infoOf(props.action); return on !== undefined && on !== where; };
 
   return (
     <>
-      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
-        <p id="recorder-instructions" class="text-base text-bone-100">{instructions(props.action, props.device, props.mac)}</p>
+      {/* The picture is beside the rest when there's no room for it above. It can't move while someone clicks twice. */}
+      <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 short:grid short:grid-cols-2 short:grid-rows-[repeat(3,auto)_1fr] short:gap-x-4 short:py-3 [&>*]:short:col-start-2">
+        <p id="recorder-instructions" class="text-base text-bone-100">{instructions(props.action, props.device, mac)}</p>
 
         {/* Has the same things on it as the canvas, for the input layer to find. */}
         <div
@@ -152,7 +160,7 @@ export function InputRecorder(props: InputRecorderProps) {
           role="application"
           aria-labelledby="recorder-instructions"
           aria-describedby="recorder-help"
-          class="graph-canvas-bg relative h-56 shrink-0 touch-none overflow-hidden rounded-[2px] border border-bone-300/25 font-mono text-sm text-bone-400 outline-none select-none focus:border-brass-400 [-webkit-touch-callout:none]"
+          class="graph-canvas-bg relative h-[clamp(9rem,28dvh,14rem)] shrink-0 short:sticky short:top-0 short:col-start-1! short:row-span-4 short:row-start-1 short:h-[calc(100dvh-11rem)] touch-none overflow-hidden rounded-[2px] border border-bone-300/25 font-mono text-sm text-bone-400 outline-none select-none focus:border-brass-400 [-webkit-touch-callout:none]"
         >
           <span class={["pointer-events-none absolute bottom-2 left-3", { "opacity-40": dimmed("background") }]}>background</span>
           <svg class="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -195,7 +203,7 @@ export function InputRecorder(props: InputRecorderProps) {
             )}
           </Show>
           <For each={verdict().lines}>
-            {(line) => <p class={["text-sm", verdict().usable ? "text-bone-200" : "text-vermilion-400"]}>{line}</p>}
+            {(line) => <p class={["text-sm", verdict().next ? "text-bone-200" : "text-vermilion-400"]}>{line}</p>}
           </For>
         </div>
 
@@ -231,11 +239,11 @@ export function InputRecorder(props: InputRecorderProps) {
           variant="default"
           type="button"
           aria-describedby="recorder-result"
-          disabled={!verdict().usable}
+          disabled={!verdict().next}
           class="h-8 rounded-[2px] bg-brass-500/25 px-3 font-mono text-sm font-medium text-brass-400 hover:bg-brass-500/35 focus:ring-1 focus:ring-ring pointer-coarse:h-11"
           onClick={choose}
         >
-          {verdict().takes ? "Use it here instead" : "Use it"}
+          {verdict().button ?? "Use it"}
         </Button>
       </div>
     </>

@@ -1,5 +1,6 @@
 import { ExpectedError, report } from "~/errors/errors";
-import { ACTIONS, type Action, type Takes } from "./actions";
+import { keepStored, readStored } from "~/lib/storage";
+import { ACTIONS, type Action, type Takes, infoOf } from "./actions";
 import {
   type Bindings, type Input, DEFAULT_BINDINGS, GESTURES, PLACES, describeInput, isInput, isTouch, parseInput,
 } from "./bindings";
@@ -13,7 +14,9 @@ export type Device = "mouse" | "touch";
 export type Use = { action: Action; input: Input };
 
 const actionsIn = (choices: Choices) => Object.keys(choices) as Action[];
-const labelled = (action: Action) => `“${ACTIONS[action].label}”`;
+export const labelled = (action: Action) => `“${infoOf(action).label}”`;
+export const onDevice = (inputs: readonly Input[], device: Device) => inputs.filter((input) => isTouch(input) === (device === "touch"));
+const sameInputs = (a: readonly Input[], b: readonly Input[]) => a.length === b.length && a.every((input) => b.includes(input));
 
 /** Whether two inputs can't both do something, because they'd happen at the same time and place. */
 export function clash(a: Input, b: Input): boolean {
@@ -44,17 +47,23 @@ export function hasAlready(bindings: Bindings, action: Action, input: Input, ins
   return input === instead || bindings[action].some((each) => each !== instead && (each === input || each === combo));
 }
 
-/** Puts an action back to its defaults, except for those that another action was given. */
-export function resetAction(choices: Choices, action: Action): Choices {
+const forget = (choices: Choices, action: Action): Choices => {
   const { [action]: _, ...others } = choices;
   return others;
+};
+
+/** Puts what an action has on one device back to the defaults, except for those that another action was given. */
+export function resetAction(choices: Choices, action: Action, device: Device, defaults: Bindings = DEFAULT_BINDINGS): Choices {
+  const others = forget(choices, action);
+  const back = combine(others, defaults)[action];
+  const rest = combine(choices, defaults)[action].filter((input) => isTouch(input) !== (device === "touch"));
+  const inputs = [...rest, ...onDevice(back, device)];
+  return sameInputs(inputs, back) ? others : { ...choices, [action]: inputs };
 }
 
 /** Sets the inputs of an action. It only counts as changed when they aren't the defaults. */
-const choose = (choices: Choices, action: Action, inputs: readonly Input[], defaults: Bindings): Choices => {
-  const same = inputs.length === defaults[action].length && defaults[action].every((input) => inputs.includes(input));
-  return same ? resetAction(choices, action) : { ...choices, [action]: inputs };
-};
+const choose = (choices: Choices, action: Action, inputs: readonly Input[], defaults: Bindings): Choices =>
+  sameInputs(inputs, defaults[action]) ? forget(choices, action) : { ...choices, [action]: inputs };
 
 /** Gives an action an input, instead of one it has if that's given. No other action keeps it. */
 export function addInput(
@@ -66,6 +75,16 @@ export function addInput(
   const kept = own.filter((each) => each === instead || !clash(each, input));
   const inputs = instead && own.includes(instead) ? kept.map((each) => (each === instead ? input : each)) : [...kept, input];
   return choose(others, action, inputs, defaults);
+}
+
+/**
+ * Gives an action an input that another one has, which gets the one that's replaced in return. Not
+ * when several have it, or when the other one can't use what it would get.
+ */
+export function swapInput(choices: Choices, action: Action, input: Input, instead: Input): { choices: Choices; other: Action } | undefined {
+  const [other, ...more] = new Set(clashesWith(combine(choices), action, input).map((use) => use.action));
+  if (!other || more.length > 0 || clash(input, instead) || refusal(other, instead)) return undefined;
+  return { choices: addInput(addInput(choices, action, input, instead), other, instead), other };
 }
 
 export function removeInput(choices: Choices, action: Action, input: Input, defaults: Bindings = DEFAULT_BINDINGS): Choices {
@@ -81,7 +100,7 @@ export const COVERS: Record<Device, Partial<Record<Action, Action>>> = {
 
 /** Whether someone with only a touch screen, or only a mouse and keyboard, can do something. */
 function canReach(bindings: Bindings, action: Action, device: Device): boolean {
-  if ("button" in ACTIONS[action]) return true;
+  if (infoOf(action).button) return true;
   // Nothing can be held on a touch screen.
   const own = bindings[action].some((input) => (device === "touch" ? isTouch(input) && !parseInput(input).held : !isTouch(input)));
   const cover = COVERS[device][action];
@@ -117,19 +136,27 @@ const FOR_TEXT = /^Mod\+([ACVX]|Shift\+V|(Shift\+)?(Backspace|Delete|Arrow\w+))$
 
 /** Whether an action can be given keys. Those that need a place to be pointed at can't. */
 export function takesKeys(action: Action): boolean {
-  const { takes, on } = { on: undefined, ...ACTIONS[action] };
+  const { takes, on } = infoOf(action);
   return takes === "press" && (on === undefined || on === "card");
+}
+
+/** Whether there's anything to choose from. Fingers can't scroll, and there's only one way to pinch. */
+export function canChange(action: Action, device: Device): boolean {
+  const { takes, keysOnly } = infoOf(action);
+  if (device === "mouse") return takes !== "pinch";
+  return takes === "drag" || (takes === "press" && !keysOnly);
 }
 
 /** Why an action can't have an input, whatever else the input does. */
 export function refusal(action: Action, text: string, mac = false): string | undefined {
-  const { takes: wanted, on } = { on: undefined, ...ACTIONS[action] };
+  const { takes: wanted, on, keysOnly } = infoOf(action);
   const { what, where, takes } = parseInput(text);
   const combo = text.split("@")[0];
   const name = describeInput(combo as Input, mac);
   const isGesture = Object.hasOwn(GESTURES, what);
   if (!isGesture && !isInput(what)) return "That key can’t be used. Letters, arrows, Enter, Space, Escape, Tab, Delete and Backspace can.";
   if (takes !== wanted) return `This takes ${TAKES[wanted]}, and that was “${name}”.`;
+  if (isGesture && keysOnly) return "This takes a key, as the mouse or your finger is busy then.";
   if (!isGesture && !takesKeys(action)) return "This needs a mouse or a finger, to point out where.";
   if (KEPT_BY_BROWSER.has(combo)) return `The browser or the computer keeps “${name}” for itself.`;
   if (FOR_TEXT.test(combo)) return `“${name}” is needed for editing text.`;
@@ -159,11 +186,21 @@ export function validChoices(stored: unknown, defaults: Bindings = DEFAULT_BINDI
     // Without any on purpose is something else than with none that are left.
     if (valid.length > 0 || inputs.length === 0) choices = choose(choices, action, valid, defaults);
   }
-  // One that would leave something that can't be done is no use.
+  // Whatever would leave something that can't be done is no use: having too little, or having what another action needs.
   for (;;) {
-    const lost = lostBy(defaults, combine(choices, defaults)).find(({ action }) => action in choices);
-    if (!lost) return choices;
-    choices = resetAction(choices, lost.action);
+    const lost = lostBy(defaults, combine(choices, defaults));
+    if (lost.length === 0) return choices;
+    const own = lost.find(({ action }) => action in choices);
+    if (own) {
+      choices = forget(choices, own.action);
+      continue;
+    }
+    const needed = lost.flatMap(({ action, device }) => onDevice(defaults[action], device));
+    for (const action of actionsIn(choices)) {
+      const inputs = choices[action]!.filter((input) => !needed.some((each) => clash(each, input)));
+      if (inputs.length === choices[action]!.length) continue;
+      choices = inputs.length > 0 ? choose(choices, action, inputs, defaults) : forget(choices, action);
+    }
   }
 }
 
@@ -171,22 +208,14 @@ export const STORAGE_KEY = "discologue-input";
 
 export function readChoices(): Choices {
   try {
-    return validChoices(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}"));
+    return validChoices(JSON.parse(readStored(STORAGE_KEY) ?? "{}"));
   } catch (error) {
     // The defaults will do.
-    report(new ExpectedError("Could not read the chosen inputs.", { cause: error }));
+    report(new ExpectedError("The stored inputs can't be read.", { cause: error }));
     return {};
   }
 }
 
 /** Says whether the browser keeps them. If not, they last until the page is closed. */
-export function keepChoices(choices: Choices): boolean {
-  try {
-    if (Object.keys(choices).length === 0) localStorage.removeItem(STORAGE_KEY);
-    else localStorage.setItem(STORAGE_KEY, JSON.stringify(choices));
-    return true;
-  } catch (error) {
-    report(new ExpectedError("Could not keep the chosen inputs.", { cause: error }));
-    return false;
-  }
-}
+export const keepChoices = (choices: Choices): boolean =>
+  keepStored(STORAGE_KEY, Object.keys(choices).length === 0 ? null : JSON.stringify(choices));

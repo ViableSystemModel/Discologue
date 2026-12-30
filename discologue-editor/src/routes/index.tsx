@@ -320,8 +320,8 @@ export default function Home() {
       ? "light"
       : themePreference() === "light" ? "dark" : "system";
     setThemePreference(next);
-    if (next === "system") {
     keepStored(THEME_KEY, next === "system" ? null : next);
+    if (next === "system") {
       document.documentElement.classList.toggle("dark", window.matchMedia("(prefers-color-scheme: dark)").matches);
     } else {
       document.documentElement.classList.toggle("dark", next === "dark");
@@ -483,11 +483,17 @@ export default function Home() {
     setExportOpen(true);
   };
 
+  const inputsButton = (shown: string) => (
+    <Button variant="ghost" size="icon-sm" class={`text-bone-200 hover:bg-ink-750 hover:text-bone-100 ${shown}`} onClick={() => setInputsOpen(true)} aria-label="Keys, clicks and gestures" title="Keys, clicks and gestures">
+      <Keyboard class="h-3.5 w-3.5" />
+    </Button>
+  );
+
   return (
     <div class="flex h-dvh w-screen flex-col overflow-hidden bg-ink-950 text-bone-100">
       {/* Top Archival Toolbar */}
       <header class="z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-bone-300/14 bg-ink-900/95 px-4 backdrop-blur max-[720px]:h-auto max-[720px]:flex-wrap max-[720px]:gap-2 max-[720px]:px-2 max-[720px]:py-2">
-        <div class="flex min-w-0 items-center gap-3 max-[720px]:w-full">
+        <div class="flex min-w-0 items-center gap-3 max-[720px]:w-full max-[720px]:gap-2">
           {/* Wordmark */}
           <a href="/" class="flex shrink-0 items-center gap-2 transition hover:opacity-85" title="Recent conversations">
             <span class="flex h-6 w-6 items-center justify-center rounded-[2px] border border-brass-400/50 bg-brass-500/15 font-serif text-sm font-semibold text-brass-400">
@@ -539,6 +545,8 @@ export default function Home() {
             </span>
           </Show>
           <SaveStatus conversation={opened()} />
+          {/* On a phone, there's no room for it below. */}
+          {inputsButton("min-[721px]:hidden max-[720px]:ml-auto max-[720px]:size-11")}
         </div>
 
         {/* Right Toolbar Controls */}
@@ -546,9 +554,7 @@ export default function Home() {
           <Button variant="ghost" size="icon-sm" class="text-bone-200 hover:bg-ink-750 hover:text-bone-100" onClick={cycleTheme} aria-label={`Theme: ${themePreference()}. Activate to switch theme.`} title={`Theme: ${themePreference()}`}>
             {themePreference() === "system" ? <Monitor class="h-3.5 w-3.5" /> : themePreference() === "dark" ? <Moon class="h-3.5 w-3.5" /> : <Sun class="h-3.5 w-3.5" />}
           </Button>
-          <Button variant="ghost" size="icon-sm" class="text-bone-200 hover:bg-ink-750 hover:text-bone-100" onClick={() => setInputsOpen(true)} aria-label="Keys, clicks and gestures" title="Keys, clicks and gestures">
-            <Keyboard class="h-3.5 w-3.5" />
-          </Button>
+          {inputsButton("max-[720px]:hidden")}
           <div class="flex items-center rounded-[2px] border border-bone-300/18 bg-ink-950/70">
             <button
               type="button"
@@ -589,10 +595,11 @@ export default function Home() {
           <button
             type="button"
             onClick={guard(handleExport)}
+            aria-label="Export"
             class="inline-flex h-8 items-center gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-3 max-[720px]:px-2 font-mono text-sm text-bone-100 transition hover:border-brass-400/60"
           >
             <Download class="h-3.5 w-3.5" />
-            <span class="hidden sm:inline">Export</span>
+            <span class="hidden min-[900px]:inline">Export</span>
           </button>
 
           <button

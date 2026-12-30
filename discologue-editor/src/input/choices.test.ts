@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACTIONS, type Action } from "./actions";
 import { type Bindings, DEFAULT_BINDINGS, isInput, titled, waysTo } from "./bindings";
 import {
-  type Choices, STORAGE_KEY, addInput, clash, clashesWith, combine, keepChoices, lostBy, readChoices, refusal, removeInput,
-  resetAction, validChoices, whyKept,
+  type Choices, STORAGE_KEY, addInput, canChange, clash, clashesWith, combine, keepChoices, lostBy, readChoices, refusal,
+  removeInput, resetAction, swapInput, validChoices, whyKept,
 } from "./choices";
 
 const actions = Object.keys(ACTIONS) as Action[];
@@ -55,6 +55,14 @@ describe("what an action can't have", () => {
     expect(refusal("moveView", "Shift+Space+Drag")).toMatch("more than can be held");
   });
 
+  it("is a click or gesture for what's only done while something is dragged", () => {
+    expect(refusal("cancel", "RightClick")).toMatch("This takes a key");
+    expect(refusal("cancel", "DoubleTap@background")).toMatch("This takes a key");
+    expect(refusal("cancel", "K")).toBeUndefined();
+    expect(canChange("cancel", "touch")).toBe(false);
+    expect(canChange("cancel", "mouse")).toBe(true);
+  });
+
   it("is something in the wrong place", () => {
     expect(refusal("selectCard", "RightClick@background")).toBe("This only works on a Passage.");
     expect(refusal("drawLink", "RightDrag@card")).toBe("This only works on a link dot.");
@@ -98,7 +106,7 @@ describe("changing inputs", () => {
     // Redo wasn't changed by the person, so it still gets new defaults.
     expect(taken).toEqual({ addPassage: ["Mod+Y"] });
     expect(combine(taken).redo).toEqual(["Mod+Shift+Z"]);
-    expect(combine(resetAction(taken, "addPassage")).redo).toEqual(DEFAULT_BINDINGS.redo);
+    expect(combine(resetAction(taken, "addPassage", "mouse")).redo).toEqual(DEFAULT_BINDINGS.redo);
 
     const twice = addInput(addInput({}, "zoomIn", "K"), "zoomOut", "K");
     expect(twice).toEqual({ zoomOut: ["K"] });
@@ -114,9 +122,29 @@ describe("changing inputs", () => {
   it("puts one action or all back, except for what another was given", () => {
     const choices = addInput(removeInput({}, "redo", "Mod+Shift+Z"), "undo", "Mod+Y", "Mod+Z");
     expect(combine(choices)).toMatchObject({ undo: ["Mod+Y"], redo: [] });
-    expect(combine(resetAction(choices, "redo"))).toMatchObject({ undo: ["Mod+Y"], redo: ["Mod+Shift+Z"] });
-    expect(combine(resetAction(choices, "undo"))).toMatchObject({ undo: ["Mod+Z"], redo: [] });
+    expect(combine(resetAction(choices, "redo", "mouse"))).toMatchObject({ undo: ["Mod+Y"], redo: ["Mod+Shift+Z"] });
+    expect(combine(resetAction(choices, "undo", "mouse"))).toMatchObject({ undo: ["Mod+Z"], redo: [] });
     expect(combine({})).toEqual(DEFAULT_BINDINGS);
+  });
+
+  it("puts an action back on one device, and leaves the other alone", () => {
+    const choices = addInput(addInput({}, "fitView", "K", "F"), "fitView", "LongPress@dot");
+    expect(resetAction(choices, "fitView", "mouse")).toEqual({ fitView: ["LongPress@dot", "F"] });
+    expect(resetAction(choices, "fitView", "touch")).toEqual({ fitView: ["K"] });
+    expect(resetAction(resetAction(choices, "fitView", "touch"), "fitView", "mouse")).toEqual({});
+  });
+
+  it("swaps an input with the one another action has", () => {
+    const swapped = swapInput({}, "focusCard", "Click@card", "DoubleClick@card")!;
+    expect(swapped.other).toBe("selectCard");
+    expect(combine(swapped.choices)).toMatchObject({
+      focusCard: expect.arrayContaining(["Click@card"]), selectCard: expect.arrayContaining(["DoubleClick@card"]),
+    });
+    expect(whyKept(DEFAULT_BINDINGS, combine(swapped.choices))).toBeUndefined();
+    // Nothing else has it, several have it, or the other one can't use what it would get.
+    expect(swapInput({}, "undo", "K", "Mod+Z")).toBeUndefined();
+    expect(swapInput({}, "moveView", "Drag", "RightDrag")).toBeUndefined();
+    expect(swapInput({}, "undo", "DoubleClick@background", "Mod+Z")).toBeUndefined();
   });
 });
 
@@ -180,6 +208,9 @@ describe("what was stored", () => {
     expect(validChoices({ focusCard: [], fitView: ["G"] })).toEqual({ fitView: ["G"] });
     expect(validChoices({ focusCard: ["K@card"] })).toEqual({});
     expect(validChoices({ pinchView: [], undo: [] })).toEqual({ undo: [] });
+    // By having what another action needs.
+    expect(validChoices({ zoomIn: ["DoubleClick@card"] })).toEqual({});
+    expect(validChoices({ zoomIn: ["K", "DoubleClick"], zoomOut: ["J"] })).toEqual({ zoomIn: ["K"], zoomOut: ["J"] });
   });
 
   describe("in the browser", () => {

@@ -3,10 +3,10 @@ import { Plus, RotateCcw, X } from "@lucide/solid";
 import { InputRecorder } from "~/components/InputRecorder";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog";
-import { ACTIONS, type Action, type Takes } from "~/input/actions";
-import { type Bindings, type Input, DEFAULT_BINDINGS, GESTURES, describeInput, describeUse, isMac, isTouch } from "~/input/bindings";
+import { ACTIONS, type Action, infoOf } from "~/input/actions";
+import { type Bindings, type Input, DEFAULT_BINDINGS, describeInput, describeUse, isMac } from "~/input/bindings";
 import {
-  type Choices, type Device, COVERS, addInput, clashesWith, combine, removeInput, resetAction, whyKept,
+  type Choices, type Device, COVERS, canChange, clashesWith, combine, labelled, onDevice, removeInput, resetAction, whyKept,
 } from "~/input/choices";
 
 interface InputSettingsProps {
@@ -20,11 +20,6 @@ interface InputSettingsProps {
 const ALL = Object.keys(ACTIONS) as Action[];
 const HEADINGS: Record<Device, string> = { mouse: "With a mouse and keyboard", touch: "On a touch screen" };
 const SMALL_BUTTON = "h-8 gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-3 font-mono text-sm text-bone-200 hover:border-brass-400/50 hover:bg-ink-850 hover:text-bone-100 pointer-coarse:h-11";
-
-const doneOn = (inputs: readonly Input[], device: Device) => inputs.filter((input) => isTouch(input) === (device === "touch"));
-/** Fingers can't scroll, and a mouse can't pinch. */
-const canHave = (takes: Takes, device: Device) => takes === "press" ||
-  Object.values(GESTURES).some((gesture) => gesture.takes === takes && "touch" in gesture === (device === "touch"));
 
 /** Where people choose which keys, clicks and gestures do what. */
 export function InputSettings(props: InputSettingsProps) {
@@ -58,30 +53,33 @@ export function InputSettings(props: InputSettingsProps) {
     return true;
   };
 
-  const handleUse = (input: Input) => {
+  const handleUse = (next: Choices, input: Input, swappedWith?: Action) => {
     const { action, device, instead } = recording()!;
-    if (!change(addInput(props.choices, action, input, instead), `“${describeUse(action, input, mac)}” now does “${ACTIONS[action].label}”.`)) return;
+    const swapped = swappedWith ? ` “${describeUse(swappedWith, instead!, mac)}” now does ${labelled(swappedWith)}.` : "";
+    if (!change(next, `“${describeUse(action, input, mac)}” now does ${labelled(action)}.${swapped}`)) return;
     setRecording(undefined);
     returnTo(action, device);
   };
 
   const handleRemove = (action: Action, device: Device, input: Input) => {
-    if (change(removeInput(props.choices, action, input), `“${describeUse(action, input, mac)}” no longer does “${ACTIONS[action].label}”.`)) {
+    if (change(removeInput(props.choices, action, input), `“${describeUse(action, input, mac)}” no longer does ${labelled(action)}.`)) {
       returnTo(action, device);
     }
   };
 
   const handleReset = (action: Action, device: Device) => {
-    const next = resetAction(props.choices, action);
-    const stays = DEFAULT_BINDINGS[action].flatMap((input) => clashesWith(combine(next), action, input))
-      .map((use) => ` “${describeUse(use.action, use.input, mac)}” stays with “${ACTIONS[use.action].label}”.`);
-    if (change(next, `“${ACTIONS[action].label}” is back to the default.${stays.join("")}`)) returnTo(action, device);
+    const next = resetAction(props.choices, action, device);
+    const taken = onDevice(DEFAULT_BINDINGS[action], device).flatMap((input) => clashesWith(combine(next), action, input))
+      .map((use) => `“${describeUse(use.action, use.input, mac)}” does ${labelled(use.action)} now.`).join(" ");
+    if (change(next, `${labelled(action)} is back to the default${taken && `, except for what another action has: ${taken}`}`.replace(/\.?$/, "."))) returnTo(action, device);
+    // It needs what another action was given.
+    else if (taken) setStatus({ text: `${taken} Change that first, or reset all.`, bad: true });
   };
 
   return (
     <Dialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
       <DialogContent
-        class="flex h-[min(88dvh,46rem)] w-[calc(100%-1rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-sm border border-bone-300/25 bg-ink-900 p-0 text-bone-100 shadow-2xl sm:max-w-3xl"
+        class="flex h-[min(100dvh-1rem,46rem)] w-[calc(100%-1rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-sm border border-bone-300/25 bg-ink-900 p-0 text-bone-100 shadow-2xl sm:max-w-3xl"
         showCloseButton={false}
       >
         <div class="flex items-center justify-between gap-3 border-b border-bone-300/12 px-4 py-3">
@@ -90,7 +88,7 @@ export function InputSettings(props: InputSettingsProps) {
             <p class="font-mono text-sm text-bone-400">
               <Show when={recording()} fallback="What does what in the editor, in this browser">
                 {(what) => (
-                  <>{what().instead ? `Instead of “${describeUse(what().action, what().instead!, mac)}” for` : "Another way to do"} “{ACTIONS[what().action].label}”</>
+                  <>{what().instead ? `Instead of “${describeUse(what().action, what().instead!, mac)}” for` : "Another way to do"} {labelled(what().action)}</>
                 )}
               </Show>
             </p>
@@ -114,7 +112,6 @@ export function InputSettings(props: InputSettingsProps) {
               device={what().device}
               instead={what().instead}
               choices={props.choices}
-              mac={mac}
               onUse={handleUse}
               onCancel={() => {
                 const { action, device } = what();
@@ -141,7 +138,6 @@ export function InputSettings(props: InputSettingsProps) {
                         device={device}
                         bindings={bindings()}
                         changed={action in props.choices}
-                        mac={mac}
                         onRecord={(instead) => {
                           setStatus(undefined);
                           setRecording({ action, device, instead });
@@ -194,20 +190,22 @@ function ActionRow(props: {
   bindings: Bindings;
   /** Whether the person changed it, on any device. */
   changed: boolean;
-  mac: boolean;
   onRecord: (instead?: Input) => void;
   onRemove: (input: Input) => void;
   onReset: () => void;
 }) {
-  const label = () => ACTIONS[props.action].label;
-  const inputs = createMemo(() => doneOn(props.bindings[props.action], props.device));
-  const differs = () => props.changed && inputs().join() !== doneOn(DEFAULT_BINDINGS[props.action], props.device).join();
-  const describe = (input: Input) => describeUse(props.action, input, props.mac);
-  /** How it's done without an input of its own. */
+  const mac = isMac();
+  const label = () => infoOf(props.action).label;
+  const changeable = () => canChange(props.action, props.device);
+  const inputs = createMemo(() => onDevice(props.bindings[props.action], props.device));
+  const differs = () => props.changed && inputs().join() !== onDevice(DEFAULT_BINDINGS[props.action], props.device).join();
+  const describe = (input: Input) => describeUse(props.action, input, mac);
+  /** How it's done when there's nothing to choose. */
   const otherwise = () => {
+    if (inputs().length > 0) return inputs().map(describe).join(" or ");
     const cover = COVERS[props.device][props.action];
     if (!cover) return "Only with its button";
-    return `Instead: ${doneOn(props.bindings[cover], props.device).map((input) => describeInput(input, props.mac)).join(" or ")}`;
+    return `Instead: ${onDevice(props.bindings[cover], props.device).map((input) => describeInput(input, mac)).join(" or ")}`;
   };
 
   return (
@@ -217,10 +215,10 @@ function ActionRow(props: {
     >
       <span class="text-base text-bone-100 sm:w-56 sm:shrink-0 sm:py-0.5">{label()}</span>
       <div class="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 max-sm:order-last max-sm:col-span-2">
-        <Show when={inputs().length === 0}>
+        <Show when={inputs().length === 0 || !changeable()}>
           <span class="flex min-h-8 items-center font-mono text-sm text-bone-400 max-sm:min-h-0">{otherwise()}</span>
         </Show>
-        <For each={inputs()}>
+        <For each={changeable() ? inputs() : []}>
           {(input) => (
             <span class="inline-flex min-h-8 items-stretch rounded-[2px] border border-bone-300/20 bg-ink-850 font-mono text-sm text-bone-200 pointer-coarse:min-h-11">
               <button
@@ -258,7 +256,7 @@ function ActionRow(props: {
             Reset
           </Button>
         </Show>
-        <Show when={canHave(ACTIONS[props.action].takes, props.device)}>
+        <Show when={changeable()}>
           <Button data-add variant="outline" type="button" class={SMALL_BUTTON} aria-label={`Add a way to do ${label()}`} onClick={() => props.onRecord()}>
             <Plus class="h-3.5 w-3.5" />
             Add
