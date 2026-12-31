@@ -101,7 +101,7 @@ describe("Conditions", () => {
 
   it("point out a removed enum value, but can still be worked out", () => {
     const furious = compare("3", "eq", "furious");
-    expect(validateCondition(furious, known)).toEqual([expect.stringContaining('can no longer be "furious"')]);
+    expect(validateCondition(furious, known)).toEqual([expect.objectContaining({ message: expect.stringContaining('can no longer be "furious"') })]);
     expect(passes(furious)).toBe(false);
     expect(passes(not(furious))).toBe(true);
   });

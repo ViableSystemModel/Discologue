@@ -2,6 +2,7 @@ import { createEffect, createSignal, onCleanup } from "solid-js";
 import type { Profile } from "~/backend/profile";
 import { server } from "~/backend/server";
 import { connectWorkspace, EMPTY_WORKSPACE, type Workspace, type WorkspaceSession } from "~/backend/workspace";
+import type { SharedDefinitions } from "~/domain/releases";
 import { ExpectedError, report } from "~/errors/errors";
 import { NOT_CONFIRMED, useAccount } from "./account";
 
@@ -58,12 +59,18 @@ export function useWorkspace() {
 
   onCleanup(disconnect);
 
+  const connected = () => {
+    if (!session) throw new ExpectedError("Sign in and wait for SpacetimeDB to connect.");
+    return session;
+  };
+
   return {
     games: () => data().games,
     teams: () => data().teams,
     conversations: () => data().conversations,
     members: () => data().members,
     invites: () => data().invites,
+    releases: () => data().releases,
     /** Whether what's there is from the server. It stays while reconnecting. */
     loaded,
     /** Connected, and up to date. Nothing can be changed otherwise. */
@@ -74,8 +81,10 @@ export function useWorkspace() {
       ready() ? "Connected to SpacetimeDB" : error() ? "Not connected to SpacetimeDB" : "Connecting to SpacetimeDB…",
     /** Asks the server to change something. Rejects with its reason if it refuses. */
     run: async (ask: (reducers: WorkspaceSession["reducers"]) => Promise<void>) => {
-      if (!session) throw new ExpectedError("Sign in and wait for SpacetimeDB to connect.");
-      await ask(session.reducers);
+      await ask(connected().reducers);
     },
+    previewTeamRelease: async (teamId: bigint) => connected().previewTeamRelease(teamId),
+    readReleased: async (conversationCopyIds: ReadonlyArray<bigint>) => connected().readReleased(conversationCopyIds),
+    watchShared: (gameId: bigint, tell: (shared: SharedDefinitions) => void) => connected().watchShared(gameId, tell),
   };
 }

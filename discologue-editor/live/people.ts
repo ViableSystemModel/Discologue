@@ -33,7 +33,7 @@ export async function signIn(displayName: string, uri = server.uri) {
   });
   closers.push(session.close);
   await waitFor(() => expect(view).toMatchObject({ ready: true, problem: "" }));
-  return { ...person, view, ask: session.reducers };
+  return { ...person, view, session, ask: session.reducers };
 }
 
 /** Someone with the editor open. */

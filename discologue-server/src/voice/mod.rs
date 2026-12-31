@@ -1,10 +1,14 @@
-use spacetimedb::{CtxDbRead, FileId, FileUrl, ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
+use spacetimedb::{
+    CtxDbRead, FileId, FileUrl, ReducerContext, SpacetimeType, Table, Timestamp, ViewContext, reducer, table, view,
+};
 
 use crate::access::Access;
 use crate::conversation::{game_of, read_conversation};
+use crate::game::GameReadable;
 use crate::helpers::{optional_text, required_name};
 use crate::identifier::{checked_identifier, identifier_from};
 use crate::team::TeamReadable;
+use crate::user::UserReadable;
 use crate::user_edit_event::UserEditEvent;
 
 mod portrait;
@@ -162,20 +166,46 @@ pub fn conversation_voices(ctx: &ViewContext, conversation_id: u64) -> Vec<Conve
     let Some(game_id) = read_conversation(ctx, conversation_id).and_then(|reading| game_of(ctx, &reading.item)) else {
         return vec![];
     };
+    ctx.db.voice().game_id().filter(game_id).map(|voice| seen(ctx, voice)).collect()
+}
+
+/// A Voice as people on its Game see it, whichever Conversations they have Access to.
+#[derive(SpacetimeType, Debug)]
+pub struct GameVoice {
+    pub voice: ConversationVoice,
+    /// The last time that anything about it did.
+    pub changed_at: Timestamp,
+}
+
+/// All of a Game's Voices, for everyone on it. Includes deleted ones, since releases may still use
+/// them.
+#[view(accessor = game_voices, public)]
+pub fn game_voices(ctx: &ViewContext, game_id: u64) -> Vec<GameVoice> {
+    let Ok(user) = ctx.require_authed_user(ctx.sender()) else { return vec![] };
+    if !ctx.is_on_game(game_id, user.user_id) {
+        return vec![];
+    }
     ctx.db
         .voice()
         .game_id()
         .filter(game_id)
-        .map(|voice| ConversationVoice {
-            voice_id: voice.voice_id,
-            name: voice.name,
-            identifier: voice.identifier,
-            title: voice.title,
-            color: voice.color,
-            portrait_path: voice.portrait.and_then(|file| ctx.files().reference(file)).map(|file| file.url()),
-            deleted: voice.deleted.is_some(),
+        .map(|voice| GameVoice {
+            changed_at: voice.deleted.as_ref().or(voice.updated.as_ref()).unwrap_or(&voice.created).at,
+            voice: seen(ctx, voice),
         })
         .collect()
+}
+
+fn seen(ctx: &ViewContext, voice: Voice) -> ConversationVoice {
+    ConversationVoice {
+        voice_id: voice.voice_id,
+        name: voice.name,
+        identifier: voice.identifier,
+        title: voice.title,
+        color: voice.color,
+        portrait_path: voice.portrait.and_then(|file| ctx.files().reference(file)).map(|file| file.url()),
+        deleted: voice.deleted.is_some(),
+    }
 }
 
 /// A Voice the caller may change, deleted or not. Says the same whether it's missing or off limits.

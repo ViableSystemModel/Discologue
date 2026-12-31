@@ -4,9 +4,11 @@ use spacetimedb::{CtxDbRead, ReducerContext, SpacetimeType, Table, ViewContext, 
 
 use crate::access::Access;
 use crate::conversation::{game_of, read_conversation, write_conversation};
+use crate::game::GameReadable;
 use crate::helpers::optional_text;
 use crate::identifier::fits_in_code;
 use crate::team::TeamReadable;
+use crate::user::UserReadable;
 use crate::user_edit_event::UserEditEvent;
 use crate::voice::write_voice;
 
@@ -182,6 +184,32 @@ pub fn conversation_state_variables(ctx: &ViewContext, conversation_id: u64) -> 
             StateVariableOwner::Conversation(owner) => owner == conversation_id,
             StateVariableOwner::Game | StateVariableOwner::Voice(_) => true,
         })
+        .collect()
+}
+
+/// The State Variables that a whole Game shares, for everyone on it: its own, and those of its
+/// Voices. Includes deleted ones, since releases may still use them.
+#[view(accessor = game_state_variables, public)]
+pub fn game_state_variables(ctx: &ViewContext, game_id: u64) -> Vec<StateVariable> {
+    let Ok(user) = ctx.require_authed_user(ctx.sender()) else { return vec![] };
+    if !ctx.is_on_game(game_id, user.user_id) {
+        return vec![];
+    }
+    ctx.db
+        .state_variable()
+        .game_id()
+        .filter(game_id)
+        .filter(|variable| !matches!(variable.belongs_to, StateVariableOwner::Conversation(_)))
+        .collect()
+}
+
+/// Without asking who wants to know. Includes deleted ones.
+pub fn state_variables_of_conversation(db: &impl CtxDbRead, game_id: u64, conversation_id: u64) -> Vec<StateVariable> {
+    db.db_read_only()
+        .state_variable()
+        .game_id()
+        .filter(game_id)
+        .filter(|variable| variable.belongs_to == StateVariableOwner::Conversation(conversation_id))
         .collect()
 }
 

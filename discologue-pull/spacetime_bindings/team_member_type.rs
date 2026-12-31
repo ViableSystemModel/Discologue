@@ -16,6 +16,7 @@ pub struct TeamMember {
     pub role: TeamRole,
     pub created: UserEditEvent,
     pub updated: Option<UserEditEvent>,
+    pub can_release: bool,
 }
 
 impl __sdk::InModule for TeamMember {
@@ -32,6 +33,7 @@ pub struct TeamMemberCols {
     pub role: __sdk::__query_builder::Col<TeamMember, TeamRole>,
     pub created: __sdk::__query_builder::Col<TeamMember, UserEditEvent>,
     pub updated: __sdk::__query_builder::Col<TeamMember, Option<UserEditEvent>>,
+    pub can_release: __sdk::__query_builder::Col<TeamMember, bool>,
 }
 
 impl __sdk::__query_builder::HasCols for TeamMember {
@@ -44,6 +46,7 @@ impl __sdk::__query_builder::HasCols for TeamMember {
             role: __sdk::__query_builder::Col::new(table_name, "role"),
             created: __sdk::__query_builder::Col::new(table_name, "created"),
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
+            can_release: __sdk::__query_builder::Col::new(table_name, "can_release"),
         }
     }
 }

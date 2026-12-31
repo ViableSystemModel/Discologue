@@ -1,0 +1,7 @@
+[package]
+name = "discologue-text"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+yrs = "0.28"

@@ -558,6 +558,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "discologue-rules",
+ "discologue-text",
  "getrandom 0.4.4",
  "native-tls",
  "reqwest",
@@ -565,7 +566,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "spacetimedb-sdk",
- "yrs",
 ]
 
 [[package]]
@@ -574,6 +574,13 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "discologue-text"
+version = "0.1.0"
+dependencies = [
+ "yrs",
 ]
 
 [[package]]

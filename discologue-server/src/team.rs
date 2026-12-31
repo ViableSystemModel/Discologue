@@ -78,6 +78,16 @@ pub struct TeamMember {
     pub created: UserEditEvent,
 
     pub updated: Option<UserEditEvent>,
+
+    /// Whether they may make Team Releases, which owners always may.
+    #[default(false)]
+    pub can_release: bool,
+}
+
+impl TeamMember {
+    pub fn may_release(&self) -> bool {
+        self.can_release || self.role == TeamRole::Owner
+    }
 }
 
 /// A Team in one of the caller's Games. `role` is empty when they aren't on it.
@@ -88,6 +98,7 @@ pub struct MyTeam {
     pub name: String,
     pub role: Option<TeamRole>,
     pub can_manage: bool,
+    pub can_release: bool,
 }
 
 #[derive(SpacetimeType, Debug)]
@@ -98,6 +109,8 @@ pub struct MyTeamMember {
     pub image_url: Option<String>,
     pub role: TeamRole,
     pub is_me: bool,
+    /// Always true for owners.
+    pub can_release: bool,
 }
 
 pub trait TeamReadable: CtxDbRead {
@@ -120,6 +133,10 @@ pub trait TeamReadable: CtxDbRead {
     /// Whether someone may invite, remove and change the members of a Team: its owners, and the
     /// owner of its Game.
     fn can_manage_team(&self, team: &Team, user_id: u64) -> bool;
+
+    /// Whether someone may make a Team's releases. Nobody can without being on it, not even the
+    /// owner of its Game.
+    fn can_release_for(&self, team: &Team, user_id: u64) -> bool;
 
     /// A Team that someone may manage. Doesn't say which it is when they can't.
     fn require_managed_team(&self, team_id: u64, user_id: u64) -> Result<Team, String>;
@@ -180,6 +197,10 @@ impl<Db: CtxDbRead> TeamReadable for Db {
             || self.find_game(team.game_id).is_some_and(|game| game.owner_user_id == user_id)
     }
 
+    fn can_release_for(&self, team: &Team, user_id: u64) -> bool {
+        self.find_team_member(team.team_id, user_id).is_some_and(|member| member.may_release())
+    }
+
     fn require_managed_team(&self, team_id: u64, user_id: u64) -> Result<Team, String> {
         self.find_team(team_id)
             .filter(|team| self.can_manage_team(team, user_id))
@@ -219,6 +240,7 @@ impl<Db: CtxDbWrite> TeamWriteable for Db {
                     role,
                     created: edit,
                     updated: None,
+                    can_release: false,
                 });
             }
         }
@@ -263,6 +285,24 @@ pub fn set_team_member_role(
     Ok(())
 }
 
+/// Lets a member make Team Releases, or no longer. It makes no difference for an owner, until they
+/// aren't one anymore.
+#[reducer]
+pub fn set_team_member_can_release(
+    ctx: &ReducerContext,
+    team_id: u64,
+    member_user_id: u64,
+    can_release: bool,
+) -> Result<(), String> {
+    let edit = UserEditEvent::now(ctx)?;
+    let team = ctx.require_managed_team(team_id, edit.by)?;
+    let member = ctx.find_team_member(team.team_id, member_user_id).ok_or("They aren't on this Team")?;
+    if member.can_release != can_release {
+        ctx.db.team_member().team_member_id().update(TeamMember { can_release, updated: Some(edit), ..member });
+    }
+    Ok(())
+}
+
 /// Takes someone off a Team. Anyone may take themselves off.
 #[reducer]
 pub fn remove_team_member(ctx: &ReducerContext, team_id: u64, member_user_id: u64) -> Result<(), String> {
@@ -283,6 +323,7 @@ pub fn list_my_teams(ctx: &ViewContext) -> Vec<MyTeam> {
         .map(|team| MyTeam {
             role: ctx.find_team_member(team.team_id, user.user_id).map(|member| member.role),
             can_manage: ctx.can_manage_team(&team, user.user_id),
+            can_release: ctx.can_release_for(&team, user.user_id),
             team_id: team.team_id,
             game_id: team.game_id,
             name: team.name,
@@ -306,6 +347,7 @@ pub fn list_my_team_members(ctx: &ViewContext) -> Vec<MyTeamMember> {
                 user_id: member.user_id,
                 label: person.label(),
                 image_url: person.image_url,
+                can_release: member.may_release(),
                 role: member.role,
                 is_me: member.user_id == user.user_id,
             })

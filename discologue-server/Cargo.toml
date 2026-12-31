@@ -16,6 +16,8 @@ crate-type = ["cdylib"]
 # spacetimedb = { version = "1.0.0-rc2" }
 # spacetimedb = { path = "../../../SpacetimeDB/crates/bindings" }
 spacetimedb = { git = "https://github.com/ClockworkLabs/SpacetimeDB" }
+# Texts are stored as edits, and released as what they add up to.
+discologue-text = { path = "../discologue-text" }
 log = "0.4"
 rand = "0.8.5"
 # Checks that an uploaded portrait really is a picture.
@@ -23,9 +25,13 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 
 [dev-dependencies]
 # Runs reducers and views against an in-memory database: `cargo test`, no server needed.
-spacetimedb = { git = "https://github.com/ClockworkLabs/SpacetimeDB", features = ["test-utils"] }
+spacetimedb = { git = "https://github.com/ClockworkLabs/SpacetimeDB", features = ["test-utils", "unstable"] }
 # temporal_rs, pulled in by test-utils, requires icu_calendar 2.1.x.
 icu_calendar = ">=2.1, <2.2"
 
 [build-dependencies]
 url = "2.5.8"
+
+# See its Cargo.toml for why.
+[patch.crates-io]
+fastrand = { path = "vendor/fastrand" }

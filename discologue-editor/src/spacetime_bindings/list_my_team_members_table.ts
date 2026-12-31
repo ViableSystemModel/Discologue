@@ -23,4 +23,5 @@ export default __t.row({
     return TeamRole;
   },
   isMe: __t.bool().name("is_me"),
+  canRelease: __t.bool().name("can_release"),
 });

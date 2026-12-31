@@ -15,6 +15,7 @@ pub struct MyTeamMember {
     pub image_url: Option<String>,
     pub role: TeamRole,
     pub is_me: bool,
+    pub can_release: bool,
 }
 
 impl __sdk::InModule for MyTeamMember {
@@ -31,6 +32,7 @@ pub struct MyTeamMemberCols {
     pub image_url: __sdk::__query_builder::Col<MyTeamMember, Option<String>>,
     pub role: __sdk::__query_builder::Col<MyTeamMember, TeamRole>,
     pub is_me: __sdk::__query_builder::Col<MyTeamMember, bool>,
+    pub can_release: __sdk::__query_builder::Col<MyTeamMember, bool>,
 }
 
 impl __sdk::__query_builder::HasCols for MyTeamMember {
@@ -43,6 +45,7 @@ impl __sdk::__query_builder::HasCols for MyTeamMember {
             image_url: __sdk::__query_builder::Col::new(table_name, "image_url"),
             role: __sdk::__query_builder::Col::new(table_name, "role"),
             is_me: __sdk::__query_builder::Col::new(table_name, "is_me"),
+            can_release: __sdk::__query_builder::Col::new(table_name, "can_release"),
         }
     }
 }

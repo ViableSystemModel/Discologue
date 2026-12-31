@@ -14,6 +14,7 @@ pub struct MyTeam {
     pub name: String,
     pub role: Option<TeamRole>,
     pub can_manage: bool,
+    pub can_release: bool,
 }
 
 impl __sdk::InModule for MyTeam {
@@ -29,6 +30,7 @@ pub struct MyTeamCols {
     pub name: __sdk::__query_builder::Col<MyTeam, String>,
     pub role: __sdk::__query_builder::Col<MyTeam, Option<TeamRole>>,
     pub can_manage: __sdk::__query_builder::Col<MyTeam, bool>,
+    pub can_release: __sdk::__query_builder::Col<MyTeam, bool>,
 }
 
 impl __sdk::__query_builder::HasCols for MyTeam {
@@ -40,6 +42,7 @@ impl __sdk::__query_builder::HasCols for MyTeam {
             name: __sdk::__query_builder::Col::new(table_name, "name"),
             role: __sdk::__query_builder::Col::new(table_name, "role"),
             can_manage: __sdk::__query_builder::Col::new(table_name, "can_manage"),
+            can_release: __sdk::__query_builder::Col::new(table_name, "can_release"),
         }
     }
 }

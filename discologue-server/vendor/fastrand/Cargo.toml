@@ -1,0 +1,17 @@
+# fastrand 2.5.0 as published, except that its `js` feature does nothing.
+#
+# yrs switches that feature on, and it takes random numbers from a browser. SpacetimeDB refuses a
+# module that expects one. Without it, yrs gets the same "random" numbers every time, which is fine
+# here: the server only reads texts, and never adds to them.
+[package]
+name = "fastrand"
+version = "2.5.0"
+edition = "2018"
+license = "Apache-2.0 OR MIT"
+repository = "https://github.com/smol-rs/fastrand"
+
+[features]
+default = ["std"]
+alloc = []
+std = ["alloc"]
+js = ["std"]

@@ -22,4 +22,5 @@ export default __t.row({
     return __t.option(TeamRole);
   },
   canManage: __t.bool().name("can_manage"),
+  canRelease: __t.bool().name("can_release"),
 });

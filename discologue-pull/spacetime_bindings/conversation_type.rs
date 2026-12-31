@@ -17,6 +17,7 @@ pub struct Conversation {
     pub created: UserEditEvent,
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
+    pub identified: Option<UserEditEvent>,
 }
 
 impl __sdk::InModule for Conversation {
@@ -35,6 +36,7 @@ pub struct ConversationCols {
     pub created: __sdk::__query_builder::Col<Conversation, UserEditEvent>,
     pub updated: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
+    pub identified: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
 }
 
 impl __sdk::__query_builder::HasCols for Conversation {
@@ -49,6 +51,7 @@ impl __sdk::__query_builder::HasCols for Conversation {
             created: __sdk::__query_builder::Col::new(table_name, "created"),
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
             deleted: __sdk::__query_builder::Col::new(table_name, "deleted"),
+            identified: __sdk::__query_builder::Col::new(table_name, "identified"),
         }
     }
 }

@@ -112,6 +112,7 @@ function cmd-cargo-server {
 
 declare "check-server" "test the server's rules (needs no running database)"
 function cmd-check-server {
+  cargo test --manifest-path ./discologue-text/Cargo.toml $@
   AUTH_ISSUER_URL="https://sign-in.invalid" cargo test --manifest-path ./discologue-server/Cargo.toml $@
 }
 

@@ -7,6 +7,7 @@ mod helpers;
 mod identifier;
 mod migration;
 mod presence;
+mod release;
 mod state_variable;
 mod team;
 mod team_invite;

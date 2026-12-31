@@ -14,7 +14,6 @@ import {
   Database,
   Download,
   FolderPlus,
-  GitBranch,
   Keyboard,
   MessageSquarePlus,
   Play,
@@ -619,15 +618,6 @@ export default function Home() {
             aria-label="Conversation name"
             title="Renames the Conversation everywhere"
           />
-
-          {/* Subtle future version control badge */}
-          <span
-            class="hidden shrink-0 items-center gap-1 rounded-[2px] border border-bone-300/18 bg-ink-950/75 px-2 py-0.5 font-mono text-sm text-bone-300 lg:inline-flex"
-            title="Mock branch badge — version control planned for a future milestone"
-          >
-            <GitBranch class="h-3 w-3 text-brass-400" />
-            main · draft · r12
-          </span>
 
           <Show when={opened()?.info.access.tag === "Read"}>
             <span

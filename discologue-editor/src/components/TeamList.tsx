@@ -6,7 +6,7 @@ const place = (team: MyTeam) => {
   return { Owner: "Owner", Writer: "Write", Reader: "Read" }[team.role.tag];
 };
 
-/** Teams, linked to their pages where there's something to see. */
+/** Teams, linked to their pages. Those who aren't on one can still see what it released there. */
 export function TeamList(props: { teams: MyTeam[]; gameName?: (team: MyTeam) => string | undefined; empty: string }) {
   return (
     <Show when={props.teams.length > 0} fallback={<p class="text-sm text-bone-400">{props.empty}</p>}>
@@ -15,17 +15,12 @@ export function TeamList(props: { teams: MyTeam[]; gameName?: (team: MyTeam) => 
           {(team) => (
             <li class="flex items-center justify-between gap-3 rounded-[2px] border border-bone-300/15 bg-ink-950/70 px-4 py-3">
               <div class="min-w-0">
-                <Show
-                  when={team().role !== undefined || team().canManage}
-                  fallback={<p class="truncate font-serif text-lg text-bone-300">{team().name}</p>}
+                <a
+                  href={`/teams/${String(team().teamId)}`}
+                  class="block truncate font-serif text-lg text-bone-100 transition hover:text-brass-400"
                 >
-                  <a
-                    href={`/teams/${String(team().teamId)}`}
-                    class="block truncate font-serif text-lg text-bone-100 transition hover:text-brass-400"
-                  >
-                    {team().name}
-                  </a>
-                </Show>
+                  {team().name}
+                </a>
                 <Show when={props.gameName?.(team())}>
                   {(name) => <p class="truncate font-mono text-xs text-bone-400">{name()}</p>}
                 </Show>
