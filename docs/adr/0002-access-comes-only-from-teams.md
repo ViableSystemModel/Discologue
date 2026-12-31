@@ -6,4 +6,6 @@ A **Developer** has **Access** to a **Conversation** only by being on a **Team**
 
 When a Conversation is Shared, the lower of the member's own level and the level it was Shared at applies; through several Teams, the highest result applies. Only the owning Team shares, and only within the same Game, so a Conversation can't be passed on beyond the people who own it.
 
+**A release shows dialogue to people without Access, and that's the Team's own decision.** Everyone on the Game's Teams, and the Game's owner, can Pull what a **Team Release** has (ADR-0007). They get a copy of the moment it was made, not Access: they can't open the Conversation in the editor, follow it live or change it. Only the Team's owners, and members they allow, can make one, so the Game's owner can't publish a Team's work without joining that Team.
+
 Changing this later would mean moving everyone's existing Access to a new model, and reconsidering what they were promised could be seen.

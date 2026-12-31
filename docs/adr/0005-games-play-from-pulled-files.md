@@ -4,7 +4,7 @@ The Godot plugin connects to Discologue only in the Godot editor. A **Developer*
 
 Later, a game started from the Godot editor may also follow writers' changes live. That is only for development.
 
-A Pull takes the Game as it is at that moment, finished or not. Releases of a whole Game are planned, and choosing one will replace that. Until then, a Pull covers the **Conversations** the Developer has **Access** to, and leaves files for any others alone, because the server doesn't say whether one is missing or off limits. A release that holds every Conversation would show people ones they have no Access to, so ADR-0002 has to be looked at again by then.
+A Pull takes a **Game Release**, or **Latest** when none is chosen, finished or not. ADR-0007 has what each of them is. Until that's built, every Pull takes the Game as it is at that moment. It covers the **Conversations** the Developer has **Access** to, and leaves files for any others alone, because the server doesn't say whether one is missing or off limits.
 
 **The rules for playing a Conversation are a Rust library of their own**, which knows nothing of Godot or the network, and is tested against `playthroughs/`. The plugin uses it directly, and the editor's playtest runs it as WebAssembly. What that's built to is kept in the repository, as the site is built where there's no Rust.
 
