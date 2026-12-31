@@ -7,8 +7,6 @@ use std::time::{Duration, Instant};
 
 use discologue_rules::{Conversation, Scope, SharedDefinitions};
 use spacetimedb_sdk::{DbContext, Table};
-use yrs::updates::decoder::Decode;
-use yrs::{Doc, GetString, IdSet, ReadTxn, StateVector, Transact, Update};
 
 use crate::spacetime_bindings::*;
 use crate::{Server, convert, http};
@@ -211,27 +209,12 @@ impl Texts {
         self.updates.entry((row.passage_id, row.passage_option_id)).or_default().push(row);
     }
 
-    /// None if part of it can't be read and nobody has edited it since, which is when the editor says so too.
+    /// None if it's damaged.
     fn read(&mut self, passage_id: u64, option_id: Option<u64>) -> Option<String> {
-        let mut updates = self.updates.remove(&(passage_id, option_id)).unwrap_or_default();
-        updates.sort_by_key(|row| row.update_id);
-        let doc = Doc::new();
-        let text = doc.get_or_insert_text("text");
-        let mut edits = doc.transact_mut();
-        let mut is_whole = true;
-        for row in updates {
-            is_whole = Update::decode_v1(&row.update).is_ok_and(|update| {
-                let touched = [update.insertions(true), update.delete_set().clone()];
-                edits.apply_update(update).is_ok() && touched.iter().all(|ids| is_here(ids, &edits.state_vector()))
-            });
-        }
-        is_whole.then(|| text.get_string(&edits))
+        let updates = self.updates.remove(&(passage_id, option_id)).unwrap_or_default();
+        let merged = discologue_text::merge(updates.into_iter().map(|row| (row.update_id, row.update)).collect());
+        (!merged.damaged).then_some(merged.text)
     }
-}
-
-/// Whether nothing that these build on is missing.
-fn is_here(ids: &IdSet, state: &StateVector) -> bool {
-    ids.iter().all(|(client, ranges)| ranges.iter().all(|range| range.end <= state.get(client)))
 }
 
 /// Handles what the server sends only while it waits for something, so nothing changes in between.
@@ -315,59 +298,5 @@ impl<'a> Connection<'a> {
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
         self.close();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use yrs::Text;
-
-    use super::*;
-
-    /// What each of these edits added to a text, by one writer.
-    fn typed(client: u64, start: &Doc, parts: &[&str]) -> Vec<Vec<u8>> {
-        let doc = Doc::with_client_id(client);
-        let text = doc.get_or_insert_text("text");
-        let known = start.transact().encode_state_as_update_v1(&StateVector::default());
-        doc.transact_mut().apply_update(Update::decode_v1(&known).unwrap()).unwrap();
-        let add = |part: &&str| {
-            let mut edits = doc.transact_mut();
-            let end = text.len(&edits);
-            text.insert(&mut edits, end, part);
-            edits.encode_update_v1()
-        };
-        parts.iter().map(add).collect()
-    }
-
-    fn read(updates: &[Vec<u8>]) -> Option<String> {
-        let mut texts = Texts::default();
-        // The server doesn't promise an order.
-        for (at, update) in updates.iter().enumerate().rev() {
-            let update_id = at as u64;
-            texts.receive(PassageText { update_id, passage_id: 1, passage_option_id: None, update: update.clone() });
-        }
-        texts.read(1, None)
-    }
-
-    #[test]
-    fn a_text_is_damaged_until_someone_edits_it() {
-        let [one, two, three] = &typed(1, &Doc::new(), &["Fog", " and", " rain"])[..] else { panic!() };
-        let all = |parts: &[&Vec<u8>]| parts.iter().map(|part| part.to_vec()).collect::<Vec<_>>();
-        assert_eq!(read(&[]).as_deref(), Some(""));
-        assert_eq!(read(&all(&[one, two, three])).as_deref(), Some("Fog and rain"));
-
-        let garbage = vec![9, 9, 9];
-        for damage in [&garbage, &vec![]] {
-            assert_eq!(read(&all(&[one, damage])), None);
-            assert_eq!(read(&all(&[one, damage, two])).as_deref(), Some("Fog and"));
-        }
-        // What the same writer went on with needs the part that's missing.
-        assert_eq!(read(&all(&[one, &garbage, three])), None);
-        assert_eq!(read(&all(&[one, three])), None);
-
-        let left = Doc::new();
-        left.transact_mut().apply_update(Update::decode_v1(one).unwrap()).unwrap();
-        let [repair] = &typed(2, &left, &[" rolls in"])[..] else { panic!() };
-        assert_eq!(read(&all(&[one, &garbage, three, repair])).as_deref(), Some("Fog rolls in"));
     }
 }

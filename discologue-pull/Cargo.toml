@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 base64 = "0.22"
 discologue-rules = { path = "../discologue-rules" }
+discologue-text = { path = "../discologue-text" }
 getrandom = "0.4"
 # Only to build OpenSSL into the plugin, so that nobody needs to have the right one.
 native-tls = { version = "0.2", features = ["vendored"] }
@@ -14,7 +15,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 spacetimedb-sdk = "2.19"
-yrs = "0.28"
 
 [dev-dependencies]
 tempfile = "3"
