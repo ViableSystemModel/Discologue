@@ -44,23 +44,33 @@ pub mod create_team_reducer;
 pub mod create_voice_reducer;
 pub mod delete_state_variable_reducer;
 pub mod delete_voice_reducer;
+pub mod describe_game_release_reducer;
 pub mod describe_team_release_reducer;
 pub mod edit_conversation_reducer;
 pub mod edit_type;
 pub mod failure_target_type;
+pub mod game_release_type;
+pub mod game_releaser_type;
+pub mod game_state_variable_copy_type;
 pub mod game_state_variables_table;
 pub mod game_type;
 pub mod game_voice_type;
 pub mod game_voices_table;
+pub mod identified_copy_type;
 pub mod join_team_reducer;
+pub mod list_game_releasers_table;
+pub mod list_game_releases_table;
 pub mod list_my_conversations_table;
 pub mod list_my_games_table;
 pub mod list_my_team_invites_table;
 pub mod list_my_team_members_table;
 pub mod list_my_teams_table;
 pub mod list_team_releases_table;
+pub mod make_game_release_reducer;
 pub mod make_team_release_reducer;
 pub mod my_conversation_type;
+pub mod my_game_release_type;
+pub mod my_game_releaser_type;
 pub mod my_game_type;
 pub mod my_team_invite_type;
 pub mod my_team_member_type;
@@ -85,12 +95,15 @@ pub mod preview_team_release_procedure;
 pub mod publish_presence_reducer;
 pub mod released_conversation_table;
 pub mod released_conversation_type;
+pub mod released_definitions_table;
+pub mod released_definitions_type;
 pub mod remove_team_member_reducer;
 pub mod response_option_change_type;
 pub mod response_option_edit_type;
 pub mod restore_state_variable_reducer;
 pub mod restore_voice_reducer;
 pub mod revoke_team_invite_reducer;
+pub mod set_can_release_game_reducer;
 pub mod set_conversation_identifier_reducer;
 pub mod set_profile_reducer;
 pub mod set_team_member_can_release_reducer;
@@ -122,6 +135,7 @@ pub mod user_edit_event_type;
 pub mod user_identity_type;
 pub mod user_type;
 pub mod voice_change_type;
+pub mod voice_copy_type;
 pub mod voice_type;
 
 pub use accept_team_invite_reducer::accept_team_invite;
@@ -162,23 +176,33 @@ pub use create_team_reducer::create_team;
 pub use create_voice_reducer::create_voice;
 pub use delete_state_variable_reducer::delete_state_variable;
 pub use delete_voice_reducer::delete_voice;
+pub use describe_game_release_reducer::describe_game_release;
 pub use describe_team_release_reducer::describe_team_release;
 pub use edit_conversation_reducer::edit_conversation;
 pub use edit_type::Edit;
 pub use failure_target_type::FailureTarget;
+pub use game_release_type::GameRelease;
+pub use game_releaser_type::GameReleaser;
+pub use game_state_variable_copy_type::GameStateVariableCopy;
 pub use game_state_variables_table::*;
 pub use game_type::Game;
 pub use game_voice_type::GameVoice;
 pub use game_voices_table::*;
+pub use identified_copy_type::IdentifiedCopy;
 pub use join_team_reducer::join_team;
+pub use list_game_releasers_table::*;
+pub use list_game_releases_table::*;
 pub use list_my_conversations_table::*;
 pub use list_my_games_table::*;
 pub use list_my_team_invites_table::*;
 pub use list_my_team_members_table::*;
 pub use list_my_teams_table::*;
 pub use list_team_releases_table::*;
+pub use make_game_release_reducer::make_game_release;
 pub use make_team_release_reducer::make_team_release;
 pub use my_conversation_type::MyConversation;
+pub use my_game_release_type::MyGameRelease;
+pub use my_game_releaser_type::MyGameReleaser;
 pub use my_game_type::MyGame;
 pub use my_team_invite_type::MyTeamInvite;
 pub use my_team_member_type::MyTeamMember;
@@ -203,12 +227,15 @@ pub use preview_team_release_procedure::preview_team_release;
 pub use publish_presence_reducer::publish_presence;
 pub use released_conversation_table::*;
 pub use released_conversation_type::ReleasedConversation;
+pub use released_definitions_table::*;
+pub use released_definitions_type::ReleasedDefinitions;
 pub use remove_team_member_reducer::remove_team_member;
 pub use response_option_change_type::ResponseOptionChange;
 pub use response_option_edit_type::ResponseOptionEdit;
 pub use restore_state_variable_reducer::restore_state_variable;
 pub use restore_voice_reducer::restore_voice;
 pub use revoke_team_invite_reducer::revoke_team_invite;
+pub use set_can_release_game_reducer::set_can_release_game;
 pub use set_conversation_identifier_reducer::set_conversation_identifier;
 pub use set_profile_reducer::set_profile;
 pub use set_team_member_can_release_reducer::set_team_member_can_release;
@@ -240,6 +267,7 @@ pub use user_edit_event_type::UserEditEvent;
 pub use user_identity_type::UserIdentity;
 pub use user_type::User;
 pub use voice_change_type::VoiceChange;
+pub use voice_copy_type::VoiceCopy;
 pub use voice_type::Voice;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -293,6 +321,11 @@ pub enum Reducer {
     DeleteVoice {
         voice_id: u64,
     },
+    DescribeGameRelease {
+        game_release_id: u64,
+        name: Option<String>,
+        notes: Option<String>,
+    },
     DescribeTeamRelease {
         team_release_id: u64,
         name: Option<String>,
@@ -304,6 +337,13 @@ pub enum Reducer {
     },
     JoinTeam {
         team_id: u64,
+    },
+    MakeGameRelease {
+        game_id: u64,
+        name: Option<String>,
+        notes: Option<String>,
+        team_release_ids: Vec<u64>,
+        release_now_team_ids: Vec<u64>,
     },
     MakeTeamRelease {
         team_id: u64,
@@ -326,6 +366,11 @@ pub enum Reducer {
     },
     RevokeTeamInvite {
         invite_id: u64,
+    },
+    SetCanReleaseGame {
+        game_id: u64,
+        member_user_id: u64,
+        can_release: bool,
     },
     SetConversationIdentifier {
         conversation_id: u64,
@@ -380,15 +425,18 @@ impl __sdk::Reducer for Reducer {
             Reducer::CreateVoice { .. } => "create_voice",
             Reducer::DeleteStateVariable { .. } => "delete_state_variable",
             Reducer::DeleteVoice { .. } => "delete_voice",
+            Reducer::DescribeGameRelease { .. } => "describe_game_release",
             Reducer::DescribeTeamRelease { .. } => "describe_team_release",
             Reducer::EditConversation { .. } => "edit_conversation",
             Reducer::JoinTeam { .. } => "join_team",
+            Reducer::MakeGameRelease { .. } => "make_game_release",
             Reducer::MakeTeamRelease { .. } => "make_team_release",
             Reducer::PublishPresence { .. } => "publish_presence",
             Reducer::RemoveTeamMember { .. } => "remove_team_member",
             Reducer::RestoreStateVariable { .. } => "restore_state_variable",
             Reducer::RestoreVoice { .. } => "restore_voice",
             Reducer::RevokeTeamInvite { .. } => "revoke_team_invite",
+            Reducer::SetCanReleaseGame { .. } => "set_can_release_game",
             Reducer::SetConversationIdentifier { .. } => "set_conversation_identifier",
             Reducer::SetProfile { .. } => "set_profile",
             Reducer::SetTeamMemberCanRelease { .. } => "set_team_member_can_release",
@@ -476,6 +524,15 @@ impl __sdk::Reducer for Reducer {
                     voice_id: voice_id.clone(),
                 })
             }
+            Reducer::DescribeGameRelease {
+                game_release_id,
+                name,
+                notes,
+            } => __sats::bsatn::to_vec(&describe_game_release_reducer::DescribeGameReleaseArgs {
+                game_release_id: game_release_id.clone(),
+                name: name.clone(),
+                notes: notes.clone(),
+            }),
             Reducer::DescribeTeamRelease {
                 team_release_id,
                 name,
@@ -497,6 +554,19 @@ impl __sdk::Reducer for Reducer {
                     team_id: team_id.clone(),
                 })
             }
+            Reducer::MakeGameRelease {
+                game_id,
+                name,
+                notes,
+                team_release_ids,
+                release_now_team_ids,
+            } => __sats::bsatn::to_vec(&make_game_release_reducer::MakeGameReleaseArgs {
+                game_id: game_id.clone(),
+                name: name.clone(),
+                notes: notes.clone(),
+                team_release_ids: team_release_ids.clone(),
+                release_now_team_ids: release_now_team_ids.clone(),
+            }),
             Reducer::MakeTeamRelease {
                 team_id,
                 name,
@@ -535,6 +605,15 @@ impl __sdk::Reducer for Reducer {
                     invite_id: invite_id.clone(),
                 })
             }
+            Reducer::SetCanReleaseGame {
+                game_id,
+                member_user_id,
+                can_release,
+            } => __sats::bsatn::to_vec(&set_can_release_game_reducer::SetCanReleaseGameArgs {
+                game_id: game_id.clone(),
+                member_user_id: member_user_id.clone(),
+                can_release: can_release.clone(),
+            }),
             Reducer::SetConversationIdentifier {
                 conversation_id,
                 identifier,
@@ -618,6 +697,8 @@ pub struct DbUpdate {
     conversation_voices: __sdk::TableUpdate<ConversationVoice>,
     game_state_variables: __sdk::TableUpdate<StateVariable>,
     game_voices: __sdk::TableUpdate<GameVoice>,
+    list_game_releasers: __sdk::TableUpdate<MyGameReleaser>,
+    list_game_releases: __sdk::TableUpdate<MyGameRelease>,
     list_my_conversations: __sdk::TableUpdate<MyConversation>,
     list_my_games: __sdk::TableUpdate<MyGame>,
     list_my_team_invites: __sdk::TableUpdate<MyTeamInvite>,
@@ -627,6 +708,7 @@ pub struct DbUpdate {
     open_conversation: __sdk::TableUpdate<MyConversation>,
     passage_text: __sdk::TableUpdate<PassageText>,
     released_conversation: __sdk::TableUpdate<ConversationContent>,
+    released_definitions: __sdk::TableUpdate<ReleasedDefinitions>,
 }
 
 impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
@@ -662,6 +744,12 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "game_voices" => db_update
                     .game_voices
                     .append(game_voices_table::parse_table_update(table_update)?),
+                "list_game_releasers" => db_update
+                    .list_game_releasers
+                    .append(list_game_releasers_table::parse_table_update(table_update)?),
+                "list_game_releases" => db_update
+                    .list_game_releases
+                    .append(list_game_releases_table::parse_table_update(table_update)?),
                 "list_my_conversations" => db_update.list_my_conversations.append(
                     list_my_conversations_table::parse_table_update(table_update)?,
                 ),
@@ -688,6 +776,9 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                     .append(passage_text_table::parse_table_update(table_update)?),
                 "released_conversation" => db_update.released_conversation.append(
                     released_conversation_table::parse_table_update(table_update)?,
+                ),
+                "released_definitions" => db_update.released_definitions.append(
+                    released_definitions_table::parse_table_update(table_update)?,
                 ),
 
                 unknown => {
@@ -744,6 +835,12 @@ impl __sdk::DbUpdate for DbUpdate {
             &self.game_state_variables,
         );
         diff.game_voices = cache.apply_diff_to_table::<GameVoice>("game_voices", &self.game_voices);
+        diff.list_game_releasers = cache.apply_diff_to_table::<MyGameReleaser>(
+            "list_game_releasers",
+            &self.list_game_releasers,
+        );
+        diff.list_game_releases = cache
+            .apply_diff_to_table::<MyGameRelease>("list_game_releases", &self.list_game_releases);
         diff.list_my_conversations = cache.apply_diff_to_table::<MyConversation>(
             "list_my_conversations",
             &self.list_my_conversations,
@@ -769,6 +866,10 @@ impl __sdk::DbUpdate for DbUpdate {
         diff.released_conversation = cache.apply_diff_to_table::<ConversationContent>(
             "released_conversation",
             &self.released_conversation,
+        );
+        diff.released_definitions = cache.apply_diff_to_table::<ReleasedDefinitions>(
+            "released_definitions",
+            &self.released_definitions,
         );
 
         diff
@@ -804,6 +905,12 @@ impl __sdk::DbUpdate for DbUpdate {
                 "game_voices" => db_update
                     .game_voices
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "list_game_releasers" => db_update
+                    .list_game_releasers
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "list_game_releases" => db_update
+                    .list_game_releases
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "list_my_conversations" => db_update
                     .list_my_conversations
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
@@ -830,6 +937,9 @@ impl __sdk::DbUpdate for DbUpdate {
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "released_conversation" => db_update
                     .released_conversation
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "released_definitions" => db_update
+                    .released_definitions
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 unknown => {
                     return Err(
@@ -871,6 +981,12 @@ impl __sdk::DbUpdate for DbUpdate {
                 "game_voices" => db_update
                     .game_voices
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "list_game_releasers" => db_update
+                    .list_game_releasers
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "list_game_releases" => db_update
+                    .list_game_releases
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "list_my_conversations" => db_update
                     .list_my_conversations
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
@@ -898,6 +1014,9 @@ impl __sdk::DbUpdate for DbUpdate {
                 "released_conversation" => db_update
                     .released_conversation
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "released_definitions" => db_update
+                    .released_definitions
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 unknown => {
                     return Err(
                         __sdk::InternalError::unknown_name("table", unknown, "QueryRows").into(),
@@ -922,6 +1041,8 @@ pub struct AppliedDiff<'r> {
     conversation_voices: __sdk::TableAppliedDiff<'r, ConversationVoice>,
     game_state_variables: __sdk::TableAppliedDiff<'r, StateVariable>,
     game_voices: __sdk::TableAppliedDiff<'r, GameVoice>,
+    list_game_releasers: __sdk::TableAppliedDiff<'r, MyGameReleaser>,
+    list_game_releases: __sdk::TableAppliedDiff<'r, MyGameRelease>,
     list_my_conversations: __sdk::TableAppliedDiff<'r, MyConversation>,
     list_my_games: __sdk::TableAppliedDiff<'r, MyGame>,
     list_my_team_invites: __sdk::TableAppliedDiff<'r, MyTeamInvite>,
@@ -931,6 +1052,7 @@ pub struct AppliedDiff<'r> {
     open_conversation: __sdk::TableAppliedDiff<'r, MyConversation>,
     passage_text: __sdk::TableAppliedDiff<'r, PassageText>,
     released_conversation: __sdk::TableAppliedDiff<'r, ConversationContent>,
+    released_definitions: __sdk::TableAppliedDiff<'r, ReleasedDefinitions>,
     __unused: std::marker::PhantomData<&'r ()>,
 }
 
@@ -985,6 +1107,16 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
             event,
         );
         callbacks.invoke_table_row_callbacks::<GameVoice>("game_voices", &self.game_voices, event);
+        callbacks.invoke_table_row_callbacks::<MyGameReleaser>(
+            "list_game_releasers",
+            &self.list_game_releasers,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<MyGameRelease>(
+            "list_game_releases",
+            &self.list_game_releases,
+            event,
+        );
         callbacks.invoke_table_row_callbacks::<MyConversation>(
             "list_my_conversations",
             &self.list_my_conversations,
@@ -1020,6 +1152,11 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         callbacks.invoke_table_row_callbacks::<ConversationContent>(
             "released_conversation",
             &self.released_conversation,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<ReleasedDefinitions>(
+            "released_definitions",
+            &self.released_definitions,
             event,
         );
     }
@@ -1755,6 +1892,8 @@ impl __sdk::SpacetimeModule for RemoteModule {
         conversation_voices_table::register_table(client_cache);
         game_state_variables_table::register_table(client_cache);
         game_voices_table::register_table(client_cache);
+        list_game_releasers_table::register_table(client_cache);
+        list_game_releases_table::register_table(client_cache);
         list_my_conversations_table::register_table(client_cache);
         list_my_games_table::register_table(client_cache);
         list_my_team_invites_table::register_table(client_cache);
@@ -1764,8 +1903,11 @@ impl __sdk::SpacetimeModule for RemoteModule {
         open_conversation_table::register_table(client_cache);
         passage_text_table::register_table(client_cache);
         released_conversation_table::register_table(client_cache);
+        released_definitions_table::register_table(client_cache);
     }
     const ALL_TABLE_NAMES: &'static [&'static str] = &[
+        "list_game_releasers",
+        "list_game_releases",
         "list_my_conversations",
         "list_my_games",
         "list_my_team_invites",

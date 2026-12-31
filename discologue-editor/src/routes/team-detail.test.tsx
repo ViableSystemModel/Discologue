@@ -114,7 +114,7 @@ it("shows what a Team released to someone on another Team, who can't make any", 
   expect(text()).toContain("You can read what it has released.");
   expect(text()).not.toContain("Not theirs");
   expect(button("Make a release…")).toBeUndefined();
-  expect(button("Edit the name and notes of release 1")).toBeUndefined();
+  expect(button("Edit the name and notes of Release 1")).toBeUndefined();
 });
 
 it("shows what's new, changed and wrong before making one", async () => {
@@ -169,7 +169,7 @@ it("flags what changed after a release so that it no longer fits, and reads each
 it("changes the name and notes of a release", async () => {
   data = { ...data, teams: [team({ canRelease: true })], releases: [release(1, { name: "Slice", notes: "Old." })] };
   await load();
-  press("Edit the name and notes of release 1");
+  press("Edit the name and notes of Release 1");
   type("#release-1-notes", "New.");
   press("Save");
   await shows("Saved.");

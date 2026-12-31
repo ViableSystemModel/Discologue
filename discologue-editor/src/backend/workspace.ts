@@ -5,6 +5,8 @@ import { DbConnection } from "../spacetime_bindings";
 import type {
   MyConversation,
   MyGame,
+  MyGameRelease,
+  MyGameReleaser,
   MyTeam,
   MyTeamInvite,
   MyTeamMember,
@@ -25,9 +27,14 @@ export type Workspace = {
   invites: MyTeamInvite[];
   /** Of every Team in their Games. */
   releases: MyTeamRelease[];
+  gameReleases: MyGameRelease[];
+  /** Whom they allowed to make releases of Games they own, and themselves where someone else did. */
+  gameReleasers: MyGameReleaser[];
 };
 
-export const EMPTY_WORKSPACE: Workspace = { games: [], teams: [], conversations: [], members: [], invites: [], releases: [] };
+export const EMPTY_WORKSPACE: Workspace = {
+  games: [], teams: [], conversations: [], members: [], invites: [], releases: [], gameReleases: [], gameReleasers: [],
+};
 
 /** A Conversation as a Team Release made now would have it, without what its Game shares. */
 export type Unreleased = { graph: ConversationGraph; sinceLastRelease: SinceLastRelease["tag"] };
@@ -85,6 +92,8 @@ export function connectWorkspace(
         conn.db.listMyTeamMembers,
         conn.db.listMyTeamInvites,
         conn.db.listTeamReleases,
+        conn.db.listGameReleases,
+        conn.db.listGameReleasers,
       ];
       // One change can touch many rows, so tell the page once.
       const emit = () => {
@@ -101,6 +110,8 @@ export function connectWorkspace(
             members: [...conn.db.listMyTeamMembers.iter()],
             invites: [...conn.db.listMyTeamInvites.iter()],
             releases: [...conn.db.listTeamReleases.iter()],
+            gameReleases: [...conn.db.listGameReleases.iter()],
+            gameReleasers: [...conn.db.listGameReleasers.iter()],
           });
         }));
       };
@@ -127,6 +138,8 @@ export function connectWorkspace(
           "SELECT * FROM list_my_team_members",
           "SELECT * FROM list_my_team_invites",
           "SELECT * FROM list_team_releases",
+          "SELECT * FROM list_game_releases",
+          "SELECT * FROM list_game_releasers",
         ]);
     }))
     .onAutomaticReconnect(guard((conn) => {

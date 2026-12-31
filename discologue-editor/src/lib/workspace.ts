@@ -70,7 +70,10 @@ export function useWorkspace() {
     conversations: () => data().conversations,
     members: () => data().members,
     invites: () => data().invites,
+    /** Of Teams. */
     releases: () => data().releases,
+    gameReleases: () => data().gameReleases,
+    gameReleasers: () => data().gameReleasers,
     /** Whether what's there is from the server. It stays while reconnecting. */
     loaded,
     /** Connected, and up to date. Nothing can be changed otherwise. */
