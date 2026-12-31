@@ -1,8 +1,10 @@
+import type { SharedDefinitions } from "../domain/releases";
 import type {
   CheckOutcome,
   CompareExpr,
   CompareOp,
   ConditionExpr,
+  ConversationGraph,
   GroupExpr,
   Signal,
   StateMutation,
@@ -11,7 +13,11 @@ import type {
   StateVariableType,
   Voice,
 } from "../domain/schema";
-import type { CheckRecord, Edit, OptionRecord, PassageRecord } from "../editing/content";
+import { EMPTY_GRAPH } from "../domain/seed";
+import {
+  type CheckFields, type CheckRecord, type Edit, type OptionFields, type OptionRecord, type PassageFields, type PassageRecord,
+  createSceneReader,
+} from "../editing/content";
 import type { TextUpdate } from "../editing/texts";
 import type * as Stored from "../spacetime_bindings/types";
 
@@ -50,7 +56,10 @@ export function storeValue(value: StateValue): Stored.StateValue {
   }
 }
 
-export function readStateVariable(row: Stored.StateVariable, deletedVoices: ReadonlySet<string>): StateVariable {
+/** What a State Variable has in common with its copy in a release. */
+type VariableRow = Omit<Stored.StateVariable, "gameId" | "created" | "updated">;
+
+export function readStateVariable(row: VariableRow, deletedVoices: ReadonlySet<string>): StateVariable {
   const voiceId = row.belongsTo.tag === "Voice" ? String(row.belongsTo.value) : undefined;
   const scope = { Game: "global", Voice: "character", Conversation: "conversation" } as const;
   return {
@@ -207,17 +216,27 @@ export const readSignal = (signal: Stored.Signal): Signal => ({
 
 const microseconds = (at: { microsSinceUnixEpoch: bigint }) => Number(at.microsSinceUnixEpoch);
 
-export function readPassage(row: Stored.Passage): PassageRecord {
-  return {
-    title: row.title,
-    voiceId: readId(row.voiceId),
-    position: { x: row.positionX, y: row.positionY },
-    createdAt: microseconds(row.created.at),
-    ...readKept(row),
-  };
-}
+export const readPassage = (row: Stored.Passage): PassageRecord =>
+  ({ ...readPassageFields(row), createdAt: microseconds(row.created.at), ...readKept(row) });
 
-export function readOption(row: Stored.PassageOption): OptionRecord {
+export const readOption = (row: Stored.PassageOption): OptionRecord =>
+  ({ ...readOptionFields(row), ...readKept(row) });
+
+export const readCheck = (row: Stored.Check): CheckRecord => ({
+  ...readCheckFields(row),
+  replacedBy: row.replacedBy === undefined ? undefined : String(row.replacedBy),
+  ...readKept(row),
+});
+
+// What the copies in a release have too.
+
+const readPassageFields = (row: Stored.Passage | Stored.PassageCopy): PassageFields => ({
+  title: row.title,
+  voiceId: readId(row.voiceId),
+  position: { x: row.positionX, y: row.positionY },
+});
+
+function readOptionFields(row: Stored.PassageOption | Stored.PassageOptionCopy): OptionFields & Pick<OptionRecord, "passageId"> {
   return {
     passageId: String(row.passageId),
     place: row.place,
@@ -227,11 +246,10 @@ export function readOption(row: Stored.PassageOption): OptionRecord {
     mutations: row.mutations.map(readMutation),
     signals: row.signals.map(readSignal),
     toneTag: row.toneTag,
-    ...readKept(row),
   };
 }
 
-export function readCheck(row: Stored.Check): CheckRecord {
+function readCheckFields(row: Stored.Check | Stored.CheckCopy): CheckFields & Pick<CheckRecord, "owner"> {
   return {
     owner: row.passageOptionId === undefined
       ? { of: "passage", id: String(row.passageId) }
@@ -246,8 +264,6 @@ export function readCheck(row: Stored.Check): CheckRecord {
     successSignals: row.successSignals.map(readSignal),
     failureMutations: row.failureMutations.map(readMutation),
     failureSignals: row.failureSignals.map(readSignal),
-    replacedBy: row.replacedBy === undefined ? undefined : String(row.replacedBy),
-    ...readKept(row),
   };
 }
 
@@ -277,6 +293,53 @@ const readKept = (row: { created: Stored.UserEditEvent; updated?: Stored.UserEdi
   deleted: row.deleted !== undefined,
   changedBy: String((row.deleted ?? row.updated ?? row.created).by),
 });
+
+// ---- Releases ----
+
+/** What was copied for a release. It has only its own State Variables, as `withShared` adds the Game's. */
+export function readContent(stored: Stored.ConversationContent): ConversationGraph {
+  const { conversationId, name, identifier, entryPoint } = stored.conversation;
+  const texts = {
+    passage: new Map(stored.passages.map((each) => [String(each.passageId), each])),
+    option: new Map(stored.options.map((each) => [String(each.passageOptionId), each])),
+  };
+  const kept = { deleted: false };
+  const content = {
+    name,
+    entryPoint: String(entryPoint),
+    passages: new Map(stored.passages.map((row) =>
+      [String(row.passageId), { ...readPassageFields(row), createdAt: microseconds(row.createdAt), ...kept }])),
+    options: new Map(stored.options.map((row) => [String(row.passageOptionId), { ...readOptionFields(row), ...kept }])),
+    checks: new Map(stored.checks.map((row) => [String(row.checkId), { ...readCheckFields(row), ...kept }])),
+  };
+  const damaged = (of: "passage" | "option") =>
+    [...texts[of]].filter(([, each]) => each.damaged).map(([id]) => ({ of, id }));
+  return {
+    ...EMPTY_GRAPH,
+    ...createSceneReader()(content, (of, id) => texts[of].get(id)?.text ?? "", () => undefined),
+    id: String(conversationId),
+    identifier,
+    stateVariables: stored.stateVariables.map((row) =>
+      readStateVariable({ ...row, belongsTo: { tag: "Conversation", value: conversationId }, deleted: undefined }, new Set())),
+    damagedTexts: [...damaged("passage"), ...damaged("option")],
+  };
+}
+
+/** What all of a Game's Conversations share, deleted things included, and when each last changed. */
+export function readShared(voices: Iterable<Stored.GameVoice>, variables: Iterable<Stored.StateVariable>, serverUri: string): SharedDefinitions {
+  const milliseconds = (at: { microsSinceUnixEpoch: bigint }) => microseconds(at) / 1000;
+  const [storedVoices, storedVariables] = [[...voices], [...variables]];
+  const deletedVoices = new Set(storedVoices.filter(({ voice }) => voice.deleted).map(({ voice }) => String(voice.voiceId)));
+  return {
+    voices: storedVoices.map(({ voice }) => readVoice(voice, serverUri)),
+    stateVariables: storedVariables.map((row) => readStateVariable(row, deletedVoices)),
+    changedAt: {
+      voice: new Map(storedVoices.map(({ voice, changedAt }) => [String(voice.voiceId), milliseconds(changedAt)])),
+      stateVariable: new Map(storedVariables.map((row) =>
+        [String(row.stateVariableId), milliseconds((row.deleted ?? row.updated ?? row.created).at)])),
+    },
+  };
+}
 
 // ---- Edits ----
 

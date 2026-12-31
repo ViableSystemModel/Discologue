@@ -78,6 +78,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         id: `voice-${node.id}`,
         severity: "warning",
         nodeId: node.id,
+        about: voice && { of: "voice", id: voice.id },
         message: voice
           ? `Passage "${node.title}" uses the deleted Voice "${voice.name}".`
           : node.voiceId === null
@@ -145,6 +146,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
           ...at,
           id: `check-voice-${key}`,
           severity: "warning",
+          about: { of: "voice", id: check.voiceId },
           message: `Check "${check.name}" in "${node.title}" uses ${checkVoice ? `the deleted Voice "${checkVoice.name}"` : "a Voice that doesn't exist"}.`,
         });
       }
@@ -161,13 +163,13 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       }
 
       if (opt.condition) {
-        const condErrors = validateCondition(opt.condition, known);
-        condErrors.forEach((msg, idx) => {
+        validateCondition(opt.condition, known).forEach(({ message, variableId }, idx) => {
           diagnostics.push({
             ...at,
             id: `cond-${key}-${idx}`,
             severity: "error",
-            message: `In "${node.title}": ${msg}`,
+            about: variableId === undefined ? undefined : { of: "stateVariable", id: variableId },
+            message: `In "${node.title}": ${message}`,
           });
         });
       }
@@ -196,11 +198,13 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
           continue;
         }
         const variable = known.variables.get(mutation.variableId);
+        const about = { of: "stateVariable", id: mutation.variableId } as const;
         if (!variable || variable.deleted) {
           diagnostics.push({
             ...at,
             id: `undef-kv-${key}-${mutation.id}`,
             severity: "error",
+            about,
             message: variable
               ? `State Mutation in "${node.title}" uses the deleted State Variable "${variable.label}".`
               : `State Mutation in "${node.title}" uses a State Variable that doesn't exist.`,
@@ -212,6 +216,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
             ...at,
             id: `badop-kv-${key}-${mutation.id}`,
             severity: "error",
+            about,
             message: `Operator "${mutation.op}" is invalid for ${variable.type} variable "${variable.label}".`,
           });
         } else if (mutation.op !== "toggle" && !isValueValid(mutation.value, variable)) {
@@ -219,6 +224,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
             ...at,
             id: `badval-kv-${key}-${mutation.id}`,
             severity: "error",
+            about,
             message: `Value ${JSON.stringify(mutation.value)} does not match ${variable.type} variable "${variable.label}".`,
           });
         }

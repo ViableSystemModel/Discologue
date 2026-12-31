@@ -1,4 +1,6 @@
-import { guard, report } from "../errors/errors";
+import type { SharedDefinitions } from "../domain/releases";
+import type { ConversationGraph } from "../domain/schema";
+import { ExpectedError, guard, report } from "../errors/errors";
 import { DbConnection } from "../spacetime_bindings";
 import type {
   MyConversation,
@@ -6,8 +8,11 @@ import type {
   MyTeam,
   MyTeamInvite,
   MyTeamMember,
+  MyTeamRelease,
+  SinceLastRelease,
 } from "../spacetime_bindings/types";
 import { lostForGood, neverConnected, RECONNECT, reportConnection } from "./connection";
+import { readContent, readShared } from "./dialogue";
 import { sendProfile, type Profile } from "./profile";
 import type { Server } from "./server";
 
@@ -18,12 +23,26 @@ export type Workspace = {
   conversations: MyConversation[];
   members: MyTeamMember[];
   invites: MyTeamInvite[];
+  /** Of every Team in their Games. */
+  releases: MyTeamRelease[];
 };
 
-export const EMPTY_WORKSPACE: Workspace = { games: [], teams: [], conversations: [], members: [], invites: [] };
+export const EMPTY_WORKSPACE: Workspace = { games: [], teams: [], conversations: [], members: [], invites: [], releases: [] };
+
+/** A Conversation as a Team Release made now would have it, without what its Game shares. */
+export type Unreleased = { graph: ConversationGraph; sinceLastRelease: SinceLastRelease["tag"] };
 
 export type WorkspaceSession = {
   reducers: DbConnection["reducers"];
+  /** What a Team Release made now would have. Rejects for those who can't make one. */
+  previewTeamRelease: (teamId: bigint) => Promise<Unreleased[]>;
+  /**
+   * Conversations as they were released, by `conversationCopyId`, without what their Game shares.
+   * They never change. Any that the person may not read are missing.
+   */
+  readReleased: (conversationCopyIds: ReadonlyArray<bigint>) => Promise<Map<bigint, ConversationGraph>>;
+  /** Tells what a Game's Conversations share, now and whenever it changes, until it's stopped. One Game at a time. */
+  watchShared: (gameId: bigint, tell: (shared: SharedDefinitions) => void) => () => void;
   setProfile: (profile: Profile) => void;
   close: () => void;
 };
@@ -65,6 +84,7 @@ export function connectWorkspace(
         conn.db.listMyConversations,
         conn.db.listMyTeamMembers,
         conn.db.listMyTeamInvites,
+        conn.db.listTeamReleases,
       ];
       // One change can touch many rows, so tell the page once.
       const emit = () => {
@@ -80,6 +100,7 @@ export function connectWorkspace(
             conversations: [...conn.db.listMyConversations.iter()],
             members: [...conn.db.listMyTeamMembers.iter()],
             invites: [...conn.db.listMyTeamInvites.iter()],
+            releases: [...conn.db.listTeamReleases.iter()],
           });
         }));
       };
@@ -105,6 +126,7 @@ export function connectWorkspace(
           "SELECT * FROM list_my_conversations",
           "SELECT * FROM list_my_team_members",
           "SELECT * FROM list_my_team_invites",
+          "SELECT * FROM list_team_releases",
         ]);
     }))
     .onAutomaticReconnect(guard((conn) => {
@@ -125,8 +147,70 @@ export function connectWorkspace(
     }))
     .build();
 
+  const previewTeamRelease = async (teamId: bigint) => {
+    const answer = await connection.procedures.previewTeamRelease({ teamId });
+    if ("err" in answer) throw new ExpectedError(answer.err);
+    return answer.ok.map(({ content, sinceLastRelease }): Unreleased =>
+      ({ graph: readContent(content), sinceLastRelease: sinceLastRelease.tag }));
+  };
+
+  const readReleased = (conversationCopyIds: ReadonlyArray<bigint>) => new Promise<Map<bigint, ConversationGraph>>((resolve, reject) => {
+    if (conversationCopyIds.length === 0) return resolve(new Map());
+    const wanted = new Set(conversationCopyIds);
+    let read = false;
+    const subscription = connection
+      .subscriptionBuilder()
+      .onApplied(guard(() => {
+        if (read) return; // After a reconnect.
+        read = true;
+        const rows = [...connection.db.releasedConversation.iter()];
+        // They never change, so there's nothing to stay for.
+        subscription.unsubscribe();
+        resolve(new Map(rows
+          .filter(({ conversation }) => wanted.has(conversation.conversationCopyId))
+          .map((row) => [row.conversation.conversationCopyId, readContent(row)])));
+      }))
+      .onError(guard((ctx) => reject(ctx.event ?? new Error("The released Conversations couldn't be loaded."))))
+      .subscribe([...wanted].map((id) => `SELECT * FROM released_conversation(${id})`));
+  });
+
+  const watchShared: WorkspaceSession["watchShared"] = (gameId, tell) => {
+    const { gameVoices, gameStateVariables } = connection.db;
+    let stopped = false;
+    let applied = false;
+    let telling = false;
+    const tellSoon = () => {
+      if (telling) return;
+      telling = true;
+      queueMicrotask(guard(() => {
+        telling = false;
+        if (!stopped && applied) tell(readShared(gameVoices.iter(), gameStateVariables.iter(), target.uri));
+      }));
+    };
+    const subscription = connection
+      .subscriptionBuilder()
+      .onApplied(guard(() => { applied = true; tellSoon(); }))
+      .onError(guard((ctx) => report(ctx.event)))
+      .subscribe([`SELECT * FROM game_voices(${gameId})`, `SELECT * FROM game_state_variables(${gameId})`]);
+    for (const view of [gameVoices, gameStateVariables]) {
+      view.onInsert(tellSoon);
+      view.onDelete(tellSoon);
+    }
+    return () => {
+      stopped = true;
+      for (const view of [gameVoices, gameStateVariables]) {
+        view.removeOnInsert(tellSoon);
+        view.removeOnDelete(tellSoon);
+      }
+      if (!closed && !subscription.isEnded()) subscription.unsubscribe();
+    };
+  };
+
   return {
     reducers: connection.reducers,
+    previewTeamRelease,
+    readReleased,
+    watchShared,
     setProfile: (next) => {
       profile = next;
       if (connected && !closed) sendProfile(connection, next);

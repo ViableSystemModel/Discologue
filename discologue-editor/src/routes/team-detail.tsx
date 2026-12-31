@@ -7,6 +7,7 @@ import { PageShell } from "~/components/PageShell";
 import { ShareControl } from "~/components/ShareControl";
 import { SignedOutNotice } from "~/components/SignedOutNotice";
 import { ErrorNote, StatusNote } from "~/components/StatusNote";
+import { TeamReleases } from "~/components/TeamReleases";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
@@ -89,7 +90,7 @@ export default function TeamDetailPage() {
                   fallback={
                     <div class="flex flex-col gap-3">
                       <p class="text-sm text-bone-300">
-                        You aren’t on this Team, so you can’t open its Conversations.
+                        You aren’t on this Team, so you can’t open its Conversations. You can read what it has released.
                       </p>
                       <Show when={game()?.owned}>
                         <Button
@@ -117,6 +118,8 @@ export default function TeamDetailPage() {
                   </ConversationList>
                 </Show>
               </section>
+
+              <TeamReleases team={current()} workspace={workspace} />
 
               <Show when={current().canManage}>
                 <InviteSection teamId={current().teamId} workspace={workspace} />
@@ -150,6 +153,18 @@ function MemberSection(props: { members: MyTeamMember[]; canManage: boolean; wor
     if (!worked) select.value = member.role.tag;
   };
 
+  const changeRelease = async (member: MyTeamMember, box: HTMLInputElement) => {
+    const canRelease = box.checked;
+    const worked = await task.run(
+      () =>
+        props.workspace.run((server) =>
+          server.setTeamMemberCanRelease({ teamId: member.teamId, memberUserId: member.userId, canRelease }),
+        ),
+      `${member.label} ${canRelease ? "may make Team Releases now" : "may no longer make Team Releases"}.`,
+    );
+    if (!worked) box.checked = member.canRelease;
+  };
+
   const remove = (member: MyTeamMember) => {
     const question = member.isMe
       ? "Leave this Team? You’ll lose access to its Conversations."
@@ -175,14 +190,37 @@ function MemberSection(props: { members: MyTeamMember[]; canManage: boolean; wor
         <ul class="flex flex-col gap-2">
           <For each={props.members} keyed={(member) => member.userId}>
             {(member) => (
-              <li class="flex items-center justify-between gap-3 rounded-[2px] border border-bone-300/15 bg-ink-950/70 px-4 py-2.5">
+              <li class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[2px] border border-bone-300/15 bg-ink-950/70 px-4 py-2.5">
                 <p class="min-w-0 truncate text-sm text-bone-100">
                   {member().label}
                   <Show when={member().isMe}>
                     <span class="ml-2 font-mono text-xs text-bone-400">you</span>
                   </Show>
                 </p>
-                <div class="flex shrink-0 items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Show
+                    when={props.canManage}
+                    fallback={
+                      <Show when={member().canRelease}>
+                        <span class="font-mono text-xs text-bone-400">May release</span>
+                      </Show>
+                    }
+                  >
+                    <label
+                      class="flex h-8 items-center gap-1.5 font-mono text-xs text-bone-300"
+                      title={member().role.tag === "Owner" ? "A Team’s owners always may" : undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`${member().label} may make Team Releases`}
+                        checked={member().canRelease}
+                        disabled={member().role.tag === "Owner" || !props.workspace.ready() || task.busy()}
+                        onChange={(e) => void changeRelease(member(), e.currentTarget)}
+                        class="accent-brass-400"
+                      />
+                      May release
+                    </label>
+                  </Show>
                   <Show
                     when={props.canManage}
                     fallback={

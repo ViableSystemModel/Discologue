@@ -212,6 +212,8 @@ export interface GraphDiagnostic {
   nodeId?: string;
   optionId?: string;
   message: string;
+  /** The Voice or State Variable that doesn't fit, when that's what it is about. */
+  about?: { of: "voice" | "stateVariable"; id: string };
 }
 
 export const STATE_SCOPE_META: Record<

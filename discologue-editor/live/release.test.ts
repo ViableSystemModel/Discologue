@@ -1,0 +1,73 @@
+import { expect, test } from "vitest";
+import type { SharedDefinitions } from "../src/domain/releases";
+import { newStoredId } from "../src/domain/schema";
+import { joinTeam, openEditor, signIn, startGame, waitFor } from "./people";
+
+test("everyone on the Game can read what a Team released, exactly as it was", async () => {
+  const [rhea, silas, thea] = [await signIn("Rhea"), await signIn("Silas"), await signIn("Thea")];
+  const { teamId, conversationId } = await startGame(rhea);
+  const { gameId } = rhea.view.data.games[0];
+  await rhea.ask.createTeam({ gameId, name: "Others" });
+  const others = await waitFor(() => {
+    const team = rhea.view.data.teams.find((each) => each.name === "Others");
+    expect(team).toBeDefined();
+    return team!;
+  });
+  await rhea.ask.joinTeam({ teamId: others.teamId });
+  await joinTeam(rhea, others.teamId, silas);
+  await waitFor(() => expect(silas.view.data.teams).toHaveLength(2));
+
+  const editor = openEditor(rhea, conversationId);
+  await waitFor(() => expect(editor.passages()).toHaveLength(1));
+  const mara = (await editor.createVoice({ name: "Mara", color: "#e6bb62" }))!;
+  await editor.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId: mara, defaultValue: 1 });
+  await editor.createStateVariable({ name: "mood", type: "enum", scope: "conversation", defaultValue: "calm", enumValues: ["calm", "tense"] });
+  await waitFor(() => expect(editor.open().graph.stateVariables).toHaveLength(2));
+  const [trust, mood] = ["trust", "mood"].map((name) => editor.open().graph.stateVariables.find((each) => each.name === name)!.id);
+  const [{ id }] = editor.passages();
+  const outcome = { mutations: [], signals: [] };
+  editor.setPassage(id, {
+    title: "Pier", voiceId: mara, text: "Fog. 🌊",
+    check: { id: newStoredId(), name: "steady", passive: true, voiceId: mara, difficulty: 8, success: outcome, failure: outcome, failureTargetId: null },
+    options: [{
+      id: newStoredId(), text: "Wait.", targetId: id, toneTag: "Calm", signals: [{ id: "s", name: "fog", fields: [{ name: "level", value: 2 }] }],
+      condition: { kind: "compare", variableId: mood, op: "eq", value: "tense" },
+      mutations: [{ id: "m", variableId: trust, op: "increment", value: 1 }],
+    }],
+  });
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Fog. 🌊" }] } }));
+  const written = editor.open().graph;
+  const asReleased = {
+    ...written, subtitle: "", voices: [], stateVariables: written.stateVariables.filter(({ scope }) => scope === "conversation"),
+  };
+
+  expect(await rhea.session.previewTeamRelease(teamId)).toEqual([{ graph: asReleased, sinceLastRelease: "New" }]);
+  await expect(silas.session.previewTeamRelease(teamId)).rejects.toThrow("can't make its releases");
+  await expect(silas.ask.makeTeamRelease({ teamId, name: undefined, notes: undefined })).rejects.toThrow("can't make its releases");
+  await rhea.ask.makeTeamRelease({ teamId, name: "Slice", notes: undefined });
+  expect(await rhea.session.previewTeamRelease(teamId)).toMatchObject([{ sinceLastRelease: "Unchanged" }]);
+  editor.setText(id, "Clear skies.");
+  // Told on the next tick, so it may still say that everything is saved.
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Clear skies." }] } }));
+  expect(await rhea.session.previewTeamRelease(teamId)).toMatchObject([{ sinceLastRelease: "Changed" }]);
+
+  // Silas has no Access to the Conversation, and Thea isn't on the Game.
+  await waitFor(() => expect(silas.view.data.releases).toMatchObject([{ number: 1, name: "Slice", madeBy: "Rhea", conversations: [{ name: "Dockside" }] }]));
+  expect(silas.view.data.conversations).toEqual([]);
+  const [{ conversationCopyId }] = silas.view.data.releases[0].conversations;
+  for (const _ of ["once", "and again"]) {
+    expect(await silas.session.readReleased([conversationCopyId])).toEqual(new Map([[conversationCopyId, asReleased]]));
+  }
+  expect(thea.view.data.releases).toEqual([]);
+  expect(await thea.session.readReleased([conversationCopyId])).toEqual(new Map());
+
+  // What the Game shares stays live.
+  let shared: SharedDefinitions | undefined;
+  const stop = silas.session.watchShared(gameId, (now) => (shared = now));
+  await waitFor(() => expect(shared).toMatchObject({ voices: [{ id: mara, deleted: undefined }], stateVariables: [{ id: trust, deleted: undefined }] }));
+  await editor.deleteVoice(mara);
+  await waitFor(() => expect(shared).toMatchObject({ voices: [{ id: mara, deleted: true }], stateVariables: [{ id: trust, deleted: "voice" }] }));
+  const madeAt = Number(silas.view.data.releases[0].madeAt.microsSinceUnixEpoch) / 1000;
+  expect(shared!.changedAt.voice.get(mara)).toBeGreaterThan(madeAt);
+  stop();
+});

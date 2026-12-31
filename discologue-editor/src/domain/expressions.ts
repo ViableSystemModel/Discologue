@@ -242,7 +242,7 @@ export type Verdict = {
 
 /** Says why a Condition isn't met. */
 export const explainUnmet = (expr: ConditionExpr, verdict: Verdict, facts: Facts, known: References): string =>
-  findObstacles(expr, known)[0] ?? whyUnmet(expr, verdict, facts, known);
+  findObstacles(expr, known)[0]?.message ?? whyUnmet(expr, verdict, facts, known);
 
 /** Only for a Condition without obstacles. */
 function whyUnmet(expr: ConditionExpr, { rules }: Verdict, facts: Facts, known: References): string {
@@ -266,39 +266,46 @@ function whyUnmet(expr: ConditionExpr, { rules }: Verdict, facts: Facts, known: 
 export const outcomeOf = (succeeded: boolean | undefined): CheckOutcome =>
   succeeded === undefined ? "notAttempted" : succeeded ? "succeeded" : "failed";
 
+export type ConditionProblem = {
+  readonly message: string;
+  /** The State Variable that doesn't fit, when there is one. */
+  readonly variableId?: string;
+};
+
 /** What keeps a Condition from being worked out at all. */
-function findObstacles(expr: ConditionExpr, known: References): string[] {
+function findObstacles(expr: ConditionExpr, known: References): ConditionProblem[] {
   if (expr.kind === "group") return expr.rules.flatMap((rule) => findObstacles(rule, known));
   if (expr.kind === "check") {
     const check = known.checks.get(expr.checkId);
-    if (!check) return ["Condition uses a Check that doesn't exist."];
-    return check.deleted ? [`Condition uses the deleted Check "${check.name}".`] : [];
+    if (!check) return [{ message: "Condition uses a Check that doesn't exist." }];
+    return check.deleted ? [{ message: `Condition uses the deleted Check "${check.name}".` }] : [];
   }
-  if (expr.variableId === null) return ["Condition rule is missing a State Variable."];
-  const variable = known.variables.get(expr.variableId);
-  if (!variable) return ["Condition uses a State Variable that doesn't exist."];
-  if (variable.deleted) return [`Condition uses the deleted State Variable "${variable.label}".`];
+  const { variableId } = expr;
+  if (variableId === null) return [{ message: "Condition rule is missing a State Variable." }];
+  const variable = known.variables.get(variableId);
+  if (!variable) return [{ message: "Condition uses a State Variable that doesn't exist." }];
+  if (variable.deleted) return [{ message: `Condition uses the deleted State Variable "${variable.label}".`, variableId }];
   if (!getAllowedCompareOps(variable.type).includes(expr.op)) {
-    return [`Operator "${COMPARE_OP_LABELS[expr.op]}" is not valid for ${variable.type} variable "${variable.label}".`];
+    return [{ message: `Operator "${COMPARE_OP_LABELS[expr.op]}" is not valid for ${variable.type} variable "${variable.label}".`, variableId }];
   }
   if (!isValueValid(expr.value, { type: variable.type === "enum" ? "string" : variable.type })) {
-    return [`Condition value ${formatLiteral(expr.value)} does not match ${variable.type} variable "${variable.label}".`];
+    return [{ message: `Condition value ${formatLiteral(expr.value)} does not match ${variable.type} variable "${variable.label}".`, variableId }];
   }
   return [];
 }
 
 /** Everything someone should fix in a Condition. */
-export function validateCondition(expr: ConditionExpr, known: References): string[] {
+export function validateCondition(expr: ConditionExpr, known: References): ConditionProblem[] {
   return [...findObstacles(expr, known), ...findRemovedEnumValues(expr, known.variables)];
 }
 
 /** These can still be worked out: a State Variable never has a value that was removed from it. */
-function findRemovedEnumValues(expr: ConditionExpr, variables: VariableMap): string[] {
+function findRemovedEnumValues(expr: ConditionExpr, variables: VariableMap): ConditionProblem[] {
   if (expr.kind === "group") return expr.rules.flatMap((rule) => findRemovedEnumValues(rule, variables));
   if (expr.kind === "check") return [];
   const variable = expr.variableId === null ? undefined : variables.get(expr.variableId);
   if (variable?.type !== "enum" || variable.deleted || isValueValid(expr.value, variable)) return [];
-  return [`"${variable.label}" can no longer be ${formatLiteral(expr.value)}, which a Condition compares it to.`];
+  return [{ message: `"${variable.label}" can no longer be ${formatLiteral(expr.value)}, which a Condition compares it to.`, variableId: variable.id }];
 }
 
 /** The State Variables a Condition refers to. */
