@@ -8,13 +8,13 @@ Discologue is a dialogue scene editor for developing Disco-like games in Godot. 
 Anyone who uses Discologue to create or work on a game, including solo developers and members of a **Team**.
 
 **Team**:
-A group of **Developers** working on exactly one **Game**. A Game may be developed by multiple Teams, each organizing its own work and release cadence. A Team owns **Conversations**, and joining a Team is the only way a Developer gains **Access** to them. Each member has either Read or Write; a Team's owners also manage its members, and always have Write. Account limits are planned product behavior.
+A group of **Developers** working on exactly one **Game**. A Game may be developed by multiple Teams, each organizing its own work and release cadence. A Team owns **Conversations**, and joining a Team is the only way a Developer gains **Access** to them. Each member has either Read or Write; a Team's owners also manage its members, and always have Write and may make **Team Releases**. Account limits are planned product behavior.
 
 **Game**:
 A video game project developed with Godot. A Game has one or more **Teams** in Discologue and one owner, who creates its Teams. Owning a Game doesn't by itself give **Access** to its **Conversations**, but the owner may join any of its Teams.
 
 **Access**:
-What a **Developer** may do in a **Conversation**, gained by belonging to a **Team** that owns it or that it is **Shared** with: Read or Write. Write includes Read. A Developer who can reach a Conversation through several Teams has the highest Access any of them gives. Read allows following others' work live; anything other Developers would see, including one's own cursor, requires Write.
+What a **Developer** may do in a **Conversation**, gained by belonging to a **Team** that owns it or that it is **Shared** with: Read or Write. Write includes Read. A Developer who can reach a Conversation through several Teams has the highest Access any of them gives. Read allows following others' work live; anything other Developers would see, including one's own cursor, requires Write. Without Access, a Developer on another of the Game's Teams still gets what a **Team Release** has of a Conversation, but can't open it in the editor.
 _Avoid_: permission
 
 **Shared**:
@@ -79,8 +79,19 @@ A short label on a **Response Option** hinting at its skill or tone. It is only 
 The **Passage** where a **Conversation** begins. Every Conversation has one, so it can't be deleted until another Passage is chosen as the Entry Point.
 _Avoid_: start node
 
+**Team Release**:
+An unchanging copy of every **Conversation** a **Team** owns, as they were when it was made. Making one lets everyone on the **Game's** Teams, and the Game's owner, read those Conversations as they were then. The Team's owners may make them, and so may members they allow, whatever their **Access**. It has a number, counted per Team, may have a name and notes, and says who made it and when. It has no **Voices**, global or character-scoped **State Variables**, or **Identifiers** of its own: the Game has a single version of those, and a Team Release that no longer fits them is flagged for attention.
+_Avoid_: version, build, publish
+
+**Game Release**:
+An unchanging copy of a whole **Game** that a developer can **Pull**: one **Team Release** from each **Team** it includes, with the Game's **Voices**, **State Variables** and **Identifiers** as they were when it was made. Later changes to those don't reach it. Everyone on the Game's Teams, and its owner, gets the same from it, whatever their **Access**. The Game's owner may make them, and so may others on its Teams whom the owner allows. It has a number, counted per Game, may have a name and notes, and says who made it and when.
+_Avoid_: version, build, publish
+
+**Latest**:
+What a **Pull** gets when no **Game Release** is chosen: the **Conversations** the **Developer** has **Access** to as they are at that moment, and any others from the newest **Team Release** of the Team that owns them. It always exists, nobody makes it, and it can differ between Developers.
+
 **Pull**:
-Copying a **Game**, as it is in Discologue at that moment, into its Godot project as files. A **Developer** does it from the Godot editor, and gets the **Conversations** they have **Access** to. The game plays from these files, and never connects to Discologue itself.
+Copying a **Game** from Discologue into its Godot project as files, either a **Game Release** or **Latest**. A **Developer** does it from the Godot editor. The game plays from these files, and never connects to Discologue itself.
 _Avoid_: sync, import
 
 **CRDT-based real-time collaboration**:
