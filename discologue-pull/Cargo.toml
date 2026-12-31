@@ -5,8 +5,8 @@ edition = "2024"
 
 [dependencies]
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 discologue-rules = { path = "../discologue-rules" }
-discologue-text = { path = "../discologue-text" }
 getrandom = "0.4"
 # Only to build OpenSSL into the plugin, so that nobody needs to have the right one.
 native-tls = { version = "0.2", features = ["vendored"] }

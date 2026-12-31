@@ -200,6 +200,7 @@ impl World {
         let view = self.view(person);
         assert!(open_conversation(&view, scene.conversation).is_none());
         assert!(list_my_conversations(&view).iter().all(|listed| listed.conversation_id != scene.conversation));
+        assert!(conversation_content(&view, scene.conversation).is_none());
         assert!(conversation_passages(&view, scene.conversation).is_empty());
         assert!(conversation_passage_options(&view, scene.conversation).is_empty());
         assert!(conversation_checks(&view, scene.conversation).is_empty());
@@ -1539,6 +1540,21 @@ fn a_release_tells_that_an_identifier_changed_since() {
     let after = released();
     assert_eq!((&*after.identifier, after.current_identifier.as_deref()), ("dockside", Some("pier")));
     assert!(after.identified_at.is_some());
+}
+
+#[test]
+fn a_pull_gets_what_a_release_would_have_with_access() {
+    let (world, scene) = World::new();
+    world.edit(OLA, &scene, writes(&scene, WRITES_A)).unwrap();
+    let now = |person| conversation_content(&world.view(person), scene.conversation);
+    let content = now(OLA).unwrap();
+    assert!(!content.passages.is_empty());
+    assert_eq!(vec![content.clone()], world.preview(OLA, scene.team).unwrap().into_iter().map(|each| each.content).collect::<Vec<_>>());
+    world.release(OLA, scene.team).unwrap();
+    assert_eq!(world.released(OLA, &world.releases(OLA)[0])[0].conversation.changed_at, content.conversation.changed_at);
+    // A release being readable doesn't make what's written since readable too.
+    world.join(ANA, world.add_team(scene.game, "Other"), Read);
+    assert_eq!([now(ANA), now(STRANGER)], [None, None]);
 }
 
 #[test]

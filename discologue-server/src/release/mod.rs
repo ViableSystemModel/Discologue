@@ -3,8 +3,10 @@
 mod game;
 mod team;
 
-pub use game::*;
-pub use team::*;
+pub use game::{forget_releaser_without_team, is_portrait_released};
+
+#[cfg(test)]
+pub use {game::*, team::*};
 
 use crate::helpers::optional_text;
 

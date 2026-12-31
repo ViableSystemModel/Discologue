@@ -1,164 +1,295 @@
 use std::cell::Cell;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use discologue_rules::{Conversation, Scope, SharedDefinitions};
-use spacetimedb_sdk::{DbContext, Table};
+use chrono::{DateTime, Local};
+use discologue_rules::{Conversation, SharedDefinitions};
+use spacetimedb_sdk::{DbContext, Table, Timestamp};
 
 use crate::spacetime_bindings::*;
-use crate::{Server, convert, http};
+use crate::{GameChoice, Server, Source, TeamReleaseUsed, convert, http};
 
 /// For any one step.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// A Game Release to choose.
 #[derive(Clone, Debug, PartialEq)]
-pub struct GameChoice {
+pub struct ReleaseChoice {
     pub id: String,
-    pub name: String,
+    pub number: u32,
+    pub name: Option<String>,
+    pub made_by: String,
+    pub made_at: DateTime<Local>,
 }
 
 /// Everything there is to write.
 #[derive(Debug)]
 pub struct Pulled {
+    pub source: Source,
+    /// Those that Latest has Conversations from.
+    pub team_releases: Vec<TeamReleaseUsed>,
     pub shared: SharedDefinitions,
-    /// Those the person has Access to.
-    pub conversations: Vec<Conversation>,
+    pub conversations: Vec<PulledConversation>,
     /// By file name, from the folder that everything goes in.
     pub portraits: BTreeMap<String, Vec<u8>>,
+    /// What else there is to choose, newest first.
+    pub releases: Vec<ReleaseChoice>,
+}
+
+#[derive(Clone, Debug)]
+pub struct PulledConversation {
+    pub content: Conversation,
+    /// The last time that anything in it was.
+    pub changed_at: Timestamp,
+    /// Someone with Access may have Pulled what's newer. That's so for a Team Release in Latest.
+    pub may_be_outdated: bool,
 }
 
 /// The Games someone owns or has a Team in.
 pub fn list_games(server: &Server, token: &str, cancelled: &AtomicBool) -> Result<Vec<GameChoice>, String> {
     let connection = Connection::open(server, token, cancelled)?;
     connection.load(&["SELECT * FROM list_my_games".to_string()])?;
-    let mut games = connection.rows(|db| db.list_my_games().iter().collect());
-    games.sort_by_key(|game: &MyGame| (game.name.to_lowercase(), game.game_id));
+    let mut games: Vec<MyGame> = connection.db().list_my_games().iter().collect();
+    games.sort_by_key(|game| (game.name.to_lowercase(), game.game_id));
     Ok(games.into_iter().map(|game| GameChoice { id: game.game_id.to_string(), name: game.name }).collect())
 }
 
-/// The whole Game as it is at one moment.
-pub fn pull(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool) -> Result<Pulled, String> {
+/// The Game Releases of a Game, newest first.
+pub fn list_releases(server: &Server, token: &str, game_id: &str, cancelled: &AtomicBool) -> Result<Vec<ReleaseChoice>, String> {
     let connection = Connection::open(server, token, cancelled)?;
-    connection.load(&["SELECT * FROM list_my_games".to_string(), "SELECT * FROM list_my_conversations".to_string()])?;
-    let game = connection.db().list_my_games().iter().find(|game| game.game_id.to_string() == game_id);
-    let Some(game) = game else {
-        return Err("This project's Game doesn't exist in Discologue, or you're not on any of its Teams.".to_string());
-    };
+    connection.load(&["SELECT * FROM list_my_games".to_string(), "SELECT * FROM list_game_releases".to_string()])?;
+    let game = connection.game(game_id)?;
+    Ok(connection.releases(game.game_id))
+}
 
-    // What was loaded stays up to date, so once nothing is missing, all of it is from one moment.
-    let mut asked = HashSet::new();
-    let (conversations, passages) = loop {
-        let conversations: Vec<MyConversation> =
-            connection.rows(|db| db.list_my_conversations().iter().filter(|each| each.game_id == game.game_id).collect());
-        let passages: Vec<Passage> =
-            connection.rows(|db| db.conversation_passages().iter().filter(|each| each.deleted.is_none()).collect());
-        let views = [
-            "conversation_passages",
-            "conversation_passage_options",
-            "conversation_checks",
-            "conversation_voices",
-            "conversation_state_variables",
-        ];
-        let of_conversations = conversations
-            .iter()
-            .flat_map(|each| views.map(|view| format!("SELECT * FROM {view}({})", each.conversation_id)));
-        let of_passages = passages.iter().map(|each| format!("SELECT * FROM passage_text({})", each.passage_id));
-        let missing: Vec<String> = of_conversations.chain(of_passages).filter(|query| asked.insert(query.clone())).collect();
-        if missing.is_empty() {
-            break (conversations, passages);
-        }
-        connection.load(&missing)?;
+/// A whole Game: a Game Release, or Latest as it is at one moment.
+pub fn pull(server: &Server, token: &str, game_id: &str, release_id: Option<&str>, cancelled: &AtomicBool) -> Result<Pulled, String> {
+    let connection = Connection::open(server, token, cancelled)?;
+    connection.load(&["SELECT * FROM list_my_games".to_string(), "SELECT * FROM list_game_releases".to_string()])?;
+    let game = connection.game(game_id)?;
+    let Content { source, team_releases, conversations, voices, state_variables } = match release_id {
+        None => connection.latest(&game)?,
+        Some(id) => connection.release(&game, id)?,
     };
-    if conversations.is_empty() {
-        return Err(format!("There are no Conversations in \"{}\" that you have Access to.", game.name));
-    }
-
-    let mut texts = Texts::default();
-    connection.db().passage_text().iter().for_each(|row| texts.receive(row));
-    let mut options: HashMap<u64, Vec<PassageOption>> = HashMap::new();
-    for option in connection.db().conversation_passage_options().iter().filter(|option| option.deleted.is_none()) {
-        options.entry(option.passage_id).or_default().push(option);
-    }
-    // By the Passage, and by the Response Option when it isn't the Passage's own.
-    let mut checks: HashMap<(u64, Option<u64>), Check> = connection
-        .db()
-        .conversation_checks()
-        .iter()
-        .filter(|check| check.deleted.is_none())
-        .map(|check| ((check.passage_id, check.passage_option_id), check))
-        .collect();
-    // In an order that stays the same, so that only what writers changed shows up as changed.
-    let mut passages_by_conversation: HashMap<u64, Vec<Passage>> = HashMap::new();
-    for passage in passages {
-        passages_by_conversation.entry(passage.conversation_id).or_default().push(passage);
-    }
-    let voices: BTreeMap<u64, ConversationVoice> =
-        connection.db().conversation_voices().iter().map(|voice| (voice.voice_id, voice)).collect();
-    let variables: BTreeMap<u64, StateVariable> = connection
-        .db()
-        .conversation_state_variables()
-        .iter()
-        .filter(|variable| variable.deleted.is_none())
-        .filter(|variable| match variable.belongs_to {
-            StateVariableOwner::Voice(voice) => voices.get(&voice).is_some_and(|voice| !voice.deleted),
-            StateVariableOwner::Game | StateVariableOwner::Conversation(_) => true,
-        })
-        .map(|variable| (variable.state_variable_id, variable))
-        .collect();
+    let releases = connection.releases(game.game_id);
     connection.close();
 
-    let mut pulled = vec![];
-    for conversation in conversations {
-        let id = conversation.conversation_id;
-        let mut own = passages_by_conversation.remove(&id).unwrap_or_default();
-        own.sort_by_key(|passage| (passage.created.at, passage.passage_id));
-        let passages = own.into_iter().map(|passage| {
-            let title = passage.title.clone();
-            let damaged = |whose: &str| {
-                format!("The text of {whose}\"{title}\" is damaged. Look it over and edit it in Discologue, then pull again.")
-            };
-            let mut own = options.remove(&passage.passage_id).unwrap_or_default();
-            own.sort_by(|one, other| {
-                one.place.total_cmp(&other.place).then(one.passage_option_id.cmp(&other.passage_option_id))
-            });
-            let own = own.into_iter().map(|option| {
-                let text = texts.read(option.passage_id, Some(option.passage_option_id));
-                let text = text.ok_or_else(|| damaged("a Response Option in "))?;
-                let check = checks.remove(&(option.passage_id, Some(option.passage_option_id)));
-                Ok(convert::option(option, text, check))
-            });
-            let own = own.collect::<Result<_, String>>()?;
-            let text = texts.read(passage.passage_id, None).ok_or_else(|| damaged(""))?;
-            let check = checks.remove(&(passage.passage_id, None));
-            Ok(convert::passage(passage, text, own, check))
-        });
-        let passages = passages.collect::<Result<_, String>>();
-        let passages = passages.map_err(|error| format!("Can't read the Conversation \"{}\". {error}", conversation.name))?;
-        let own_variables = variables.values().filter(|each| each.belongs_to == StateVariableOwner::Conversation(id));
-        pulled.push(Conversation {
-            id: id.to_string(),
-            title: conversation.name,
-            identifier: conversation.identifier,
-            start_node_id: conversation.entry_point.to_string(),
-            state_variables: own_variables.cloned().map(convert::variable).collect(),
-            voices: vec![],
-            passages,
-        });
-    }
-    pulled.sort_by_key(|conversation| conversation.identifier.to_lowercase());
-
     // Deleted Voices only while a Passage or a Check still has one, as the player sees it.
-    let passages = pulled.iter().flat_map(|each| &each.passages).map(|passage| &passage.voice_id);
+    let contents = || conversations.iter().map(|each| &each.content);
+    let passages = contents().flat_map(|each| &each.passages).map(|passage| &passage.voice_id);
     let used: HashSet<&str> =
-        passages.chain(pulled.iter().flat_map(Conversation::checks).map(|check| &check.voice_id)).flatten().map(String::as_str).collect();
-    let voices = voices.into_values().filter(|voice| !voice.deleted || used.contains(voice.voice_id.to_string().as_str()));
+        passages.chain(contents().flat_map(Conversation::checks).map(|check| &check.voice_id)).flatten().map(String::as_str).collect();
+    let voices = voices.into_iter().filter(|voice| !voice.deleted || used.contains(voice.voice_id.to_string().as_str()));
     let (voices, portraits) = with_portraits(server, voices.collect(), cancelled)?;
-    let shared = variables.into_values().map(convert::variable).filter(|variable| variable.scope != Scope::Conversation);
-    let shared = SharedDefinitions { id: game_id.to_string(), name: game.name, state_variables: shared.collect(), voices };
-    Ok(Pulled { shared, conversations: pulled, portraits })
+    let shared = SharedDefinitions { id: game.game_id.to_string(), name: game.name, state_variables, voices };
+    Ok(Pulled { source, team_releases, shared, conversations, portraits, releases })
+}
+
+/// What a Pull gets, before it looks at portraits.
+struct Content {
+    source: Source,
+    team_releases: Vec<TeamReleaseUsed>,
+    conversations: Vec<PulledConversation>,
+    voices: Vec<ConversationVoice>,
+    state_variables: Vec<discologue_rules::StateVariable>,
+}
+
+/// A Conversation from a release, by the id of its copy, and what game code calls it.
+struct Copy {
+    id: u64,
+    identifier: String,
+}
+
+/// What Latest has at some moment.
+struct Latest {
+    /// With Access, as they are now.
+    live: Vec<MyConversation>,
+    /// The others.
+    released: Vec<Copy>,
+    team_releases: Vec<TeamReleaseUsed>,
+}
+
+impl Connection<'_> {
+    fn game(&self, game_id: &str) -> Result<MyGame, String> {
+        let game = self.db().list_my_games().iter().find(|game| game.game_id.to_string() == game_id);
+        game.ok_or_else(|| "This project's Game doesn't exist in Discologue, or you're not on any of its Teams.".to_string())
+    }
+
+    fn releases(&self, game_id: u64) -> Vec<ReleaseChoice> {
+        let mut releases: Vec<_> = self.db().list_game_releases().iter().filter(|release| release.game_id == game_id).collect();
+        releases.sort_by_key(|release| Reverse(release.number));
+        let releases = releases.into_iter().map(|release| ReleaseChoice {
+            id: release.game_release_id.to_string(),
+            number: release.number,
+            name: release.name,
+            made_by: release.made_by,
+            made_at: DateTime::from(release.made_at.to_system_time()),
+        });
+        releases.collect()
+    }
+
+    fn release(&self, game: &MyGame, release_id: &str) -> Result<Content, String> {
+        let release = self
+            .db()
+            .list_game_releases()
+            .iter()
+            .find(|release| release.game_id == game.game_id && release.game_release_id.to_string() == release_id)
+            .ok_or_else(|| format!("\"{}\" doesn't have the Game Release that this project is on. Choose another.", game.name))?;
+        let copies: Vec<_> = release
+            .conversations
+            .iter()
+            .map(|each| Copy { id: each.conversation_copy_id, identifier: each.identifier.clone() })
+            .collect();
+        let mut queries: Vec<_> = copies.iter().map(Copy::query).collect();
+        queries.push(format!("SELECT * FROM released_definitions({})", release.game_release_id));
+        self.load(&queries)?;
+        let definitions = self.db().released_definitions().iter().next().ok_or(INCOMPLETE)?;
+        Ok(Content {
+            source: Source::GameRelease { id: release.game_release_id.to_string(), number: release.number },
+            team_releases: vec![],
+            conversations: in_order(self.copied(copies, false)?),
+            voices: definitions.voices,
+            state_variables: definitions.state_variables.into_iter().map(convert::released_variable).collect(),
+        })
+    }
+
+    fn latest(&self, game: &MyGame) -> Result<Content, String> {
+        self.load(&[
+            "SELECT * FROM list_my_conversations".to_string(),
+            "SELECT * FROM list_my_teams".to_string(),
+            "SELECT * FROM list_team_releases".to_string(),
+            format!("SELECT * FROM game_voices({})", game.game_id),
+            format!("SELECT * FROM game_state_variables({})", game.game_id),
+        ])?;
+        // What was loaded stays up to date, so once nothing is missing, all of it is from one moment.
+        let mut asked = HashSet::new();
+        let Latest { live, released, team_releases } = loop {
+            let latest = self.latest_now(game.game_id);
+            let live = latest.live.iter().map(|each| format!("SELECT * FROM conversation_content({})", each.conversation_id));
+            let queries = live.chain(latest.released.iter().map(Copy::query));
+            let missing: Vec<_> = queries.filter(|query| asked.insert(query.clone())).collect();
+            if missing.is_empty() {
+                break latest;
+            }
+            self.load(&missing)?;
+        };
+        if live.is_empty() && released.is_empty() {
+            return Err(format!(
+                "There's nothing in \"{}\" to Pull yet: no Conversations that you have Access to, and no Team Releases with others.",
+                game.name
+            ));
+        }
+
+        let mut contents: HashMap<u64, ConversationContent> =
+            self.db().conversation_content().iter().map(|row| (row.conversation.conversation_id, row)).collect();
+        let mut conversations = self.copied(released, true)?;
+        for conversation in live {
+            let content = contents.remove(&conversation.conversation_id).ok_or(INCOMPLETE)?;
+            if let Some(whose) = damaged(&content) {
+                return Err(format!(
+                    "Can't read the Conversation \"{}\". The text of {whose} is damaged. Look it over and edit it in Discologue, then pull again.",
+                    conversation.name
+                ));
+            }
+            conversations.push(PulledConversation {
+                changed_at: content.conversation.changed_at,
+                content: convert::conversation(content, conversation.identifier),
+                may_be_outdated: false,
+            });
+        }
+
+        let voices: BTreeMap<u64, ConversationVoice> =
+            self.db().game_voices().iter().map(|row| (row.voice.voice_id, row.voice)).collect();
+        let mut variables: Vec<StateVariable> = self
+            .db()
+            .game_state_variables()
+            .iter()
+            .filter(|variable| variable.deleted.is_none())
+            .filter(|variable| match variable.belongs_to {
+                StateVariableOwner::Voice(voice) => voices.get(&voice).is_some_and(|voice| !voice.deleted),
+                StateVariableOwner::Game | StateVariableOwner::Conversation(_) => true,
+            })
+            .collect();
+        variables.sort_by_key(|variable| variable.state_variable_id);
+        Ok(Content {
+            source: Source::Latest,
+            team_releases,
+            conversations: in_order(conversations),
+            voices: voices.into_values().collect(),
+            state_variables: variables.into_iter().map(convert::variable).collect(),
+        })
+    }
+
+    fn latest_now(&self, game_id: u64) -> Latest {
+        let db = self.db();
+        let live: Vec<MyConversation> = db.list_my_conversations().iter().filter(|each| each.game_id == game_id).collect();
+        let accessible: HashSet<u64> = live.iter().map(|each| each.conversation_id).collect();
+        let teams: BTreeMap<u64, MyTeam> =
+            db.list_my_teams().iter().filter(|team| team.game_id == game_id).map(|team| (team.team_id, team)).collect();
+        let mut newest: BTreeMap<u64, MyTeamRelease> = BTreeMap::new();
+        for release in db.list_team_releases().iter().filter(|release| teams.contains_key(&release.team_id)) {
+            if newest.get(&release.team_id).is_none_or(|known| known.number < release.number) {
+                newest.insert(release.team_id, release);
+            }
+        }
+        let (mut released, mut team_releases) = (vec![], vec![]);
+        for (team_id, mut release) in newest {
+            release.conversations.retain(|each| !accessible.contains(&each.conversation_id));
+            if release.conversations.is_empty() {
+                continue;
+            }
+            team_releases.push(TeamReleaseUsed {
+                id: release.team_release_id.to_string(),
+                team: teams[&team_id].name.clone(),
+                number: release.number,
+            });
+            // They always go by the current identifier, as another Conversation may have the old one by now.
+            released.extend(release.conversations.into_iter().map(|each| Copy {
+                id: each.conversation_copy_id,
+                identifier: each.current_identifier.unwrap_or(each.identifier),
+            }));
+        }
+        Latest { live, released, team_releases }
+    }
+
+    /// Once they're loaded. What's damaged in them stays so, as nobody can change a release.
+    fn copied(&self, copies: Vec<Copy>, may_be_outdated: bool) -> Result<Vec<PulledConversation>, String> {
+        let mut contents: HashMap<u64, ConversationContent> =
+            self.db().released_conversation().iter().map(|row| (row.conversation.conversation_copy_id, row)).collect();
+        let copies = copies.into_iter().map(|copy| {
+            let content = contents.remove(&copy.id).ok_or(INCOMPLETE)?;
+            let changed_at = content.conversation.changed_at;
+            Ok(PulledConversation { content: convert::conversation(content, copy.identifier), changed_at, may_be_outdated })
+        });
+        copies.collect()
+    }
+}
+
+impl Copy {
+    fn query(&self) -> String {
+        format!("SELECT * FROM released_conversation({})", self.id)
+    }
+}
+
+const INCOMPLETE: &str = "Discologue didn't send everything. Try again.";
+
+fn in_order(mut conversations: Vec<PulledConversation>) -> Vec<PulledConversation> {
+    conversations.sort_by_key(|each| each.content.identifier.to_lowercase());
+    conversations
+}
+
+/// Whose text can't be read in full, if any.
+fn damaged(content: &ConversationContent) -> Option<String> {
+    let title = |id| content.passages.iter().find(|passage| passage.passage_id == id).map(|passage| &*passage.title).unwrap_or_default();
+    let passage = content.passages.iter().find(|passage| passage.damaged).map(|passage| format!("\"{}\"", passage.title));
+    passage.or_else(|| {
+        let option = content.options.iter().find(|option| option.damaged)?;
+        Some(format!("a Response Option in \"{}\"", title(option.passage_id)))
+    })
 }
 
 type Voices = (Vec<discologue_rules::Voice>, BTreeMap<String, Vec<u8>>);
@@ -197,26 +328,6 @@ fn go_on(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Relaxed) { Err("Cancelled.".to_string()) } else { Ok(()) }
 }
 
-/// The server has each text as the edits that made it.
-#[derive(Default)]
-struct Texts {
-    /// By Passage, and Response Option unless it's the text of the Passage itself.
-    updates: HashMap<(u64, Option<u64>), Vec<PassageText>>,
-}
-
-impl Texts {
-    fn receive(&mut self, row: PassageText) {
-        self.updates.entry((row.passage_id, row.passage_option_id)).or_default().push(row);
-    }
-
-    /// None if it's damaged.
-    fn read(&mut self, passage_id: u64, option_id: Option<u64>) -> Option<String> {
-        let updates = self.updates.remove(&(passage_id, option_id)).unwrap_or_default();
-        let merged = discologue_text::merge(updates.into_iter().map(|row| (row.update_id, row.update)).collect());
-        (!merged.damaged).then_some(merged.text)
-    }
-}
-
 /// Handles what the server sends only while it waits for something, so nothing changes in between.
 struct Connection<'a> {
     cancelled: &'a AtomicBool,
@@ -249,10 +360,6 @@ impl<'a> Connection<'a> {
 
     fn db(&self) -> &RemoteTables {
         self.imp.db()
-    }
-
-    fn rows<Row>(&self, read: impl FnOnce(&RemoteTables) -> Vec<Row>) -> Vec<Row> {
-        read(self.db())
     }
 
     /// Asks for rows, waits for them, and keeps them up to date from then on.

@@ -23,6 +23,7 @@ pub mod condition_part_type;
 pub mod condition_rule_type;
 pub mod condition_type;
 pub mod conversation_checks_table;
+pub mod conversation_content_table;
 pub mod conversation_content_type;
 pub mod conversation_copy_type;
 pub mod conversation_editor_type;
@@ -155,6 +156,7 @@ pub use condition_part_type::ConditionPart;
 pub use condition_rule_type::ConditionRule;
 pub use condition_type::Condition;
 pub use conversation_checks_table::*;
+pub use conversation_content_table::*;
 pub use conversation_content_type::ConversationContent;
 pub use conversation_copy_type::ConversationCopy;
 pub use conversation_editor_type::ConversationEditor;
@@ -689,6 +691,7 @@ impl __sdk::Reducer for Reducer {
 #[doc(hidden)]
 pub struct DbUpdate {
     conversation_checks: __sdk::TableUpdate<Check>,
+    conversation_content: __sdk::TableUpdate<ConversationContent>,
     conversation_editors: __sdk::TableUpdate<ConversationEditor>,
     conversation_passage_options: __sdk::TableUpdate<PassageOption>,
     conversation_passages: __sdk::TableUpdate<Passage>,
@@ -720,6 +723,9 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "conversation_checks" => db_update
                     .conversation_checks
                     .append(conversation_checks_table::parse_table_update(table_update)?),
+                "conversation_content" => db_update.conversation_content.append(
+                    conversation_content_table::parse_table_update(table_update)?,
+                ),
                 "conversation_editors" => db_update.conversation_editors.append(
                     conversation_editors_table::parse_table_update(table_update)?,
                 ),
@@ -808,6 +814,10 @@ impl __sdk::DbUpdate for DbUpdate {
 
         diff.conversation_checks =
             cache.apply_diff_to_table::<Check>("conversation_checks", &self.conversation_checks);
+        diff.conversation_content = cache.apply_diff_to_table::<ConversationContent>(
+            "conversation_content",
+            &self.conversation_content,
+        );
         diff.conversation_editors = cache.apply_diff_to_table::<ConversationEditor>(
             "conversation_editors",
             &self.conversation_editors,
@@ -880,6 +890,9 @@ impl __sdk::DbUpdate for DbUpdate {
             match &table_rows.table[..] {
                 "conversation_checks" => db_update
                     .conversation_checks
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "conversation_content" => db_update
+                    .conversation_content
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_editors" => db_update
                     .conversation_editors
@@ -957,6 +970,9 @@ impl __sdk::DbUpdate for DbUpdate {
                 "conversation_checks" => db_update
                     .conversation_checks
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "conversation_content" => db_update
+                    .conversation_content
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "conversation_editors" => db_update
                     .conversation_editors
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
@@ -1033,6 +1049,7 @@ impl __sdk::DbUpdate for DbUpdate {
 #[doc(hidden)]
 pub struct AppliedDiff<'r> {
     conversation_checks: __sdk::TableAppliedDiff<'r, Check>,
+    conversation_content: __sdk::TableAppliedDiff<'r, ConversationContent>,
     conversation_editors: __sdk::TableAppliedDiff<'r, ConversationEditor>,
     conversation_passage_options: __sdk::TableAppliedDiff<'r, PassageOption>,
     conversation_passages: __sdk::TableAppliedDiff<'r, Passage>,
@@ -1069,6 +1086,11 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         callbacks.invoke_table_row_callbacks::<Check>(
             "conversation_checks",
             &self.conversation_checks,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<ConversationContent>(
+            "conversation_content",
+            &self.conversation_content,
             event,
         );
         callbacks.invoke_table_row_callbacks::<ConversationEditor>(
@@ -1884,6 +1906,7 @@ impl __sdk::SpacetimeModule for RemoteModule {
 
     fn register_tables(client_cache: &mut __sdk::ClientCache<Self>) {
         conversation_checks_table::register_table(client_cache);
+        conversation_content_table::register_table(client_cache);
         conversation_editors_table::register_table(client_cache);
         conversation_passage_options_table::register_table(client_cache);
         conversation_passages_table::register_table(client_cache);

@@ -1,23 +1,54 @@
 //! From how the server stores dialogue to how files hold it. The editor has the same in
 //! `discologue-editor/src/backend/dialogue.ts`.
 
+use std::collections::HashMap;
+
 use discologue_rules::{
-    Check, CompareOp, Condition, Deleted, Kind, LatestResult, Logic, Mutation, Outcome, Passage, ResponseOption, Scope, Signal, SignalField,
+    Check, CompareOp, Condition, Conversation, Kind, LatestResult, Logic, Mutation, Outcome, Passage, ResponseOption, Scope, Signal, SignalField,
     StateVariable, Value, Voice,
 };
 
 use crate::spacetime_bindings as stored;
 
+/// One that the Game shares, as it is now.
 pub fn variable(row: stored::StateVariable) -> StateVariable {
-    let (scope, voice_id) = match row.belongs_to {
+    StateVariable {
+        auto_reset: row.auto_reset,
+        ..state_variable(row.state_variable_id, row.belongs_to, row.name, row.value_type, row.enum_values, row.default_value, row.description)
+    }
+}
+
+/// One that the Game shares, from a Game Release.
+pub fn released_variable(row: stored::GameStateVariableCopy) -> StateVariable {
+    state_variable(row.state_variable_id, row.belongs_to, row.name, row.value_type, row.enum_values, row.default_value, row.description)
+}
+
+fn own_variable(row: stored::StateVariableCopy, conversation_id: u64) -> StateVariable {
+    let owner = stored::StateVariableOwner::Conversation(conversation_id);
+    StateVariable {
+        auto_reset: row.auto_reset,
+        ..state_variable(row.state_variable_id, owner, row.name, row.value_type, row.enum_values, row.default_value, row.description)
+    }
+}
+
+fn state_variable(
+    id: u64,
+    owner: stored::StateVariableOwner,
+    name: String,
+    kind: stored::StateVariableType,
+    enum_values: Vec<String>,
+    default_value: stored::StateValue,
+    description: Option<String>,
+) -> StateVariable {
+    let (scope, voice_id) = match owner {
         stored::StateVariableOwner::Game => (Scope::Global, None),
         stored::StateVariableOwner::Voice(id) => (Scope::Character, Some(id.to_string())),
         stored::StateVariableOwner::Conversation(_) => (Scope::Conversation, None),
     };
     StateVariable {
-        id: row.state_variable_id.to_string(),
-        name: row.name,
-        kind: match row.value_type {
+        id: id.to_string(),
+        name,
+        kind: match kind {
             stored::StateVariableType::Boolean => Kind::Boolean,
             stored::StateVariableType::Number => Kind::Number,
             stored::StateVariableType::Text => Kind::Text,
@@ -25,11 +56,11 @@ pub fn variable(row: stored::StateVariable) -> StateVariable {
         },
         scope,
         voice_id,
-        default_value: value(row.default_value),
-        enum_values: row.enum_values,
-        description: row.description.unwrap_or_default(),
-        auto_reset: row.auto_reset,
-        deleted: row.deleted.map(|_| Deleted::Itself),
+        default_value: value(default_value),
+        enum_values,
+        description: description.unwrap_or_default(),
+        auto_reset: false,
+        deleted: None,
     }
 }
 
@@ -45,26 +76,41 @@ pub fn voice(row: stored::ConversationVoice, portrait: Option<String>) -> Voice 
     }
 }
 
-pub fn passage(
-    row: stored::Passage,
-    text: String,
-    options: Vec<ResponseOption>,
-    check: Option<stored::Check>,
-) -> Passage {
-    Passage {
+/// What was stored is already in the order it goes in the file, which stays the same, so that only what
+/// writers changed shows up as changed.
+pub fn conversation(content: stored::ConversationContent, identifier: String) -> Conversation {
+    let row = content.conversation;
+    // By the Passage, and by the Response Option when it isn't the Passage's own.
+    let mut checks: HashMap<_, _> =
+        content.checks.into_iter().map(|check| ((check.passage_id, check.passage_option_id), check)).collect();
+    let mut options: HashMap<u64, Vec<ResponseOption>> = HashMap::new();
+    for row in content.options {
+        let check = checks.remove(&(row.passage_id, Some(row.passage_option_id)));
+        options.entry(row.passage_id).or_default().push(option(row, check));
+    }
+    let passages = content.passages.into_iter().map(|row| Passage {
         id: row.passage_id.to_string(),
         title: row.title,
         voice_id: row.voice_id.map(|id| id.to_string()),
-        text,
-        options,
-        check: check.map(self::check),
+        text: row.text,
+        options: options.remove(&row.passage_id).unwrap_or_default(),
+        check: checks.remove(&(row.passage_id, None)).map(check),
+    });
+    Conversation {
+        id: row.conversation_id.to_string(),
+        title: row.name,
+        identifier,
+        start_node_id: row.entry_point.to_string(),
+        voices: vec![],
+        passages: passages.collect(),
+        state_variables: content.state_variables.into_iter().map(|each| own_variable(each, row.conversation_id)).collect(),
     }
 }
 
-pub fn option(row: stored::PassageOption, text: String, check: Option<stored::Check>) -> ResponseOption {
+fn option(row: stored::PassageOptionCopy, check: Option<stored::CheckCopy>) -> ResponseOption {
     ResponseOption {
         id: row.passage_option_id.to_string(),
-        text,
+        text: row.text,
         target_id: row.target_passage_id.map(|id| id.to_string()),
         condition: row.condition.map(condition),
         hide_when_unmet: row.hide_when_unmet,
@@ -75,7 +121,7 @@ pub fn option(row: stored::PassageOption, text: String, check: Option<stored::Ch
     }
 }
 
-fn check(row: stored::Check) -> Check {
+fn check(row: stored::CheckCopy) -> Check {
     let outcome = |mutations: Vec<stored::StateMutation>, signals: Vec<stored::Signal>| Outcome {
         mutations: mutations.into_iter().map(mutation).collect(),
         signals: signals.into_iter().map(signal).collect(),

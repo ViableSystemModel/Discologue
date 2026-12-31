@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use spacetimedb::{ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
 
 use super::access::{NO_ACCESS, Reading, Writing, access_to, game_of, may_share, read_conversation, write_conversation};
+use super::copy::{ConversationContent, read_content};
 use super::passage::{Passage, conversation_passages, passage};
 use super::passage_option::conversation_passage_options;
 use super::sharing::{SharedTeam, conversation_share__view};
@@ -185,6 +186,14 @@ pub fn open_conversation(ctx: &ViewContext, conversation_id: u64) -> Option<MyCo
         access,
         shared_with,
     })
+}
+
+/// Everything in a Conversation as it is now, as a release would have it, or nothing without Access to
+/// it. It's for Pulls, which take only a moment: a view is made again in full whenever something it
+/// read changes, so the editor uses those that have a part each.
+#[view(accessor = conversation_content, public)]
+pub fn conversation_content(ctx: &ViewContext, conversation_id: u64) -> Option<ConversationContent> {
+    read_conversation(ctx, conversation_id).map(|reading| read_content(ctx, reading.item))
 }
 
 /// Every Conversation the caller has Access to.
