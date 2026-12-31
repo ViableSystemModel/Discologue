@@ -1,6 +1,6 @@
 # Teams release their own Conversations, and a Game Release combines them
 
-Decided on 2026-12-31, and not built yet.
+Decided on 2026-12-31.
 
 A **Team** makes a **Team Release** of all the **Conversations** it owns, when it wants to. A **Game Release** is made of one Team Release from each Team it includes, and is what a finished game is meant to be built from. This gives each Team its own cadence (ADR-0001), and leaves it to the Team when others get to read its work (ADR-0002). A single release of everything at once would be simpler, but would publish other Teams' half-written dialogue.
 

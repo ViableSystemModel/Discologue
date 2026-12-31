@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, choose, look, settle};
+use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, choose, look, settle, to_json};
 use serde::Deserialize;
 use serde::de::Deserializer;
 
@@ -113,7 +113,7 @@ fn plays_every_playthrough() {
         }
         let file: File = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         let conversation = Conversation::from_json(&file.scene.to_string()).unwrap();
-        assert_eq!(Conversation::from_json(&conversation.to_json()), Ok(conversation.clone()), "written and read again");
+        assert_eq!(Conversation::from_json(&to_json(&conversation)), Ok(conversation.clone()), "written and read again");
         for playthrough in &file.playthroughs {
             play(&conversation, playthrough, &format!("{}, {:?}", path.display(), playthrough.name));
             played += 1;

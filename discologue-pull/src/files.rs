@@ -3,15 +3,16 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use discologue_rules::read_unchanging;
-use serde::Deserialize;
+use discologue_rules::{Conversation, SharedDefinitions, read_unchanging, to_json};
+use serde::{Deserialize, Serialize};
+use spacetimedb_sdk::Timestamp;
 
-use crate::{GameChoice, Pulled};
+use crate::{GameChoice, Pulled, PulledConversation, Source, TeamReleaseUsed};
 
 const SHARED: &str = "game.json";
 const EXTENSION: &str = "disco";
 
-/// What became of the Conversations.
+/// What became of the Conversations. Files are named from the folder that everything goes in.
 #[derive(Debug, Default, PartialEq)]
 pub struct Report {
     pub added: Vec<String>,
@@ -19,7 +20,40 @@ pub struct Report {
     pub changed: Vec<String>,
     pub unchanged: usize,
     /// Files that weren't part of the Pull, as they are in the project.
-    pub left_alone: Vec<String>,
+    pub left_out: Vec<String>,
+    /// Files that may be newer than the Team Release that has their Conversation, and stay for that.
+    pub newer: Vec<String>,
+    /// Files that can't be read, or have the same Conversation as another. They stay too.
+    pub unclear: Vec<String>,
+}
+
+/// The Game's own file. Games only use what its Conversations share.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SharedFile<'a> {
+    /// None for Latest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    release: Option<ReleaseInFile>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    team_releases: &'a [TeamReleaseUsed],
+    #[serde(flatten)]
+    shared: &'a SharedDefinitions,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ReleaseInFile {
+    id: String,
+    number: u32,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConversationFile<'a> {
+    /// The last time that anything in the Conversation was. Never when it was Pulled, as every Pull
+    /// would change every file then.
+    changed_at: String,
+    #[serde(flatten)]
+    content: &'a Conversation,
 }
 
 /// What it has to know of the files that are there. They may be from before the plugin was updated.
@@ -28,6 +62,7 @@ struct SharedBefore {
     id: String,
     name: String,
     voices: Vec<VoiceBefore>,
+    release: Option<ReleaseInFile>,
 }
 
 #[derive(Deserialize)]
@@ -36,14 +71,19 @@ struct VoiceBefore {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ConversationBefore {
     id: String,
+    changed_at: Option<String>,
 }
 
-/// The Game that a project's folder already has.
-pub fn linked_game(folder: &Path) -> Result<Option<GameChoice>, String> {
+/// The Game that a project's folder already has, and what it has of it.
+pub fn linked(folder: &Path) -> Result<Option<(GameChoice, Source)>, String> {
     let shared = read_shared(folder)?;
-    Ok(shared.map(|shared| GameChoice { id: shared.id, name: shared.name }))
+    Ok(shared.map(|shared| {
+        let source = shared.release.map_or(Source::Latest, |ReleaseInFile { id, number }| Source::GameRelease { id, number });
+        (GameChoice { id: shared.id, name: shared.name }, source)
+    }))
 }
 
 /// Writes what differs, and nothing else, so that git and Godot see only that.
@@ -56,42 +96,57 @@ pub fn write(folder: &Path, pulled: &Pulled) -> Result<Report, String> {
     let mut files: HashMap<&str, &Existing> = HashMap::new();
     let mut taken: HashSet<PathBuf> = HashSet::new();
     for file in &existing {
-        let known = file.id.as_deref().filter(|id| pulled.conversations.iter().any(|each| each.id == *id));
-        match known {
-            Some(id) if !files.contains_key(id) => _ = files.insert(id, file),
-            _ => {
-                taken.insert(lowercase(&file.path));
-                report.left_alone.push(file.path.strip_prefix(folder).unwrap_or(&file.path).display().to_string());
+        let conversation = file.id.as_deref().map(|id| (id, pulled.conversations.iter().find(|each| each.content.id == id)));
+        let left = match conversation {
+            None => &mut report.unclear,
+            Some((_, None)) => &mut report.left_out,
+            Some((id, Some(_))) if files.contains_key(id) => &mut report.unclear,
+            Some((id, Some(conversation))) => {
+                files.insert(id, file);
+                if !stays(file, conversation) {
+                    continue;
+                }
+                &mut report.newer
             }
-        }
+        };
+        left.push(file.path.strip_prefix(folder).unwrap_or(&file.path).display().to_string());
+        taken.insert(lowercase(&file.path));
     }
 
     let mut moved = vec![];
     let mut texts = vec![];
     for conversation in &pulled.conversations {
-        let file = files.get(conversation.id.as_str()).copied();
-        let name = safe(&conversation.identifier)?;
+        let PulledConversation { content, changed_at, .. } = conversation;
+        let file = files.get(content.id.as_str()).copied();
+        if file.is_some_and(|file| stays(file, conversation)) {
+            continue;
+        }
+        let name = safe(&content.identifier)?;
         let within = file.and_then(|file| file.path.parent()).map_or_else(|| folder.join("conversations"), Path::to_path_buf);
         let mut path = within.join(format!("{name}.{EXTENSION}"));
         if taken.contains(&lowercase(&path)) {
             // Someone else's Conversation used to have this identifier.
-            path = within.join(format!("{name}_{}.{EXTENSION}", safe(&conversation.id)?));
+            path = within.join(format!("{name}_{}.{EXTENSION}", safe(&content.id)?));
         }
-        let text = conversation.to_json();
         match file {
-            None => report.added.push(conversation.identifier.clone()),
+            None => report.added.push(content.identifier.clone()),
             Some(file) if file.path != path => {
-                report.changed.push(conversation.identifier.clone());
+                report.changed.push(content.identifier.clone());
                 // Scenes find the file by this, whatever it's called.
                 moved.push((&file.path, uid_of(&path), read(&uid_of(&file.path))?));
             }
-            Some(file) if file.text == text => {
+            Some(file) if has_same(file, content) => {
                 report.unchanged += 1;
-                continue;
+                // Something may have changed that isn't in the file, such as where a Passage is on the
+                // canvas. That's no reason to touch it.
+                if file.changed_at.is_some() {
+                    continue;
+                }
             }
-            Some(_) => report.changed.push(conversation.identifier.clone()),
+            Some(_) => report.changed.push(content.identifier.clone()),
         }
-        texts.push((path, text));
+        let changed_at = changed_at.to_rfc3339().map_err(|error| format!("Can't write the file of \"{}\": {error}", content.title))?;
+        texts.push((path, to_json(&ConversationFile { changed_at, content })));
     }
     // All of them first, as one may take the name that another had.
     for (path, ..) in &moved {
@@ -117,15 +172,38 @@ pub fn write(folder: &Path, pulled: &Pulled) -> Result<Report, String> {
         }
     }
     // Last, so that a Pull that fails halfway doesn't look finished.
-    put(&folder.join(SHARED), pulled.shared.to_json().as_bytes())?;
-    report.left_alone.sort();
+    let release = match &pulled.source {
+        Source::Latest => None,
+        Source::GameRelease { id, number } => Some(ReleaseInFile { id: id.clone(), number: *number }),
+    };
+    let shared = SharedFile { release, team_releases: &pulled.team_releases, shared: &pulled.shared };
+    put(&folder.join(SHARED), to_json(&shared).as_bytes())?;
     Ok(report)
+}
+
+/// Whether a file is to stay as it is, because someone with Access may have Pulled what's newer than a
+/// Team Release. A file from before they said when they changed might be.
+fn stays(file: &Existing, pulled: &PulledConversation) -> bool {
+    let may_be_newer = file.changed_at.is_none_or(|changed_at| changed_at > pulled.changed_at);
+    pulled.may_be_outdated && may_be_newer && !has_same(file, &pulled.content)
+}
+
+/// Whatever it says of when that changed.
+fn has_same(file: &Existing, content: &Conversation) -> bool {
+    let known = |json: &str| {
+        let mut content: serde_json::Value = serde_json::from_str(json).ok()?;
+        content.as_object_mut()?.remove("changedAt");
+        Some(content)
+    };
+    known(&file.text) == known(&to_json(content))
 }
 
 struct Existing {
     path: PathBuf,
     /// None when it can't be read as a Conversation.
     id: Option<String>,
+    /// None when it doesn't say so, or not in a way that can be read.
+    changed_at: Option<Timestamp>,
     text: String,
 }
 
@@ -143,7 +221,12 @@ fn existing(folder: &Path) -> Result<Vec<Existing>, String> {
             } else if path.extension().is_some_and(|extension| extension == EXTENSION) {
                 let text = fs::read(&path).map_err(|error| unusable(&path, error))?;
                 let text = String::from_utf8_lossy(&text).into_owned();
-                found.push(Existing { id: read_unchanging(&text).ok().map(|each: ConversationBefore| each.id), path, text });
+                let (id, changed_at) = match read_unchanging(&text) {
+                    Ok(ConversationBefore { id, changed_at }) => (Some(id), changed_at),
+                    Err(_) => (None, None),
+                };
+                let changed_at = changed_at.and_then(|at| Timestamp::parse_from_rfc3339(&at).ok());
+                found.push(Existing { path, id, changed_at, text });
             }
         }
     }
@@ -237,15 +320,33 @@ mod tests {
             deleted: false,
         };
         Pulled {
+            source: Source::Latest,
+            team_releases: vec![],
             shared: SharedDefinitions {
                 id: "3".to_string(),
                 name: "Harbor Lights".to_string(),
                 state_variables: vec![],
                 voices: portraits.iter().map(voice).collect(),
             },
-            conversations: conversations.to_vec(),
+            conversations: conversations.iter().map(|content| at(1, content)).collect(),
             portraits: portraits.iter().map(|name| (name.to_string(), b"picture".to_vec())).collect::<BTreeMap<_, _>>(),
+            releases: vec![],
         }
+    }
+
+    /// As it is now, and last changed at that minute.
+    fn at(minute: i64, content: &Conversation) -> PulledConversation {
+        let changed_at = Timestamp::from_micros_since_unix_epoch(minute * 60_000_000);
+        PulledConversation { content: content.clone(), changed_at, may_be_outdated: false }
+    }
+
+    /// From a Team Release, in Latest.
+    fn released(minute: i64, content: &Conversation) -> PulledConversation {
+        PulledConversation { may_be_outdated: true, ..at(minute, content) }
+    }
+
+    fn name_of(folder: &Path) -> Option<String> {
+        linked(folder).unwrap().map(|(game, _)| game.name)
     }
 
     fn names(names: &[&str]) -> Vec<String> {
@@ -273,11 +374,11 @@ mod tests {
     fn writes_only_what_differs() {
         let temporary = tempfile::tempdir().unwrap();
         let folder = temporary.path().join("discologue");
-        assert_eq!(linked_game(&folder), Ok(None));
+        assert_eq!(linked(&folder), Ok(None));
         let [gate, pier] = [conversation("1", "gate", "Gate"), conversation("2", "pier", "Pier")];
         let report = write(&folder, &pulled(&[gate.clone(), pier.clone()], &["portraits/mara.png"])).unwrap();
         assert_eq!(report, Report { added: names(&["gate", "pier"]), ..Report::default() });
-        assert_eq!(linked_game(&folder).unwrap().unwrap().name, "Harbor Lights");
+        assert_eq!(name_of(&folder).unwrap(), "Harbor Lights");
         let files = all(&folder);
         assert_eq!(files.keys().collect::<Vec<_>>(), ["conversations/gate.disco", "conversations/pier.disco", "game.json", "portraits/mara.png"]);
 
@@ -327,7 +428,7 @@ mod tests {
             }
         };
         set_version("4");
-        assert_eq!(linked_game(folder).unwrap().unwrap().id, "3");
+        assert_eq!(linked(folder).unwrap().unwrap().0.id, "3");
         let report = write(folder, &all_of_it).unwrap();
         assert_eq!(report, Report { changed: names(&["gate"]), ..Report::default() });
         assert_eq!(all(folder), new);
@@ -346,11 +447,82 @@ mod tests {
         let before = all(folder);
 
         let report = write(folder, &pulled(&[conversation("3", "Pier", "Another pier")], &[])).unwrap();
-        let left = ["conversations/broken.disco", "conversations/gate.disco", "conversations/pier.disco"];
-        assert_eq!(report, Report { added: names(&["Pier"]), left_alone: names(&left), ..Report::default() });
+        let left_out = names(&["conversations/gate.disco", "conversations/pier.disco"]);
+        let unclear = names(&["conversations/broken.disco"]);
+        assert_eq!(report, Report { added: names(&["Pier"]), left_out, unclear, ..Report::default() });
         let after = all(folder);
-        assert!(left.iter().all(|name| before[*name] == after[*name]));
+        assert!(before.iter().filter(|(name, _)| *name != "game.json").all(|(name, text)| *text == after[name]));
         assert!(after["conversations/Pier_3.disco"].contains("Another pier"));
+    }
+
+    #[test]
+    fn leaves_what_may_be_newer_than_a_team_release() {
+        let temporary = tempfile::tempdir().unwrap();
+        let folder = temporary.path();
+        let file = || all(folder)["conversations/gate.disco"].clone();
+        let pull = |conversation| write(folder, &Pulled { conversations: vec![conversation], ..pulled(&[], &[]) }).unwrap();
+        let [old, new] = [conversation("1", "gate", "Gate"), conversation("1", "gate", "The gate")];
+        pull(at(3, &old));
+        assert!(file().contains("\"changedAt\": \"1970-01-01T00:03:00+00:00\""), "{}", file());
+        let newer = || Report { newer: names(&["conversations/gate.disco"]), ..Report::default() };
+        assert_eq!(pull(released(2, &new)), newer());
+        assert!(file().contains("\"Gate\""));
+        assert_eq!(pull(released(4, &new)), Report { changed: names(&["gate"]), ..Report::default() });
+        // Someone with Access gets it as it is, whatever the file says.
+        assert_eq!(pull(at(1, &old)), Report { changed: names(&["gate"]), ..Report::default() });
+
+        // From before files said when they changed, or damaged.
+        for text in [file().replace("changedAt", "unknown"), file().replace("1970", "x")] {
+            fs::write(folder.join("conversations/gate.disco"), text).unwrap();
+            assert_eq!(pull(released(9, &new)), newer());
+        }
+        // Another one can't take its name meanwhile.
+        let other = conversation("2", "gate", "Another gate");
+        let both = Pulled { conversations: vec![released(9, &conversation("1", "pier", "")), at(9, &other)], ..pulled(&[], &[]) };
+        assert_eq!(write(folder, &both).unwrap(), Report { added: names(&["gate"]), ..newer() });
+        assert!(all(folder)["conversations/gate_2.disco"].contains("Another gate"));
+        assert_eq!(pull(at(1, &new)).changed, names(&["gate"]));
+    }
+
+    #[test]
+    fn touches_no_file_when_only_the_time_differs() {
+        let temporary = tempfile::tempdir().unwrap();
+        let folder = temporary.path();
+        let gate = conversation("1", "gate", "Gate");
+        let pull = |conversation| write(folder, &Pulled { conversations: vec![conversation], ..pulled(&[], &[]) }).unwrap();
+        pull(at(3, &gate));
+        let before = all(folder);
+        let unchanged = Report { unchanged: 1, ..Report::default() };
+        for again in [at(3, &gate), at(5, &gate), released(1, &gate), released(5, &gate)] {
+            assert_eq!(pull(again), unchanged);
+            assert_eq!(all(folder), before);
+        }
+        // It's added to files that never had one.
+        let file = folder.join("conversations/gate.disco");
+        fs::write(&file, to_json(&gate)).unwrap();
+        assert_eq!(pull(at(3, &gate)), unchanged);
+        assert_eq!(all(folder), before);
+    }
+
+    #[test]
+    fn says_in_the_games_file_what_was_pulled() {
+        let temporary = tempfile::tempdir().unwrap();
+        let folder = temporary.path();
+        let source = || linked(folder).unwrap().unwrap().1;
+        let game = || all(folder)["game.json"].clone();
+        write(folder, &pulled(&[], &[])).unwrap();
+        assert_eq!(source(), Source::Latest);
+        assert!(!game().contains("elease"));
+
+        let quests = TeamReleaseUsed { id: "7".to_string(), team: "Quests".to_string(), number: 2 };
+        write(folder, &Pulled { team_releases: vec![quests], ..pulled(&[], &[]) }).unwrap();
+        assert_eq!(source(), Source::Latest);
+        assert!(game().contains("\"teamReleases\": [\n    {\n      \"id\": \"7\",\n      \"team\": \"Quests\",\n      \"number\": 2"), "{}", game());
+
+        let release = Source::GameRelease { id: "5".to_string(), number: 3 };
+        write(folder, &Pulled { source: release.clone(), ..pulled(&[], &[]) }).unwrap();
+        assert_eq!(source(), release);
+        assert!(SharedDefinitions::from_json(&game()).is_ok());
     }
 
     #[test]

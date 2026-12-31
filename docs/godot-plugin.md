@@ -20,18 +20,34 @@ The plugin adds a panel called Discologue to the Godot editor:
 
 1. **Sign in** opens your browser. You stay signed in on this computer, for every project. That's kept with Godot's own settings, never in the project.
 2. **Choose a Game** the first time. The project remembers it, for everyone who works on it.
-3. **Pull** gets the Game as it is now. The panel lists the Conversations that are new or changed.
+3. **Pull** gets Latest the first time. The panel lists the Conversations that are new or changed.
+4. After that, choose between [Latest and a Game Release](#latest-or-a-game-release) before you Pull.
 
 A Pull writes to the folder `discologue` in the project. Commit it with the rest of the project, but don't edit it, as the next Pull overwrites what you did.
 
 | File | What it has |
 | --- | --- |
-| `game.json` | Which Game it is, its Voices, and the State Variables that Conversations share |
+| `game.json` | Which Game it is, whether the project has Latest or a Game Release, the Game's Voices, and the State Variables that Conversations share |
 | `conversations/<identifier>.disco` | A Conversation. You can move it to another folder inside `discologue`, and Pulls will find it there. |
 | `portraits/` | The portraits of Voices |
 | `disco_state.gd` | A constant with the id of each State Variable, Check, Conversation and Voice. The plugin writes it again when the other files change. |
 
-A Pull gets the Conversations you have Access to. It leaves any other `.disco` files as they are and names them in the panel, because it can't tell a deleted Conversation from one you can't see. Delete the file yourself if you know it's gone.
+### Latest or a Game Release
+
+**Latest** is for working on the game. It has the Conversations you have Access to as they are now, without anyone making a release. All others come from the newest Team Release of the Team that owns them, and `game.json` lists which ones those are.
+
+So people on different Teams get different things from Latest. When they share a project, it doesn't undo what others Pulled:
+
+- Each `.disco` file says when its Conversation last changed. When that's later than what a Team released, or the file doesn't say, the file stays and the panel names it.
+- `.disco` files of Conversations that you can't get stay too. The panel names them, because it can't tell a deleted Conversation from one you can't see. Delete the file yourself if you know it's gone.
+
+A **Game Release** is for a finished game. Everyone gets the same from it, and later changes in Discologue never reach it. It replaces every file of its Conversations, also newer ones.
+
+`.disco` files of Conversations that aren't in it stay at first, because scenes may refer to them. An exported game would have them too, so the panel lists them after the Pull, with a button that moves them to the trash.
+
+The choice is kept in `game.json`, so whoever gets that file from git is on the same one. When there's a newer Game Release, the panel says so, but never switches by itself.
+
+Everyone who Pulls into a project should have the same version of the plugin. One from before there were Game Releases always Pulls what you have Access to, and takes the choice out of `game.json`.
 
 A single Conversation that was exported from Discologue works too, as a `.disco` file in the same folder. It has its own copy of what it shares, without portraits.
 

@@ -69,6 +69,7 @@ import * as PreviewTeamReleaseProcedure from "./preview_team_release_procedure";
 
 // Import all table schema definitions
 import ConversationChecksRow from "./conversation_checks_table";
+import ConversationContentRow from "./conversation_content_table";
 import ConversationEditorsRow from "./conversation_editors_table";
 import ConversationPassageOptionsRow from "./conversation_passage_options_table";
 import ConversationPassagesRow from "./conversation_passages_table";
@@ -101,6 +102,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ConversationChecksRow),
+  conversationContent: __table({
+    name: 'conversation_content',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ConversationContentRow),
   conversationEditors: __table({
     name: 'conversation_editors',
     indexes: [
@@ -285,6 +293,8 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
   tables: typeof tablesSchema.schemaType.tables & {
     /** @deprecated Use `conversationChecks` instead. This alias will be removed in the next major version. */
     readonly "conversation_checks": Omit<typeof tablesSchema.schemaType.tables["conversationChecks"], "accessorName"> & { readonly accessorName: "conversation_checks" };
+    /** @deprecated Use `conversationContent` instead. This alias will be removed in the next major version. */
+    readonly "conversation_content": Omit<typeof tablesSchema.schemaType.tables["conversationContent"], "accessorName"> & { readonly accessorName: "conversation_content" };
     /** @deprecated Use `conversationEditors` instead. This alias will be removed in the next major version. */
     readonly "conversation_editors": Omit<typeof tablesSchema.schemaType.tables["conversationEditors"], "accessorName"> & { readonly accessorName: "conversation_editors" };
     /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
@@ -334,7 +344,7 @@ const REMOTE_MODULE = {
     cliVersion: "2.19.0" as const,
   },
   tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
-  viewsWithArgs: ["conversation_checks", "conversation_editors", "conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_state_variables", "conversation_voices", "game_state_variables", "game_voices", "open_conversation", "passage_text", "released_conversation", "released_definitions"],
+  viewsWithArgs: ["conversation_checks", "conversation_content", "conversation_editors", "conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_state_variables", "conversation_voices", "game_state_variables", "game_voices", "open_conversation", "passage_text", "released_conversation", "released_definitions"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
@@ -345,6 +355,7 @@ const REMOTE_MODULE = {
 
 const tableAccessorAliases = {
   "conversation_checks": "conversationChecks",
+  "conversation_content": "conversationContent",
   "conversation_editors": "conversationEditors",
   "conversation_passage_options": "conversationPassageOptions",
   "conversation_passages": "conversationPassages",
@@ -389,6 +400,8 @@ type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
   /** @deprecated Use `conversationChecks` instead. This alias will be removed in the next major version. */
   readonly "conversation_checks": __TablesBase["conversationChecks"];
+  /** @deprecated Use `conversationContent` instead. This alias will be removed in the next major version. */
+  readonly "conversation_content": __TablesBase["conversationContent"];
   /** @deprecated Use `conversationEditors` instead. This alias will be removed in the next major version. */
   readonly "conversation_editors": __TablesBase["conversationEditors"];
   /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */

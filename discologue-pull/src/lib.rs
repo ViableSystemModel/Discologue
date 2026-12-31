@@ -3,6 +3,8 @@
 //!
 //! Everything here blocks, so it needs a thread of its own.
 
+use serde::Serialize;
+
 mod convert;
 mod fetch;
 mod files;
@@ -10,9 +12,30 @@ mod sign_in;
 #[path = "../spacetime_bindings/mod.rs"]
 mod spacetime_bindings;
 
-pub use fetch::{GameChoice, Pulled, list_games, pull};
-pub use files::{Report, linked_game, write};
+pub use fetch::{Pulled, PulledConversation, ReleaseChoice, list_games, list_releases, pull};
+pub use files::{Report, linked, write};
 pub use sign_in::{BrowserSignIn, Login};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GameChoice {
+    pub id: String,
+    pub name: String,
+}
+
+/// What a project has of its Game.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    Latest,
+    GameRelease { id: String, number: u32 },
+}
+
+/// The Team Release that Latest has a Team's Conversations from, for someone without Access to them.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TeamReleaseUsed {
+    pub id: String,
+    pub team: String,
+    pub number: u32,
+}
 
 /// Where Discologue is.
 #[derive(Clone, Debug)]

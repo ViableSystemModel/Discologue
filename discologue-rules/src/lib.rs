@@ -10,7 +10,7 @@ mod value;
 pub use condition::{CompareOp, Condition, LatestResult, Logic, Verdict};
 pub use conversation::{
     Check, Conversation, Deleted, Mutation, Outcome, Passage, ResponseOption, Scope, SharedDefinitions, Signal, SignalField,
-    StateVariable, Voice, read_unchanging,
+    StateVariable, Voice, read_unchanging, to_json,
 };
 pub use play::{
     Asked, Attempt, Availability, CheckResult, Choice, Detours, Emitted, Game, Look, Obstacle, Place, Refusal, Standing, Step,

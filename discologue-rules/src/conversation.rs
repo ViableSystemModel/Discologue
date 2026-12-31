@@ -40,14 +40,11 @@ impl SharedDefinitions {
     pub fn from_json(json: &str) -> Result<Self, String> {
         read(json, "This isn't a Game from Discologue")
     }
-
-    pub fn to_json(&self) -> String {
-        write(self)
-    }
 }
 
-/// With the version of the format.
-fn write(content: &impl Serialize) -> String {
+/// What a file with this holds. It adds the version of the format, and a Pull adds what games have no
+/// use for.
+pub fn to_json(content: &impl Serialize) -> String {
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct Versioned<'a, Content> {
@@ -101,10 +98,6 @@ impl Conversation {
     /// Fails with a message for a developer.
     pub fn from_json(json: &str) -> Result<Self, String> {
         read(json, "This isn't a Conversation from Discologue")
-    }
-
-    pub fn to_json(&self) -> String {
-        write(self)
     }
 
     pub fn passage(&self, id: &str) -> Option<&Passage> {
