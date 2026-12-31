@@ -84,6 +84,35 @@ export const CheckChange = __t.enum("CheckChange", {
 });
 export type CheckChange = __Infer<typeof CheckChange>;
 
+export const CheckCopy = __t.object("CheckCopy", {
+  checkCopyId: __t.u64(),
+  conversationCopyId: __t.u64(),
+  checkId: __t.u64(),
+  passageId: __t.u64(),
+  passageOptionId: __t.option(__t.u64()),
+  name: __t.string(),
+  voiceId: __t.option(__t.u64()),
+  passive: __t.bool(),
+  onceOnly: __t.bool(),
+  difficulty: __t.f64(),
+  get successMutations() {
+    return __t.array(StateMutation);
+  },
+  get successSignals() {
+    return __t.array(Signal);
+  },
+  get failureMutations() {
+    return __t.array(StateMutation);
+  },
+  get failureSignals() {
+    return __t.array(Signal);
+  },
+  get failureTarget() {
+    return FailureTarget;
+  },
+});
+export type CheckCopy = __Infer<typeof CheckCopy>;
+
 export const CheckEdit = __t.object("CheckEdit", {
   checkId: __t.u64(),
   get change() {
@@ -197,8 +226,41 @@ export const Conversation = __t.object("Conversation", {
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  get identified() {
+    return __t.option(UserEditEvent);
+  },
 });
 export type Conversation = __Infer<typeof Conversation>;
+
+export const ConversationContent = __t.object("ConversationContent", {
+  get conversation() {
+    return ConversationCopy;
+  },
+  get passages() {
+    return __t.array(PassageCopy);
+  },
+  get options() {
+    return __t.array(PassageOptionCopy);
+  },
+  get checks() {
+    return __t.array(CheckCopy);
+  },
+  get stateVariables() {
+    return __t.array(StateVariableCopy);
+  },
+});
+export type ConversationContent = __Infer<typeof ConversationContent>;
+
+export const ConversationCopy = __t.object("ConversationCopy", {
+  conversationCopyId: __t.u64(),
+  conversationId: __t.u64(),
+  teamId: __t.u64(),
+  name: __t.string(),
+  identifier: __t.string(),
+  entryPoint: __t.u64(),
+  changedAt: __t.timestamp(),
+});
+export type ConversationCopy = __Infer<typeof ConversationCopy>;
 
 export const ConversationEditor = __t.object("ConversationEditor", {
   userId: __t.u64(),
@@ -283,6 +345,14 @@ export const Game = __t.object("Game", {
 });
 export type Game = __Infer<typeof Game>;
 
+export const GameVoice = __t.object("GameVoice", {
+  get voice() {
+    return ConversationVoice;
+  },
+  changedAt: __t.timestamp(),
+});
+export type GameVoice = __Infer<typeof GameVoice>;
+
 export const MyConversation = __t.object("MyConversation", {
   conversationId: __t.u64(),
   gameId: __t.u64(),
@@ -319,6 +389,7 @@ export const MyTeam = __t.object("MyTeam", {
     return __t.option(TeamRole);
   },
   canManage: __t.bool(),
+  canRelease: __t.bool(),
 });
 export type MyTeam = __Infer<typeof MyTeam>;
 
@@ -345,8 +416,23 @@ export const MyTeamMember = __t.object("MyTeamMember", {
     return TeamRole;
   },
   isMe: __t.bool(),
+  canRelease: __t.bool(),
 });
 export type MyTeamMember = __Infer<typeof MyTeamMember>;
+
+export const MyTeamRelease = __t.object("MyTeamRelease", {
+  teamReleaseId: __t.u64(),
+  teamId: __t.u64(),
+  number: __t.u32(),
+  name: __t.option(__t.string()),
+  notes: __t.option(__t.string()),
+  madeBy: __t.string(),
+  madeAt: __t.timestamp(),
+  get conversations() {
+    return __t.array(ReleasedConversation);
+  },
+});
+export type MyTeamRelease = __Infer<typeof MyTeamRelease>;
 
 export const Passage = __t.object("Passage", {
   passageId: __t.u64(),
@@ -380,6 +466,20 @@ export const PassageChange = __t.enum("PassageChange", {
   Text: __t.byteArray(),
 });
 export type PassageChange = __Infer<typeof PassageChange>;
+
+export const PassageCopy = __t.object("PassageCopy", {
+  passageCopyId: __t.u64(),
+  conversationCopyId: __t.u64(),
+  passageId: __t.u64(),
+  title: __t.string(),
+  voiceId: __t.option(__t.u64()),
+  positionX: __t.f64(),
+  positionY: __t.f64(),
+  createdAt: __t.timestamp(),
+  text: __t.string(),
+  damaged: __t.bool(),
+});
+export type PassageCopy = __Infer<typeof PassageCopy>;
 
 export const PassageEdit = __t.object("PassageEdit", {
   passageId: __t.u64(),
@@ -416,6 +516,29 @@ export const PassageOption = __t.object("PassageOption", {
   hideWhenUnmet: __t.bool(),
 });
 export type PassageOption = __Infer<typeof PassageOption>;
+
+export const PassageOptionCopy = __t.object("PassageOptionCopy", {
+  passageOptionCopyId: __t.u64(),
+  conversationCopyId: __t.u64(),
+  passageOptionId: __t.u64(),
+  passageId: __t.u64(),
+  place: __t.f64(),
+  text: __t.string(),
+  damaged: __t.bool(),
+  get condition() {
+    return __t.option(Condition);
+  },
+  get mutations() {
+    return __t.array(StateMutation);
+  },
+  get signals() {
+    return __t.array(Signal);
+  },
+  toneTag: __t.option(__t.string()),
+  targetPassageId: __t.option(__t.u64()),
+  hideWhenUnmet: __t.bool(),
+});
+export type PassageOptionCopy = __Infer<typeof PassageOptionCopy>;
 
 export const PassageText = __t.object("PassageText", {
   updateId: __t.u64(),
@@ -480,6 +603,16 @@ export const PresenceSubject = __t.enum("PresenceSubject", {
 });
 export type PresenceSubject = __Infer<typeof PresenceSubject>;
 
+export const ReleasedConversation = __t.object("ReleasedConversation", {
+  conversationCopyId: __t.u64(),
+  conversationId: __t.u64(),
+  name: __t.string(),
+  identifier: __t.string(),
+  currentIdentifier: __t.option(__t.string()),
+  identifiedAt: __t.option(__t.timestamp()),
+});
+export type ReleasedConversation = __Infer<typeof ReleasedConversation>;
+
 // The tagged union or sum type for the algebraic type `ResponseOptionChange`.
 export const ResponseOptionChange = __t.enum("ResponseOptionChange", {
   Create: __t.u64(),
@@ -534,6 +667,14 @@ export const SignalField = __t.object("SignalField", {
   },
 });
 export type SignalField = __Infer<typeof SignalField>;
+
+// The tagged union or sum type for the algebraic type `SinceLastRelease`.
+export const SinceLastRelease = __t.enum("SinceLastRelease", {
+  New: __t.unit(),
+  Changed: __t.unit(),
+  Unchanged: __t.unit(),
+});
+export type SinceLastRelease = __Infer<typeof SinceLastRelease>;
 
 // The tagged union or sum type for the algebraic type `StateChange`.
 export const StateChange = __t.enum("StateChange", {
@@ -602,6 +743,23 @@ export const StateVariableChange = __t.object("StateVariableChange", {
   description: __t.option(__t.string()),
 });
 export type StateVariableChange = __Infer<typeof StateVariableChange>;
+
+export const StateVariableCopy = __t.object("StateVariableCopy", {
+  stateVariableCopyId: __t.u64(),
+  conversationCopyId: __t.u64(),
+  stateVariableId: __t.u64(),
+  name: __t.string(),
+  get valueType() {
+    return StateVariableType;
+  },
+  enumValues: __t.array(__t.string()),
+  get defaultValue() {
+    return StateValue;
+  },
+  autoReset: __t.bool(),
+  description: __t.option(__t.string()),
+});
+export type StateVariableCopy = __Infer<typeof StateVariableCopy>;
 
 // The tagged union or sum type for the algebraic type `StateVariableOwner`.
 export const StateVariableOwner = __t.enum("StateVariableOwner", {
@@ -679,8 +837,25 @@ export const TeamMember = __t.object("TeamMember", {
   get updated() {
     return __t.option(UserEditEvent);
   },
+  canRelease: __t.bool(),
 });
 export type TeamMember = __Infer<typeof TeamMember>;
+
+export const TeamRelease = __t.object("TeamRelease", {
+  teamReleaseId: __t.u64(),
+  teamId: __t.u64(),
+  number: __t.u32(),
+  name: __t.option(__t.string()),
+  notes: __t.option(__t.string()),
+  conversationCopyIds: __t.array(__t.u64()),
+  get created() {
+    return UserEditEvent;
+  },
+  get updated() {
+    return __t.option(UserEditEvent);
+  },
+});
+export type TeamRelease = __Infer<typeof TeamRelease>;
 
 // The tagged union or sum type for the algebraic type `TeamRole`.
 export const TeamRole = __t.enum("TeamRole", {
@@ -689,6 +864,16 @@ export const TeamRole = __t.enum("TeamRole", {
   Owner: __t.unit(),
 });
 export type TeamRole = __Infer<typeof TeamRole>;
+
+export const Unreleased = __t.object("Unreleased", {
+  get content() {
+    return ConversationContent;
+  },
+  get sinceLastRelease() {
+    return SinceLastRelease;
+  },
+});
+export type Unreleased = __Infer<typeof Unreleased>;
 
 export const User = __t.object("User", {
   userId: __t.u64(),

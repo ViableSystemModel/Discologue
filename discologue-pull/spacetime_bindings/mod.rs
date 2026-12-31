@@ -9,6 +9,7 @@ use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 pub mod accept_team_invite_reducer;
 pub mod access_type;
 pub mod check_change_type;
+pub mod check_copy_type;
 pub mod check_edit_type;
 pub mod check_owner_type;
 pub mod check_result_type;
@@ -22,6 +23,8 @@ pub mod condition_part_type;
 pub mod condition_rule_type;
 pub mod condition_type;
 pub mod conversation_checks_table;
+pub mod conversation_content_type;
+pub mod conversation_copy_type;
 pub mod conversation_editor_type;
 pub mod conversation_editors_table;
 pub mod conversation_passage_options_table;
@@ -41,24 +44,33 @@ pub mod create_team_reducer;
 pub mod create_voice_reducer;
 pub mod delete_state_variable_reducer;
 pub mod delete_voice_reducer;
+pub mod describe_team_release_reducer;
 pub mod edit_conversation_reducer;
 pub mod edit_type;
 pub mod failure_target_type;
+pub mod game_state_variables_table;
 pub mod game_type;
+pub mod game_voice_type;
+pub mod game_voices_table;
 pub mod join_team_reducer;
 pub mod list_my_conversations_table;
 pub mod list_my_games_table;
 pub mod list_my_team_invites_table;
 pub mod list_my_team_members_table;
 pub mod list_my_teams_table;
+pub mod list_team_releases_table;
+pub mod make_team_release_reducer;
 pub mod my_conversation_type;
 pub mod my_game_type;
 pub mod my_team_invite_type;
 pub mod my_team_member_type;
+pub mod my_team_release_type;
 pub mod my_team_type;
 pub mod open_conversation_table;
 pub mod passage_change_type;
+pub mod passage_copy_type;
 pub mod passage_edit_type;
+pub mod passage_option_copy_type;
 pub mod passage_option_type;
 pub mod passage_text_table;
 pub mod passage_text_type;
@@ -69,7 +81,10 @@ pub mod portrait_change_type;
 pub mod position_type;
 pub mod presence_subject_type;
 pub mod presence_type;
+pub mod preview_team_release_procedure;
 pub mod publish_presence_reducer;
+pub mod released_conversation_table;
+pub mod released_conversation_type;
 pub mod remove_team_member_reducer;
 pub mod response_option_change_type;
 pub mod response_option_edit_type;
@@ -78,23 +93,28 @@ pub mod restore_voice_reducer;
 pub mod revoke_team_invite_reducer;
 pub mod set_conversation_identifier_reducer;
 pub mod set_profile_reducer;
+pub mod set_team_member_can_release_reducer;
 pub mod set_team_member_role_reducer;
 pub mod share_conversation_reducer;
 pub mod shared_team_type;
 pub mod signal_field_type;
 pub mod signal_type;
+pub mod since_last_release_type;
 pub mod state_change_type;
 pub mod state_mutation_type;
 pub mod state_value_type;
 pub mod state_variable_change_type;
+pub mod state_variable_copy_type;
 pub mod state_variable_owner_type;
 pub mod state_variable_type;
 pub mod state_variable_type_type;
 pub mod team_invite_status_type;
 pub mod team_invite_type;
 pub mod team_member_type;
+pub mod team_release_type;
 pub mod team_role_type;
 pub mod team_type;
+pub mod unreleased_type;
 pub mod unshare_conversation_reducer;
 pub mod update_state_variable_reducer;
 pub mod update_voice_reducer;
@@ -107,6 +127,7 @@ pub mod voice_type;
 pub use accept_team_invite_reducer::accept_team_invite;
 pub use access_type::Access;
 pub use check_change_type::CheckChange;
+pub use check_copy_type::CheckCopy;
 pub use check_edit_type::CheckEdit;
 pub use check_owner_type::CheckOwner;
 pub use check_result_type::CheckResult;
@@ -120,6 +141,8 @@ pub use condition_part_type::ConditionPart;
 pub use condition_rule_type::ConditionRule;
 pub use condition_type::Condition;
 pub use conversation_checks_table::*;
+pub use conversation_content_type::ConversationContent;
+pub use conversation_copy_type::ConversationCopy;
 pub use conversation_editor_type::ConversationEditor;
 pub use conversation_editors_table::*;
 pub use conversation_passage_options_table::*;
@@ -139,24 +162,33 @@ pub use create_team_reducer::create_team;
 pub use create_voice_reducer::create_voice;
 pub use delete_state_variable_reducer::delete_state_variable;
 pub use delete_voice_reducer::delete_voice;
+pub use describe_team_release_reducer::describe_team_release;
 pub use edit_conversation_reducer::edit_conversation;
 pub use edit_type::Edit;
 pub use failure_target_type::FailureTarget;
+pub use game_state_variables_table::*;
 pub use game_type::Game;
+pub use game_voice_type::GameVoice;
+pub use game_voices_table::*;
 pub use join_team_reducer::join_team;
 pub use list_my_conversations_table::*;
 pub use list_my_games_table::*;
 pub use list_my_team_invites_table::*;
 pub use list_my_team_members_table::*;
 pub use list_my_teams_table::*;
+pub use list_team_releases_table::*;
+pub use make_team_release_reducer::make_team_release;
 pub use my_conversation_type::MyConversation;
 pub use my_game_type::MyGame;
 pub use my_team_invite_type::MyTeamInvite;
 pub use my_team_member_type::MyTeamMember;
+pub use my_team_release_type::MyTeamRelease;
 pub use my_team_type::MyTeam;
 pub use open_conversation_table::*;
 pub use passage_change_type::PassageChange;
+pub use passage_copy_type::PassageCopy;
 pub use passage_edit_type::PassageEdit;
+pub use passage_option_copy_type::PassageOptionCopy;
 pub use passage_option_type::PassageOption;
 pub use passage_text_table::*;
 pub use passage_text_type::PassageText;
@@ -167,7 +199,10 @@ pub use portrait_change_type::PortraitChange;
 pub use position_type::Position;
 pub use presence_subject_type::PresenceSubject;
 pub use presence_type::Presence;
+pub use preview_team_release_procedure::preview_team_release;
 pub use publish_presence_reducer::publish_presence;
+pub use released_conversation_table::*;
+pub use released_conversation_type::ReleasedConversation;
 pub use remove_team_member_reducer::remove_team_member;
 pub use response_option_change_type::ResponseOptionChange;
 pub use response_option_edit_type::ResponseOptionEdit;
@@ -176,23 +211,28 @@ pub use restore_voice_reducer::restore_voice;
 pub use revoke_team_invite_reducer::revoke_team_invite;
 pub use set_conversation_identifier_reducer::set_conversation_identifier;
 pub use set_profile_reducer::set_profile;
+pub use set_team_member_can_release_reducer::set_team_member_can_release;
 pub use set_team_member_role_reducer::set_team_member_role;
 pub use share_conversation_reducer::share_conversation;
 pub use shared_team_type::SharedTeam;
 pub use signal_field_type::SignalField;
 pub use signal_type::Signal;
+pub use since_last_release_type::SinceLastRelease;
 pub use state_change_type::StateChange;
 pub use state_mutation_type::StateMutation;
 pub use state_value_type::StateValue;
 pub use state_variable_change_type::StateVariableChange;
+pub use state_variable_copy_type::StateVariableCopy;
 pub use state_variable_owner_type::StateVariableOwner;
 pub use state_variable_type::StateVariable;
 pub use state_variable_type_type::StateVariableType;
 pub use team_invite_status_type::TeamInviteStatus;
 pub use team_invite_type::TeamInvite;
 pub use team_member_type::TeamMember;
+pub use team_release_type::TeamRelease;
 pub use team_role_type::TeamRole;
 pub use team_type::Team;
+pub use unreleased_type::Unreleased;
 pub use unshare_conversation_reducer::unshare_conversation;
 pub use update_state_variable_reducer::update_state_variable;
 pub use update_voice_reducer::update_voice;
@@ -253,12 +293,22 @@ pub enum Reducer {
     DeleteVoice {
         voice_id: u64,
     },
+    DescribeTeamRelease {
+        team_release_id: u64,
+        name: Option<String>,
+        notes: Option<String>,
+    },
     EditConversation {
         conversation_id: u64,
         edits: Vec<Edit>,
     },
     JoinTeam {
         team_id: u64,
+    },
+    MakeTeamRelease {
+        team_id: u64,
+        name: Option<String>,
+        notes: Option<String>,
     },
     PublishPresence {
         conversation_id: u64,
@@ -284,6 +334,11 @@ pub enum Reducer {
     SetProfile {
         display_name: Option<String>,
         image_url: Option<String>,
+    },
+    SetTeamMemberCanRelease {
+        team_id: u64,
+        member_user_id: u64,
+        can_release: bool,
     },
     SetTeamMemberRole {
         team_id: u64,
@@ -325,8 +380,10 @@ impl __sdk::Reducer for Reducer {
             Reducer::CreateVoice { .. } => "create_voice",
             Reducer::DeleteStateVariable { .. } => "delete_state_variable",
             Reducer::DeleteVoice { .. } => "delete_voice",
+            Reducer::DescribeTeamRelease { .. } => "describe_team_release",
             Reducer::EditConversation { .. } => "edit_conversation",
             Reducer::JoinTeam { .. } => "join_team",
+            Reducer::MakeTeamRelease { .. } => "make_team_release",
             Reducer::PublishPresence { .. } => "publish_presence",
             Reducer::RemoveTeamMember { .. } => "remove_team_member",
             Reducer::RestoreStateVariable { .. } => "restore_state_variable",
@@ -334,6 +391,7 @@ impl __sdk::Reducer for Reducer {
             Reducer::RevokeTeamInvite { .. } => "revoke_team_invite",
             Reducer::SetConversationIdentifier { .. } => "set_conversation_identifier",
             Reducer::SetProfile { .. } => "set_profile",
+            Reducer::SetTeamMemberCanRelease { .. } => "set_team_member_can_release",
             Reducer::SetTeamMemberRole { .. } => "set_team_member_role",
             Reducer::ShareConversation { .. } => "share_conversation",
             Reducer::UnshareConversation { .. } => "unshare_conversation",
@@ -418,6 +476,15 @@ impl __sdk::Reducer for Reducer {
                     voice_id: voice_id.clone(),
                 })
             }
+            Reducer::DescribeTeamRelease {
+                team_release_id,
+                name,
+                notes,
+            } => __sats::bsatn::to_vec(&describe_team_release_reducer::DescribeTeamReleaseArgs {
+                team_release_id: team_release_id.clone(),
+                name: name.clone(),
+                notes: notes.clone(),
+            }),
             Reducer::EditConversation {
                 conversation_id,
                 edits,
@@ -430,6 +497,15 @@ impl __sdk::Reducer for Reducer {
                     team_id: team_id.clone(),
                 })
             }
+            Reducer::MakeTeamRelease {
+                team_id,
+                name,
+                notes,
+            } => __sats::bsatn::to_vec(&make_team_release_reducer::MakeTeamReleaseArgs {
+                team_id: team_id.clone(),
+                name: name.clone(),
+                notes: notes.clone(),
+            }),
             Reducer::PublishPresence {
                 conversation_id,
                 place,
@@ -475,6 +551,17 @@ impl __sdk::Reducer for Reducer {
                 display_name: display_name.clone(),
                 image_url: image_url.clone(),
             }),
+            Reducer::SetTeamMemberCanRelease {
+                team_id,
+                member_user_id,
+                can_release,
+            } => __sats::bsatn::to_vec(
+                &set_team_member_can_release_reducer::SetTeamMemberCanReleaseArgs {
+                    team_id: team_id.clone(),
+                    member_user_id: member_user_id.clone(),
+                    can_release: can_release.clone(),
+                },
+            ),
             Reducer::SetTeamMemberRole {
                 team_id,
                 member_user_id,
@@ -529,13 +616,17 @@ pub struct DbUpdate {
     conversation_presence: __sdk::TableUpdate<ConversationPresence>,
     conversation_state_variables: __sdk::TableUpdate<StateVariable>,
     conversation_voices: __sdk::TableUpdate<ConversationVoice>,
+    game_state_variables: __sdk::TableUpdate<StateVariable>,
+    game_voices: __sdk::TableUpdate<GameVoice>,
     list_my_conversations: __sdk::TableUpdate<MyConversation>,
     list_my_games: __sdk::TableUpdate<MyGame>,
     list_my_team_invites: __sdk::TableUpdate<MyTeamInvite>,
     list_my_team_members: __sdk::TableUpdate<MyTeamMember>,
     list_my_teams: __sdk::TableUpdate<MyTeam>,
+    list_team_releases: __sdk::TableUpdate<MyTeamRelease>,
     open_conversation: __sdk::TableUpdate<MyConversation>,
     passage_text: __sdk::TableUpdate<PassageText>,
+    released_conversation: __sdk::TableUpdate<ConversationContent>,
 }
 
 impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
@@ -565,6 +656,12 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "conversation_voices" => db_update
                     .conversation_voices
                     .append(conversation_voices_table::parse_table_update(table_update)?),
+                "game_state_variables" => db_update.game_state_variables.append(
+                    game_state_variables_table::parse_table_update(table_update)?,
+                ),
+                "game_voices" => db_update
+                    .game_voices
+                    .append(game_voices_table::parse_table_update(table_update)?),
                 "list_my_conversations" => db_update.list_my_conversations.append(
                     list_my_conversations_table::parse_table_update(table_update)?,
                 ),
@@ -580,12 +677,18 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "list_my_teams" => db_update
                     .list_my_teams
                     .append(list_my_teams_table::parse_table_update(table_update)?),
+                "list_team_releases" => db_update
+                    .list_team_releases
+                    .append(list_team_releases_table::parse_table_update(table_update)?),
                 "open_conversation" => db_update
                     .open_conversation
                     .append(open_conversation_table::parse_table_update(table_update)?),
                 "passage_text" => db_update
                     .passage_text
                     .append(passage_text_table::parse_table_update(table_update)?),
+                "released_conversation" => db_update.released_conversation.append(
+                    released_conversation_table::parse_table_update(table_update)?,
+                ),
 
                 unknown => {
                     return Err(__sdk::InternalError::unknown_name(
@@ -636,6 +739,11 @@ impl __sdk::DbUpdate for DbUpdate {
             "conversation_voices",
             &self.conversation_voices,
         );
+        diff.game_state_variables = cache.apply_diff_to_table::<StateVariable>(
+            "game_state_variables",
+            &self.game_state_variables,
+        );
+        diff.game_voices = cache.apply_diff_to_table::<GameVoice>("game_voices", &self.game_voices);
         diff.list_my_conversations = cache.apply_diff_to_table::<MyConversation>(
             "list_my_conversations",
             &self.list_my_conversations,
@@ -652,10 +760,16 @@ impl __sdk::DbUpdate for DbUpdate {
         );
         diff.list_my_teams =
             cache.apply_diff_to_table::<MyTeam>("list_my_teams", &self.list_my_teams);
+        diff.list_team_releases = cache
+            .apply_diff_to_table::<MyTeamRelease>("list_team_releases", &self.list_team_releases);
         diff.open_conversation = cache
             .apply_diff_to_table::<MyConversation>("open_conversation", &self.open_conversation);
         diff.passage_text =
             cache.apply_diff_to_table::<PassageText>("passage_text", &self.passage_text);
+        diff.released_conversation = cache.apply_diff_to_table::<ConversationContent>(
+            "released_conversation",
+            &self.released_conversation,
+        );
 
         diff
     }
@@ -684,6 +798,12 @@ impl __sdk::DbUpdate for DbUpdate {
                 "conversation_voices" => db_update
                     .conversation_voices
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "game_state_variables" => db_update
+                    .game_state_variables
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "game_voices" => db_update
+                    .game_voices
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "list_my_conversations" => db_update
                     .list_my_conversations
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
@@ -699,11 +819,17 @@ impl __sdk::DbUpdate for DbUpdate {
                 "list_my_teams" => db_update
                     .list_my_teams
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "list_team_releases" => db_update
+                    .list_team_releases
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "open_conversation" => db_update
                     .open_conversation
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "passage_text" => db_update
                     .passage_text
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "released_conversation" => db_update
+                    .released_conversation
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 unknown => {
                     return Err(
@@ -739,6 +865,12 @@ impl __sdk::DbUpdate for DbUpdate {
                 "conversation_voices" => db_update
                     .conversation_voices
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "game_state_variables" => db_update
+                    .game_state_variables
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "game_voices" => db_update
+                    .game_voices
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "list_my_conversations" => db_update
                     .list_my_conversations
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
@@ -754,11 +886,17 @@ impl __sdk::DbUpdate for DbUpdate {
                 "list_my_teams" => db_update
                     .list_my_teams
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "list_team_releases" => db_update
+                    .list_team_releases
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "open_conversation" => db_update
                     .open_conversation
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "passage_text" => db_update
                     .passage_text
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "released_conversation" => db_update
+                    .released_conversation
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 unknown => {
                     return Err(
@@ -782,13 +920,17 @@ pub struct AppliedDiff<'r> {
     conversation_presence: __sdk::TableAppliedDiff<'r, ConversationPresence>,
     conversation_state_variables: __sdk::TableAppliedDiff<'r, StateVariable>,
     conversation_voices: __sdk::TableAppliedDiff<'r, ConversationVoice>,
+    game_state_variables: __sdk::TableAppliedDiff<'r, StateVariable>,
+    game_voices: __sdk::TableAppliedDiff<'r, GameVoice>,
     list_my_conversations: __sdk::TableAppliedDiff<'r, MyConversation>,
     list_my_games: __sdk::TableAppliedDiff<'r, MyGame>,
     list_my_team_invites: __sdk::TableAppliedDiff<'r, MyTeamInvite>,
     list_my_team_members: __sdk::TableAppliedDiff<'r, MyTeamMember>,
     list_my_teams: __sdk::TableAppliedDiff<'r, MyTeam>,
+    list_team_releases: __sdk::TableAppliedDiff<'r, MyTeamRelease>,
     open_conversation: __sdk::TableAppliedDiff<'r, MyConversation>,
     passage_text: __sdk::TableAppliedDiff<'r, PassageText>,
+    released_conversation: __sdk::TableAppliedDiff<'r, ConversationContent>,
     __unused: std::marker::PhantomData<&'r ()>,
 }
 
@@ -837,6 +979,12 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
             &self.conversation_voices,
             event,
         );
+        callbacks.invoke_table_row_callbacks::<StateVariable>(
+            "game_state_variables",
+            &self.game_state_variables,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<GameVoice>("game_voices", &self.game_voices, event);
         callbacks.invoke_table_row_callbacks::<MyConversation>(
             "list_my_conversations",
             &self.list_my_conversations,
@@ -854,6 +1002,11 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
             event,
         );
         callbacks.invoke_table_row_callbacks::<MyTeam>("list_my_teams", &self.list_my_teams, event);
+        callbacks.invoke_table_row_callbacks::<MyTeamRelease>(
+            "list_team_releases",
+            &self.list_team_releases,
+            event,
+        );
         callbacks.invoke_table_row_callbacks::<MyConversation>(
             "open_conversation",
             &self.open_conversation,
@@ -862,6 +1015,11 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         callbacks.invoke_table_row_callbacks::<PassageText>(
             "passage_text",
             &self.passage_text,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<ConversationContent>(
+            "released_conversation",
+            &self.released_conversation,
             event,
         );
     }
@@ -1595,13 +1753,17 @@ impl __sdk::SpacetimeModule for RemoteModule {
         conversation_presence_table::register_table(client_cache);
         conversation_state_variables_table::register_table(client_cache);
         conversation_voices_table::register_table(client_cache);
+        game_state_variables_table::register_table(client_cache);
+        game_voices_table::register_table(client_cache);
         list_my_conversations_table::register_table(client_cache);
         list_my_games_table::register_table(client_cache);
         list_my_team_invites_table::register_table(client_cache);
         list_my_team_members_table::register_table(client_cache);
         list_my_teams_table::register_table(client_cache);
+        list_team_releases_table::register_table(client_cache);
         open_conversation_table::register_table(client_cache);
         passage_text_table::register_table(client_cache);
+        released_conversation_table::register_table(client_cache);
     }
     const ALL_TABLE_NAMES: &'static [&'static str] = &[
         "list_my_conversations",
@@ -1609,5 +1771,6 @@ impl __sdk::SpacetimeModule for RemoteModule {
         "list_my_team_invites",
         "list_my_team_members",
         "list_my_teams",
+        "list_team_releases",
     ];
 }

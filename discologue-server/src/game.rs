@@ -41,6 +41,9 @@ pub trait GameReadable: CtxDbRead {
 
     /// The Games someone owns or has a Team in.
     fn games_for_user(&self, user_id: u64) -> Vec<Game>;
+
+    /// Whether someone owns a Game or is on any of its Teams, and so may see what's released.
+    fn is_on_game(&self, game_id: u64, user_id: u64) -> bool;
 }
 
 impl<Db: CtxDbRead> GameReadable for Db {
@@ -61,6 +64,11 @@ impl<Db: CtxDbRead> GameReadable for Db {
             .into_iter()
             .filter_map(|game_id| self.find_game(game_id))
             .collect()
+    }
+
+    fn is_on_game(&self, game_id: u64, user_id: u64) -> bool {
+        self.find_game(game_id).is_some_and(|game| game.owner_user_id == user_id)
+            || self.access_to_game(game_id, user_id).is_some()
     }
 }
 

@@ -43,8 +43,10 @@ import CreateTeamInviteReducer from "./create_team_invite_reducer";
 import CreateVoiceReducer from "./create_voice_reducer";
 import DeleteStateVariableReducer from "./delete_state_variable_reducer";
 import DeleteVoiceReducer from "./delete_voice_reducer";
+import DescribeTeamReleaseReducer from "./describe_team_release_reducer";
 import EditConversationReducer from "./edit_conversation_reducer";
 import JoinTeamReducer from "./join_team_reducer";
+import MakeTeamReleaseReducer from "./make_team_release_reducer";
 import PublishPresenceReducer from "./publish_presence_reducer";
 import RemoveTeamMemberReducer from "./remove_team_member_reducer";
 import RestoreStateVariableReducer from "./restore_state_variable_reducer";
@@ -52,6 +54,7 @@ import RestoreVoiceReducer from "./restore_voice_reducer";
 import RevokeTeamInviteReducer from "./revoke_team_invite_reducer";
 import SetConversationIdentifierReducer from "./set_conversation_identifier_reducer";
 import SetProfileReducer from "./set_profile_reducer";
+import SetTeamMemberCanReleaseReducer from "./set_team_member_can_release_reducer";
 import SetTeamMemberRoleReducer from "./set_team_member_role_reducer";
 import ShareConversationReducer from "./share_conversation_reducer";
 import UnshareConversationReducer from "./unshare_conversation_reducer";
@@ -59,6 +62,7 @@ import UpdateStateVariableReducer from "./update_state_variable_reducer";
 import UpdateVoiceReducer from "./update_voice_reducer";
 
 // Import all procedure arg schemas
+import * as PreviewTeamReleaseProcedure from "./preview_team_release_procedure";
 
 // Import all table schema definitions
 import ConversationChecksRow from "./conversation_checks_table";
@@ -68,13 +72,17 @@ import ConversationPassagesRow from "./conversation_passages_table";
 import ConversationPresenceRow from "./conversation_presence_table";
 import ConversationStateVariablesRow from "./conversation_state_variables_table";
 import ConversationVoicesRow from "./conversation_voices_table";
+import GameStateVariablesRow from "./game_state_variables_table";
+import GameVoicesRow from "./game_voices_table";
 import ListMyConversationsRow from "./list_my_conversations_table";
 import ListMyGamesRow from "./list_my_games_table";
 import ListMyTeamInvitesRow from "./list_my_team_invites_table";
 import ListMyTeamMembersRow from "./list_my_team_members_table";
 import ListMyTeamsRow from "./list_my_teams_table";
+import ListTeamReleasesRow from "./list_team_releases_table";
 import OpenConversationRow from "./open_conversation_table";
 import PassageTextRow from "./passage_text_table";
+import ReleasedConversationRow from "./released_conversation_table";
 
 /** Type-only namespace exports for generated type groups. */
 
@@ -129,6 +137,20 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ConversationVoicesRow),
+  gameStateVariables: __table({
+    name: 'game_state_variables',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, GameStateVariablesRow),
+  gameVoices: __table({
+    name: 'game_voices',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, GameVoicesRow),
   listMyConversations: __table({
     name: 'list_my_conversations',
     indexes: [
@@ -164,6 +186,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ListMyTeamsRow),
+  listTeamReleases: __table({
+    name: 'list_team_releases',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ListTeamReleasesRow),
   openConversation: __table({
     name: 'open_conversation',
     indexes: [
@@ -178,6 +207,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, PassageTextRow),
+  releasedConversation: __table({
+    name: 'released_conversation',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ReleasedConversationRow),
 });
 
 /** The schema information for all reducers in this module. This is defined the same way as the reducers would have been defined in the server, except the body of the reducer is omitted in code generation. */
@@ -191,8 +227,10 @@ const reducersSchema = __reducers(
   __reducerSchema("create_voice", CreateVoiceReducer),
   __reducerSchema("delete_state_variable", DeleteStateVariableReducer),
   __reducerSchema("delete_voice", DeleteVoiceReducer),
+  __reducerSchema("describe_team_release", DescribeTeamReleaseReducer),
   __reducerSchema("edit_conversation", EditConversationReducer),
   __reducerSchema("join_team", JoinTeamReducer),
+  __reducerSchema("make_team_release", MakeTeamReleaseReducer),
   __reducerSchema("publish_presence", PublishPresenceReducer),
   __reducerSchema("remove_team_member", RemoveTeamMemberReducer),
   __reducerSchema("restore_state_variable", RestoreStateVariableReducer),
@@ -200,6 +238,7 @@ const reducersSchema = __reducers(
   __reducerSchema("revoke_team_invite", RevokeTeamInviteReducer),
   __reducerSchema("set_conversation_identifier", SetConversationIdentifierReducer),
   __reducerSchema("set_profile", SetProfileReducer),
+  __reducerSchema("set_team_member_can_release", SetTeamMemberCanReleaseReducer),
   __reducerSchema("set_team_member_role", SetTeamMemberRoleReducer),
   __reducerSchema("share_conversation", ShareConversationReducer),
   __reducerSchema("unshare_conversation", UnshareConversationReducer),
@@ -209,6 +248,7 @@ const reducersSchema = __reducers(
 
 /** The schema information for all procedures in this module. This is defined the same way as the procedures would have been defined in the server. */
 const proceduresSchema = __procedures(
+  __procedureSchema("preview_team_release", PreviewTeamReleaseProcedure.params, PreviewTeamReleaseProcedure.returnType),
 );
 
 type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
@@ -227,6 +267,10 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "conversation_state_variables": Omit<typeof tablesSchema.schemaType.tables["conversationStateVariables"], "accessorName"> & { readonly accessorName: "conversation_state_variables" };
     /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */
     readonly "conversation_voices": Omit<typeof tablesSchema.schemaType.tables["conversationVoices"], "accessorName"> & { readonly accessorName: "conversation_voices" };
+    /** @deprecated Use `gameStateVariables` instead. This alias will be removed in the next major version. */
+    readonly "game_state_variables": Omit<typeof tablesSchema.schemaType.tables["gameStateVariables"], "accessorName"> & { readonly accessorName: "game_state_variables" };
+    /** @deprecated Use `gameVoices` instead. This alias will be removed in the next major version. */
+    readonly "game_voices": Omit<typeof tablesSchema.schemaType.tables["gameVoices"], "accessorName"> & { readonly accessorName: "game_voices" };
     /** @deprecated Use `listMyConversations` instead. This alias will be removed in the next major version. */
     readonly "list_my_conversations": Omit<typeof tablesSchema.schemaType.tables["listMyConversations"], "accessorName"> & { readonly accessorName: "list_my_conversations" };
     /** @deprecated Use `listMyGames` instead. This alias will be removed in the next major version. */
@@ -237,10 +281,14 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "list_my_team_members": Omit<typeof tablesSchema.schemaType.tables["listMyTeamMembers"], "accessorName"> & { readonly accessorName: "list_my_team_members" };
     /** @deprecated Use `listMyTeams` instead. This alias will be removed in the next major version. */
     readonly "list_my_teams": Omit<typeof tablesSchema.schemaType.tables["listMyTeams"], "accessorName"> & { readonly accessorName: "list_my_teams" };
+    /** @deprecated Use `listTeamReleases` instead. This alias will be removed in the next major version. */
+    readonly "list_team_releases": Omit<typeof tablesSchema.schemaType.tables["listTeamReleases"], "accessorName"> & { readonly accessorName: "list_team_releases" };
     /** @deprecated Use `openConversation` instead. This alias will be removed in the next major version. */
     readonly "open_conversation": Omit<typeof tablesSchema.schemaType.tables["openConversation"], "accessorName"> & { readonly accessorName: "open_conversation" };
     /** @deprecated Use `passageText` instead. This alias will be removed in the next major version. */
     readonly "passage_text": Omit<typeof tablesSchema.schemaType.tables["passageText"], "accessorName"> & { readonly accessorName: "passage_text" };
+    /** @deprecated Use `releasedConversation` instead. This alias will be removed in the next major version. */
+    readonly "released_conversation": Omit<typeof tablesSchema.schemaType.tables["releasedConversation"], "accessorName"> & { readonly accessorName: "released_conversation" };
   };
 };
 
@@ -250,7 +298,7 @@ const REMOTE_MODULE = {
     cliVersion: "2.19.0" as const,
   },
   tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
-  viewsWithArgs: ["conversation_checks", "conversation_editors", "conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_state_variables", "conversation_voices", "open_conversation", "passage_text"],
+  viewsWithArgs: ["conversation_checks", "conversation_editors", "conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_state_variables", "conversation_voices", "game_state_variables", "game_voices", "open_conversation", "passage_text", "released_conversation"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
@@ -267,13 +315,17 @@ const tableAccessorAliases = {
   "conversation_presence": "conversationPresence",
   "conversation_state_variables": "conversationStateVariables",
   "conversation_voices": "conversationVoices",
+  "game_state_variables": "gameStateVariables",
+  "game_voices": "gameVoices",
   "list_my_conversations": "listMyConversations",
   "list_my_games": "listMyGames",
   "list_my_team_invites": "listMyTeamInvites",
   "list_my_team_members": "listMyTeamMembers",
   "list_my_teams": "listMyTeams",
+  "list_team_releases": "listTeamReleases",
   "open_conversation": "openConversation",
   "passage_text": "passageText",
+  "released_conversation": "releasedConversation",
 } as const;
 
 function __withTableAccessorAliases<T extends object>(target: T, freeze = false): T {
@@ -310,6 +362,10 @@ export type Tables = __TablesBase & {
   readonly "conversation_state_variables": __TablesBase["conversationStateVariables"];
   /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */
   readonly "conversation_voices": __TablesBase["conversationVoices"];
+  /** @deprecated Use `gameStateVariables` instead. This alias will be removed in the next major version. */
+  readonly "game_state_variables": __TablesBase["gameStateVariables"];
+  /** @deprecated Use `gameVoices` instead. This alias will be removed in the next major version. */
+  readonly "game_voices": __TablesBase["gameVoices"];
   /** @deprecated Use `listMyConversations` instead. This alias will be removed in the next major version. */
   readonly "list_my_conversations": __TablesBase["listMyConversations"];
   /** @deprecated Use `listMyGames` instead. This alias will be removed in the next major version. */
@@ -320,10 +376,14 @@ export type Tables = __TablesBase & {
   readonly "list_my_team_members": __TablesBase["listMyTeamMembers"];
   /** @deprecated Use `listMyTeams` instead. This alias will be removed in the next major version. */
   readonly "list_my_teams": __TablesBase["listMyTeams"];
+  /** @deprecated Use `listTeamReleases` instead. This alias will be removed in the next major version. */
+  readonly "list_team_releases": __TablesBase["listTeamReleases"];
   /** @deprecated Use `openConversation` instead. This alias will be removed in the next major version. */
   readonly "open_conversation": __TablesBase["openConversation"];
   /** @deprecated Use `passageText` instead. This alias will be removed in the next major version. */
   readonly "passage_text": __TablesBase["passageText"];
+  /** @deprecated Use `releasedConversation` instead. This alias will be removed in the next major version. */
+  readonly "released_conversation": __TablesBase["releasedConversation"];
 };
 
 /** The tables available in this remote SpacetimeDB module. Each table reference doubles as a query builder. */

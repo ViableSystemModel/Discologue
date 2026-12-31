@@ -40,6 +40,10 @@ pub struct Conversation {
     pub updated: Option<UserEditEvent>,
 
     pub deleted: Option<UserEditEvent>,
+
+    /// Who last chose another identifier. Empty while it's the first one.
+    #[default(None::<UserEditEvent>)]
+    pub identified: Option<UserEditEvent>,
 }
 
 /// A Conversation as the caller may see it.
@@ -84,6 +88,7 @@ pub fn create_conversation(ctx: &ReducerContext, team_id: u64, name: String) -> 
         created: created.clone(),
         updated: None,
         deleted: None,
+        identified: None,
     });
     ctx.db.passage().insert(Passage {
         title: "Opening".to_string(),
@@ -107,7 +112,15 @@ pub fn set_conversation_identifier(ctx: &ReducerContext, conversation_id: u64, i
             None => "This identifier is being used by another Team.".to_string(),
         });
     }
-    ctx.db.conversation().conversation_id().update(Conversation { identifier, updated: Some(edit), ..conversation });
+    if identifier == conversation.identifier {
+        return Ok(());
+    }
+    ctx.db.conversation().conversation_id().update(Conversation {
+        identifier,
+        updated: Some(edit.clone()),
+        identified: Some(edit),
+        ..conversation
+    });
     Ok(())
 }
 
