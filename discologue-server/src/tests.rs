@@ -15,7 +15,7 @@ use crate::state_variable::*;
 use crate::team::TeamRole::{Owner, Reader, Writer};
 use crate::team::*;
 use crate::team_invite::*;
-use crate::user::set_profile;
+use crate::user::{UserReadable, set_profile};
 use crate::voice::*;
 use crate::{AUTH_ISSUER_URL, identity_connected, identity_disconnected};
 
@@ -1560,4 +1560,216 @@ fn a_copy_says_when_anything_in_it_last_changed() {
         assert!(Some(changed_at(number)) > last);
         last = Some(changed_at(number));
     }
+}
+
+const CANT_RELEASE_GAME: &str = "This Game doesn't exist or you can't make its releases.";
+
+impl World {
+    /// Combines Team Releases, and makes new ones for some Teams first.
+    fn release_game(&self, person: Person, game: u64, team_releases: Vec<u64>, release_now: Vec<u64>) -> Outcome {
+        self.act(person, |ctx| make_game_release(ctx, game, None, None, team_releases, release_now))
+    }
+
+    fn game_releases(&self, person: Person) -> Vec<MyGameRelease> {
+        let mut releases = list_game_releases(&self.view(person));
+        releases.sort_by_key(|release| release.number);
+        releases
+    }
+
+    fn definitions(&self, person: Person, release: &MyGameRelease) -> Option<ReleasedDefinitions> {
+        released_definitions(&self.view(person), release.game_release_id)
+    }
+
+    fn allow_game_release(&self, by: Person, game: u64, user: u64, can_release: bool) -> Outcome {
+        self.act(by, |ctx| set_can_release_game(ctx, game, user, can_release))
+    }
+}
+
+#[test]
+fn a_game_release_never_changes() {
+    let (world, scene) = World::new();
+    let mara = world.add_voice(&scene, "Mara");
+    let ghost = world.add_voice(&scene, "Ghost");
+    let unused = world.add_voice(&scene, "Unused");
+    world.add_variable(&scene, StateVariableOwner::Game, "days");
+    world.add_variable(&scene, StateVariableOwner::Voice(mara), "trust");
+    world.add_variable(&scene, StateVariableOwner::Voice(ghost), "fear");
+    world.add_variable(&scene, StateVariableOwner::Conversation(scene.conversation), "mood");
+    let gone = world.add_variable(&scene, StateVariableOwner::Game, "gone");
+    world.edit(OLA, &scene, vec![passage(scene.passage, PassageChange::Voice(Some(ghost)))]).unwrap();
+    for voice in [ghost, unused] {
+        world.act(OLA, |ctx| delete_voice(ctx, voice)).unwrap();
+    }
+    world.act(OLA, |ctx| delete_state_variable(ctx, gone)).unwrap();
+    world.release(OLA, scene.team).unwrap();
+    let team_release = world.releases(OLA)[0].team_release_id;
+    // After the Team Release, but before the Game Release.
+    world.act(OLA, |ctx| set_conversation_identifier(ctx, scene.conversation, "harbor".into())).unwrap();
+    world
+        .act(OLA, |ctx| make_game_release(ctx, scene.game, Some(" Demo ".into()), Some(" ".into()), vec![team_release], vec![]))
+        .unwrap();
+
+    let releases = world.game_releases(OLA);
+    let [release] = &releases[..] else { panic!("{releases:?}") };
+    assert_eq!((release.number, release.name.as_deref(), &release.notes), (1, Some("Demo"), &None));
+    assert_eq!((release.made_by.as_str(), &release.team_release_ids[..]), ("Developer #1", &[team_release][..]));
+    assert_eq!(release.conversations.iter().map(|each| each.identifier.as_str()).collect::<Vec<_>>(), ["harbor"]);
+    let look = || {
+        let definitions = world.definitions(OLA, release).unwrap();
+        let voices: Vec<_> = definitions.voices.into_iter().map(|each| (each.name, each.identifier, each.deleted)).collect();
+        let variables: Vec<_> = definitions.state_variables.into_iter().map(|each| each.name).collect();
+        (voices, variables)
+    };
+    // A deleted Voice only comes along while something still has it, as in a Pull.
+    let voices = vec![("Mara".to_string(), "mara".to_string(), false), ("Ghost".to_string(), "ghost".to_string(), true)];
+    let before = (voices, vec!["days".to_string(), "trust".to_string()]);
+    assert_eq!(look(), before);
+
+    let change = VoiceChange { name: Some("Ida".into()), identifier: Some("ida".into()), ..NO_CHANGE };
+    world.act(OLA, |ctx| update_voice(ctx, mara, change)).unwrap();
+    world.act(OLA, |ctx| delete_voice(ctx, mara)).unwrap();
+    world.act(OLA, |ctx| set_conversation_identifier(ctx, scene.conversation, "pier".into())).unwrap();
+    assert_eq!(look(), before);
+    assert_eq!(world.game_releases(OLA)[0].conversations, release.conversations);
+
+    world.release_game(OLA, scene.game, vec![team_release], vec![]).unwrap();
+    assert_eq!(world.game_releases(OLA)[1].number, 2);
+    assert_eq!(world.game_releases(OLA)[1].conversations[0].identifier, "pier");
+}
+
+#[test]
+fn a_game_release_has_one_team_release_of_each_team_it_includes() {
+    let (world, scene) = World::new();
+    let other = world.add_team(scene.game, "Other");
+    world.add_conversation(OLA, other, "Lighthouse");
+    for team in [scene.team, scene.team, other] {
+        world.edit(OLA, &scene, text(&scene, 1)).unwrap();
+        world.release(OLA, team).unwrap();
+    }
+    let ids: Vec<u64> = world.releases(OLA).iter().map(|release| release.team_release_id).collect();
+    let [old, new, theirs] = ids[..] else { panic!("{ids:?}") };
+
+    // Someone else's Game.
+    world.act(STRANGER, |ctx| create_game(ctx, "Elsewhere".into())).unwrap();
+    let elsewhere = world.teams(STRANGER)[0].team_id;
+    world.add_conversation(STRANGER, elsewhere, "Far away");
+    world.release(STRANGER, elsewhere).unwrap();
+    let foreign = world.releases(STRANGER)[0].team_release_id;
+
+    for (team_releases, release_now) in [
+        (vec![], vec![]),
+        (vec![old, new], vec![]),
+        (vec![old, old], vec![]),
+        (vec![old], vec![scene.team]),
+        (vec![], vec![scene.team, scene.team]),
+        (vec![old, foreign], vec![]),
+        (vec![old, 999], vec![]),
+        (vec![old], vec![elsewhere]),
+    ] {
+        assert!(world.release_game(OLA, scene.game, team_releases.clone(), release_now.clone()).is_err(), "{team_releases:?} {release_now:?}");
+    }
+    assert!(world.game_releases(OLA).is_empty());
+    assert_eq!(world.releases(OLA).len(), 3);
+
+    world.release_game(OLA, scene.game, vec![theirs, old], vec![]).unwrap();
+    world.release_game(OLA, scene.game, vec![new], vec![]).unwrap();
+    let releases = world.game_releases(OLA);
+    assert_eq!(releases[0].team_release_ids, [old, theirs]);
+    assert_eq!(releases[0].conversations.len(), 2);
+    assert_eq!(releases[1].team_release_ids, [new]);
+}
+
+#[test]
+fn teams_can_be_released_along_with_the_game() {
+    let (world, scene) = World::new();
+    let add_text = || world.edit(OLA, &scene, text(&scene, 1)).unwrap();
+    add_text();
+    world.release_game(OLA, scene.game, vec![], vec![scene.team]).unwrap();
+    let made = world.releases(OLA);
+    assert_eq!((made.len(), made[0].number, &made[0].name), (1, 1, &None));
+
+    // Nothing that a player would notice changed, so it's the same Team Release again.
+    world.edit(OLA, &scene, vec![passage(scene.passage, PassageChange::Position(Position { x: 5.0, y: 5.0 }))]).unwrap();
+    world.release_game(OLA, scene.game, vec![], vec![scene.team]).unwrap();
+    assert_eq!(world.releases(OLA).len(), 1);
+
+    world.edit(OLA, &scene, vec![passage(scene.passage, PassageChange::Title("Pier".into()))]).unwrap();
+    world.release_game(OLA, scene.game, vec![], vec![scene.team]).unwrap();
+    let teams = world.releases(OLA);
+    assert_eq!(teams.iter().map(|release| release.number).collect::<Vec<_>>(), [1, 2]);
+    let used: Vec<_> = world.game_releases(OLA).into_iter().flat_map(|release| release.team_release_ids).collect();
+    assert_eq!(used, [teams[0].team_release_id, teams[0].team_release_id, teams[1].team_release_id]);
+}
+
+#[test]
+fn only_those_who_are_allowed_make_a_games_releases() {
+    let (world, scene) = World::new();
+    let ana = world.join(ANA, scene.team, Read);
+    let ben = world.join(BEN, scene.team, Write);
+    let me = world.user_id(OLA, scene.team);
+    world.release(OLA, scene.team).unwrap();
+    let id = world.releases(OLA)[0].team_release_id;
+    let make = |person| world.release_game(person, scene.game, vec![id], vec![]);
+    let refused = Err(CANT_RELEASE_GAME.to_string());
+    for person in [ANA, BEN, STRANGER] {
+        assert_eq!(make(person), refused);
+    }
+
+    // Making a Team's releases is something else, and so is owning a Team.
+    world.act(OLA, |ctx| set_team_member_role(ctx, scene.team, ben, Owner)).unwrap();
+    assert_eq!(make(BEN), refused);
+    assert!(world.allow_game_release(BEN, scene.game, ana, true).is_err());
+    let stranger = world.0.with_reducer_tx(world.auth(STRANGER), |ctx| ctx.require_authed_user(ctx.sender())).unwrap().user_id;
+    assert!(world.allow_game_release(OLA, scene.game, stranger, true).is_err());
+
+    world.allow_game_release(OLA, scene.game, ana, true).unwrap();
+    world.allow_game_release(OLA, scene.game, ana, true).unwrap();
+    make(ANA).unwrap();
+    // That doesn't let them release for a Team.
+    assert_eq!(world.release_game(ANA, scene.game, vec![], vec![scene.team]), Err(CANT_RELEASE.to_string()));
+    let allowed = |person| list_game_releasers(&world.view(person));
+    assert_eq!(allowed(OLA), [MyGameReleaser { game_id: scene.game, user_id: ana, is_me: false }]);
+    assert_eq!(allowed(ANA), [MyGameReleaser { game_id: scene.game, user_id: ana, is_me: true }]);
+    assert!(allowed(BEN).is_empty() && allowed(STRANGER).is_empty());
+
+    // It lasts until they leave their last Team in the Game, and doesn't come back with a new one.
+    let other = world.add_team(scene.game, "Other");
+    world.join(ANA, other, Read);
+    world.act(OLA, |ctx| remove_team_member(ctx, scene.team, ana)).unwrap();
+    make(ANA).unwrap();
+    world.act(ANA, |ctx| remove_team_member(ctx, other, ana)).unwrap();
+    assert_eq!(make(ANA), refused);
+    world.join(ANA, other, Write);
+    assert_eq!(make(ANA), refused);
+    assert!(allowed(OLA).is_empty());
+
+    world.allow_game_release(OLA, scene.game, ben, true).unwrap();
+    world.allow_game_release(OLA, scene.game, ben, false).unwrap();
+    assert_eq!(make(BEN), refused);
+
+    // The Game's owner needs no Team for it.
+    world.act(OLA, |ctx| remove_team_member(ctx, scene.team, me)).unwrap();
+    make(OLA).unwrap();
+}
+
+#[test]
+fn everyone_on_the_game_can_read_a_game_release_and_only_some_describe_it() {
+    let (world, scene) = World::new();
+    world.add_voice(&scene, "Mara");
+    let other = world.add_team(scene.game, "Other");
+    world.join(ANA, other, Read);
+    world.release_game(OLA, scene.game, vec![], vec![scene.team]).unwrap();
+    let release = world.game_releases(ANA).pop().unwrap();
+    assert_eq!(world.definitions(ANA, &release).unwrap().voices.len(), 1);
+    assert!(released_conversation(&world.view(ANA), release.conversations[0].conversation_copy_id).is_some());
+    assert!(world.game_releases(STRANGER).is_empty());
+    assert!(world.definitions(STRANGER, &release).is_none());
+
+    let describe = |person, name: &str| {
+        world.act(person, |ctx| describe_game_release(ctx, release.game_release_id, Some(name.into()), None))
+    };
+    assert_eq!(describe(ANA, "Mine"), Err(CANT_RELEASE_GAME.to_string()));
+    assert!(describe(OLA, &"x".repeat(81)).is_err());
+    describe(OLA, "Demo").unwrap();
+    assert_eq!(world.game_releases(ANA)[0].name.as_deref(), Some("Demo"));
 }

@@ -7,6 +7,7 @@ use crate::conversation::{game_of, read_conversation};
 use crate::game::GameReadable;
 use crate::helpers::{optional_text, required_name};
 use crate::identifier::{checked_identifier, identifier_from};
+use crate::release::is_portrait_released;
 use crate::team::TeamReadable;
 use crate::user::UserReadable;
 use crate::user_edit_event::UserEditEvent;
@@ -123,7 +124,8 @@ pub fn update_voice(ctx: &ReducerContext, voice_id: u64, change: VoiceChange) ->
         PortraitChange::Remove => None,
         PortraitChange::Replace(picture) => Some(portrait::store(ctx, picture)?),
     };
-    if let Some(old) = voice.portrait.filter(|_| voice.portrait != portrait) {
+    let replaced = voice.portrait.filter(|_| voice.portrait != portrait);
+    if let Some(old) = replaced.filter(|old| !is_portrait_released(ctx, voice_id, *old)) {
         ctx.files().delete(old).map_err(|error| error.to_string())?;
     }
     ctx.db.voice().voice_id().update(Voice {
@@ -203,9 +205,19 @@ fn seen(ctx: &ViewContext, voice: Voice) -> ConversationVoice {
         identifier: voice.identifier,
         title: voice.title,
         color: voice.color,
-        portrait_path: voice.portrait.and_then(|file| ctx.files().reference(file)).map(|file| file.url()),
+        portrait_path: seen_as(ctx, voice.portrait),
         deleted: voice.deleted.is_some(),
     }
+}
+
+/// Where to download a portrait.
+pub fn seen_as(ctx: &ViewContext, portrait: Option<FileId>) -> Option<String> {
+    portrait.and_then(|file| ctx.files().reference(file)).map(|file| file.url())
+}
+
+/// Without asking who wants to know. Includes deleted ones.
+pub fn voices_of_game(db: &impl CtxDbRead, game_id: u64) -> Vec<Voice> {
+    db.db_read_only().voice().game_id().filter(game_id).collect()
 }
 
 /// A Voice the caller may change, deleted or not. Says the same whether it's missing or off limits.

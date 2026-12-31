@@ -1,4 +1,4 @@
-//! Team Releases. ADR-0007 has the design.
+//! Copies of everything a Team owns.
 
 use std::collections::HashMap;
 
@@ -10,16 +10,14 @@ use spacetimedb::{
 use crate::conversation::{
     ConversationContent, conversations_of_team, copy_of, find_conversation, find_copy, keep_copy, read_content,
 };
+use super::described;
 use crate::game::GameReadable;
-use crate::helpers::optional_text;
 use crate::team::{Team, TeamReadable};
 use crate::user::{UserFindBy, UserReadable};
 use crate::user_edit_event::UserEditEvent;
 
 const NOT_YOURS: &str = "This Team doesn't exist or you can't make its releases.";
 const NOTHING: &str = "This Team has no Conversations to release yet.";
-const MAX_NAME_CHARS: usize = 80;
-const MAX_NOTES_CHARS: usize = 5000;
 
 /// Every Conversation of a Team, as they were when it was made. Never deleted, and only its name and
 /// notes ever change.
@@ -97,6 +95,10 @@ fn require_releasable_team(db: &impl CtxDbRead, team_id: u64, user_id: u64) -> R
         .ok_or_else(|| NOT_YOURS.to_string())
 }
 
+pub(super) fn find_team_release(db: &impl CtxDbRead, team_release_id: u64) -> Option<TeamRelease> {
+    db.db_read_only().team_release().team_release_id().find(team_release_id)
+}
+
 fn last_release(db: &impl CtxDbRead, team_id: u64) -> Option<TeamRelease> {
     db.db_read_only().team_release().team_id().filter(team_id).max_by_key(|release| release.number)
 }
@@ -113,23 +115,52 @@ pub fn make_team_release(
     let created = UserEditEvent::now(ctx)?;
     let team = require_releasable_team(ctx, team_id, created.by)?;
     let (name, notes) = described(name, notes)?;
-    let conversations = conversations_of_team(ctx, team.team_id);
-    if conversations.is_empty() {
-        return Err(NOTHING.to_string());
+    let contents = contents_of(ctx, &team)?;
+    let number = last_release(ctx, team.team_id).map_or(1, |last| last.number + 1);
+    ctx.db.team_release().insert(TeamRelease { name, notes, ..new_release(ctx, team, number, contents, created) });
+    Ok(())
+}
+
+/// What a Game Release has of a Team that's released along with it. That's the last Team Release
+/// when nothing a player would notice changed since, so that nobody has to tell two of the same apart.
+pub(super) fn release_now(ctx: &ReducerContext, team_id: u64, created: UserEditEvent) -> Result<TeamRelease, String> {
+    let team = require_releasable_team(ctx, team_id, created.by)?;
+    let contents = contents_of(ctx, &team)?;
+    let last = last_release(ctx, team.team_id);
+    let number = last.as_ref().map_or(1, |last| last.number + 1);
+    if let Some(last) = last {
+        let before: Vec<_> = last.conversation_copy_ids.iter().filter_map(|id| copy_of(ctx, *id)).collect();
+        if before.len() == contents.len() && before.iter().zip(&contents).all(|(old, new)| old.plays_the_same(new)) {
+            return Ok(last);
+        }
     }
-    let contents = conversations.into_iter().map(|conversation| read_content(ctx, conversation));
-    let conversation_copy_ids = contents.map(|content| keep_copy(ctx, content)).collect();
-    ctx.db.team_release().insert(TeamRelease {
+    Ok(ctx.db.team_release().insert(new_release(ctx, team, number, contents, created)))
+}
+
+/// Everything a Team owns, as it is now.
+fn contents_of(ctx: &ReducerContext, team: &Team) -> Result<Vec<ConversationContent>, String> {
+    let contents: Vec<_> =
+        conversations_of_team(ctx, team.team_id).into_iter().map(|conversation| read_content(ctx, conversation)).collect();
+    if contents.is_empty() { Err(NOTHING.to_string()) } else { Ok(contents) }
+}
+
+fn new_release(
+    ctx: &ReducerContext,
+    team: Team,
+    number: u32,
+    contents: Vec<ConversationContent>,
+    created: UserEditEvent,
+) -> TeamRelease {
+    TeamRelease {
         team_release_id: 0,
         team_id: team.team_id,
-        number: last_release(ctx, team.team_id).map_or(1, |last| last.number + 1),
-        name,
-        notes,
-        conversation_copy_ids,
+        number,
+        name: None,
+        notes: None,
+        conversation_copy_ids: contents.into_iter().map(|content| keep_copy(ctx, content)).collect(),
         created,
         updated: None,
-    });
-    Ok(())
+    }
 }
 
 /// Changes what a release is called and what's said about it. What's in it never changes.
@@ -146,16 +177,6 @@ pub fn describe_team_release(
     let (name, notes) = described(name, notes)?;
     ctx.db.team_release().team_release_id().update(TeamRelease { name, notes, updated: Some(edit), ..release });
     Ok(())
-}
-
-fn described(name: Option<String>, notes: Option<String>) -> Result<(Option<String>, Option<String>), String> {
-    let (name, notes) = (optional_text(name.as_deref()), optional_text(notes.as_deref()));
-    for (what, text, most) in [("name", &name, MAX_NAME_CHARS), ("notes", &notes, MAX_NOTES_CHARS)] {
-        if text.as_ref().is_some_and(|text| text.chars().count() > most) {
-            return Err(format!("A release's {what} can have up to {most} characters."));
-        }
-    }
-    Ok((name, notes))
 }
 
 /// What a Team Release made now would have, for those who may make one. It's not a view, because that

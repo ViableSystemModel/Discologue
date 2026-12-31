@@ -345,6 +345,54 @@ export const Game = __t.object("Game", {
 });
 export type Game = __Infer<typeof Game>;
 
+export const GameRelease = __t.object("GameRelease", {
+  gameReleaseId: __t.u64(),
+  gameId: __t.u64(),
+  number: __t.u32(),
+  name: __t.option(__t.string()),
+  notes: __t.option(__t.string()),
+  teamReleaseIds: __t.array(__t.u64()),
+  get conversations() {
+    return __t.array(IdentifiedCopy);
+  },
+  get created() {
+    return UserEditEvent;
+  },
+  get updated() {
+    return __t.option(UserEditEvent);
+  },
+});
+export type GameRelease = __Infer<typeof GameRelease>;
+
+export const GameReleaser = __t.object("GameReleaser", {
+  gameReleaserId: __t.u64(),
+  gameId: __t.u64(),
+  userId: __t.u64(),
+  get created() {
+    return UserEditEvent;
+  },
+});
+export type GameReleaser = __Infer<typeof GameReleaser>;
+
+export const GameStateVariableCopy = __t.object("GameStateVariableCopy", {
+  gameStateVariableCopyId: __t.u64(),
+  gameReleaseId: __t.u64(),
+  stateVariableId: __t.u64(),
+  get belongsTo() {
+    return StateVariableOwner;
+  },
+  name: __t.string(),
+  get valueType() {
+    return StateVariableType;
+  },
+  enumValues: __t.array(__t.string()),
+  get defaultValue() {
+    return StateValue;
+  },
+  description: __t.option(__t.string()),
+});
+export type GameStateVariableCopy = __Infer<typeof GameStateVariableCopy>;
+
 export const GameVoice = __t.object("GameVoice", {
   get voice() {
     return ConversationVoice;
@@ -352,6 +400,12 @@ export const GameVoice = __t.object("GameVoice", {
   changedAt: __t.timestamp(),
 });
 export type GameVoice = __Infer<typeof GameVoice>;
+
+export const IdentifiedCopy = __t.object("IdentifiedCopy", {
+  conversationCopyId: __t.u64(),
+  identifier: __t.string(),
+});
+export type IdentifiedCopy = __Infer<typeof IdentifiedCopy>;
 
 export const MyConversation = __t.object("MyConversation", {
   conversationId: __t.u64(),
@@ -380,6 +434,28 @@ export const MyGame = __t.object("MyGame", {
   owned: __t.bool(),
 });
 export type MyGame = __Infer<typeof MyGame>;
+
+export const MyGameRelease = __t.object("MyGameRelease", {
+  gameReleaseId: __t.u64(),
+  gameId: __t.u64(),
+  number: __t.u32(),
+  name: __t.option(__t.string()),
+  notes: __t.option(__t.string()),
+  madeBy: __t.string(),
+  madeAt: __t.timestamp(),
+  teamReleaseIds: __t.array(__t.u64()),
+  get conversations() {
+    return __t.array(IdentifiedCopy);
+  },
+});
+export type MyGameRelease = __Infer<typeof MyGameRelease>;
+
+export const MyGameReleaser = __t.object("MyGameReleaser", {
+  gameId: __t.u64(),
+  userId: __t.u64(),
+  isMe: __t.bool(),
+});
+export type MyGameReleaser = __Infer<typeof MyGameReleaser>;
 
 export const MyTeam = __t.object("MyTeam", {
   teamId: __t.u64(),
@@ -612,6 +688,17 @@ export const ReleasedConversation = __t.object("ReleasedConversation", {
   identifiedAt: __t.option(__t.timestamp()),
 });
 export type ReleasedConversation = __Infer<typeof ReleasedConversation>;
+
+export const ReleasedDefinitions = __t.object("ReleasedDefinitions", {
+  gameReleaseId: __t.u64(),
+  get voices() {
+    return __t.array(ConversationVoice);
+  },
+  get stateVariables() {
+    return __t.array(GameStateVariableCopy);
+  },
+});
+export type ReleasedDefinitions = __Infer<typeof ReleasedDefinitions>;
 
 // The tagged union or sum type for the algebraic type `ResponseOptionChange`.
 export const ResponseOptionChange = __t.enum("ResponseOptionChange", {
@@ -927,4 +1014,17 @@ export const VoiceChange = __t.object("VoiceChange", {
   },
 });
 export type VoiceChange = __Infer<typeof VoiceChange>;
+
+export const VoiceCopy = __t.object("VoiceCopy", {
+  voiceCopyId: __t.u64(),
+  gameReleaseId: __t.u64(),
+  voiceId: __t.u64(),
+  name: __t.string(),
+  identifier: __t.string(),
+  title: __t.option(__t.string()),
+  color: __t.string(),
+  portrait: __t.option(__t.u128()),
+  deleted: __t.bool(),
+});
+export type VoiceCopy = __Infer<typeof VoiceCopy>;
 

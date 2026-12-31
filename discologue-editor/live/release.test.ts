@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import type { SharedDefinitions } from "../src/domain/releases";
 import { newStoredId } from "../src/domain/schema";
-import { joinTeam, openEditor, signIn, startGame, waitFor } from "./people";
+import { DbConnection } from "../src/spacetime_bindings";
+import type { ReleasedDefinitions } from "../src/spacetime_bindings/types";
+import { closers, joinTeam, openEditor, png, server, signIn, type SignedIn, startGame, waitFor } from "./people";
 
 test("everyone on the Game can read what a Team released, exactly as it was", async () => {
   const [rhea, silas, thea] = [await signIn("Rhea"), await signIn("Silas"), await signIn("Thea")];
@@ -70,4 +72,74 @@ test("everyone on the Game can read what a Team released, exactly as it was", as
   const madeAt = Number(silas.view.data.releases[0].madeAt.microsSinceUnixEpoch) / 1000;
   expect(shared!.changedAt.voice.get(mara)).toBeGreaterThan(madeAt);
   stop();
+});
+
+/** What a Game Release has besides Conversations, which the editor doesn't show. */
+const definitionsOf = (person: SignedIn, gameReleaseId: bigint) => new Promise<ReleasedDefinitions | undefined>((resolve, reject) => {
+  const connection = DbConnection.builder()
+    .withUri(server.uri)
+    .withDatabaseName(server.database)
+    .withToken(person.token)
+    .onConnectError((_, error) => reject(error))
+    .onConnect((connection) => {
+      connection
+        .subscriptionBuilder()
+        .onApplied(() => resolve([...connection.db.releasedDefinitions.iter()][0]))
+        .onError((ctx) => reject(ctx.event ?? new Error("Couldn't subscribe.")))
+        .subscribe(`SELECT * FROM released_definitions(${gameReleaseId})`);
+    })
+    .build();
+  closers.push(() => connection.disconnect());
+});
+
+test("a Game Release keeps everything as it was, also portraits", async () => {
+  const [wren, xeno, yara] = [await signIn("Wren"), await signIn("Xeno"), await signIn("Yara")];
+  const { teamId, conversationId } = await startGame(wren);
+  const { gameId } = wren.view.data.games[0];
+  await joinTeam(wren, teamId, xeno);
+  await waitFor(() => expect(xeno.view.data.games).toMatchObject([{ gameId, owned: false }]));
+
+  const editor = openEditor(wren, conversationId);
+  await waitFor(() => expect(editor.passages()).toHaveLength(1));
+  const portrait = png(8, 8);
+  const mara = (await editor.createVoice({ name: "Mara", color: "#e6bb62", portrait }))!;
+  await editor.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId: mara, defaultValue: 1 });
+  await waitFor(() => expect(editor.open().graph.stateVariables).toHaveLength(1));
+
+  // Only once its owner allows it.
+  const both = { gameId, name: "Demo", notes: undefined, teamReleaseIds: [], releaseNowTeamIds: [teamId] };
+  await expect(xeno.ask.makeGameRelease(both)).rejects.toThrow("can't make its releases");
+  const memberUserId = wren.view.data.members.find((member) => member.label === "Xeno")!.userId;
+  await wren.ask.setCanReleaseGame({ gameId, memberUserId, canRelease: true });
+  await waitFor(() => expect(xeno.view.data.gameReleasers).toEqual([{ gameId, userId: memberUserId, isMe: true }]));
+  // That's for the Game, and not for its Teams.
+  await expect(xeno.ask.makeGameRelease(both)).rejects.toThrow("can't make its releases");
+  await wren.ask.makeTeamRelease({ teamId, name: undefined, notes: undefined });
+  await waitFor(() => expect(xeno.view.data.releases).toHaveLength(1));
+  const [{ teamReleaseId }] = xeno.view.data.releases;
+  await xeno.ask.makeGameRelease({ ...both, teamReleaseIds: [teamReleaseId], releaseNowTeamIds: [] });
+  await waitFor(() => expect(wren.view.data.gameReleases).toMatchObject([
+    { number: 1, name: "Demo", madeBy: "Xeno", teamReleaseIds: [teamReleaseId], conversations: [{ identifier: "dockside" }] },
+  ]));
+
+  // Later changes don't reach it.
+  await editor.updateVoice(mara, { name: "Captain", portrait: null });
+  await waitFor(() => expect(editor.open().graph.voices).toMatchObject([{ name: "Captain", portraitUrl: undefined }]));
+  await wren.ask.setConversationIdentifier({ conversationId, identifier: "harbor" });
+  editor.setText(editor.passages()[0].id, "Fog.");
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Fog." }] } }));
+  await wren.ask.makeGameRelease({ ...both, name: undefined });
+  await waitFor(() => expect(xeno.view.data.gameReleases).toHaveLength(2));
+  const [first, second] = [1, 2].map((number) => xeno.view.data.gameReleases.find((release) => release.number === number)!);
+  expect(xeno.view.data.releases).toHaveLength(2);
+  expect([first, second].map(({ conversations }) => conversations.map((each) => each.identifier))).toEqual([["dockside"], ["harbor"]]);
+  const [before, after] = [await definitionsOf(xeno, first.gameReleaseId), await definitionsOf(xeno, second.gameReleaseId)];
+  expect(before).toMatchObject({ voices: [{ name: "Mara", identifier: "mara" }], stateVariables: [{ name: "trust" }] });
+  expect(after).toMatchObject({ voices: [{ name: "Captain", portraitPath: undefined }] });
+  const kept = await fetch(new URL(before!.voices[0].portraitPath!, server.uri.replace(/^ws/, "http")));
+  expect(new Uint8Array(await kept.arrayBuffer())).toEqual(portrait);
+
+  // Yara isn't on the Game.
+  expect(yara.view.data.gameReleases).toEqual([]);
+  expect(await definitionsOf(yara, first.gameReleaseId)).toBeUndefined();
 });

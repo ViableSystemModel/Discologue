@@ -3,6 +3,7 @@ use spacetimedb::{CtxDbRead, CtxDbWrite, ReducerContext, SpacetimeType, Table, V
 use crate::access::Access;
 use crate::game::GameReadable;
 use crate::helpers::required_name;
+use crate::release::forget_releaser_without_team;
 use crate::user::{UserFindBy, UserReadable};
 use crate::user_edit_event::UserEditEvent;
 
@@ -312,6 +313,9 @@ pub fn remove_team_member(ctx: &ReducerContext, team_id: u64, member_user_id: u6
     }
     let member = ctx.find_team_member(team_id, member_user_id).ok_or("They aren't on this Team")?;
     ctx.db.team_member().team_member_id().delete(member.team_member_id);
+    if let Some(team) = ctx.find_team(team_id) {
+        forget_releaser_without_team(ctx, team.game_id, member_user_id);
+    }
     Ok(())
 }
 

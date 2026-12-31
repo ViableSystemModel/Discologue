@@ -195,7 +195,12 @@ pub fn game_state_variables(ctx: &ViewContext, game_id: u64) -> Vec<StateVariabl
     if !ctx.is_on_game(game_id, user.user_id) {
         return vec![];
     }
-    ctx.db
+    shared_state_variables(ctx, game_id)
+}
+
+/// Those of the Game and its Voices, without asking who wants to know. Includes deleted ones.
+pub fn shared_state_variables(db: &impl CtxDbRead, game_id: u64) -> Vec<StateVariable> {
+    db.db_read_only()
         .state_variable()
         .game_id()
         .filter(game_id)

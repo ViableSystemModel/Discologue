@@ -3,6 +3,7 @@ import { useParams } from "@solidjs/router";
 import { Show as ClerkShow } from "clerk-solidjs";
 import { MessageSquarePlus, Users } from "@lucide/solid";
 import { ConversationList } from "~/components/ConversationList";
+import { GameReleases } from "~/components/GameReleases";
 import { PageShell } from "~/components/PageShell";
 import { SignedOutNotice } from "~/components/SignedOutNotice";
 import { ErrorNote } from "~/components/StatusNote";
@@ -87,6 +88,8 @@ export default function GameDetailPage() {
                 </Show>
                 <TeamList teams={teams()} empty="No teams yet." />
               </section>
+
+              <GameReleases game={current()} workspace={workspace} />
             </div>
           )}
         </Show>
