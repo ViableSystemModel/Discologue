@@ -12,8 +12,9 @@ import { guard } from "~/errors/errors";
 import { type Adding, FlowCanvas, itemsAbove, sourceOf } from "~/flow/FlowCanvas";
 import { FlowInspector } from "~/flow/FlowInspector";
 import { FlowPlaytest } from "~/flow/FlowPlaytest";
-import { arrange } from "~/flow/layout";
-import { type Flow, type FlowNode, type Kind, type Source, type StackItem, type Target, KINDS, NEXT, addNode, asGraph, copyNodes, link, nodeIn, removeNodes, unstacked } from "~/flow/model";
+import { arrange, usualHeight } from "~/flow/layout";
+import { type Addable, type Flow, type FlowNode, type Source, type StackItem, type Target, KINDS, NEXT, addNode, asGraph, copyNodes, link, nodeIn, outletsOf, removeNodes, unfolded, withPartners } from "~/flow/model";
+import { addPortal, alongPortals, closePortals, linkToPortal } from "~/flow/portal";
 import { type Playthrough, type State, FRESH, answer, begin, choose, forAnotherTime, look, proceed, setLocked, setValue } from "~/flow/play";
 import { findProblems } from "~/flow/problems";
 import { EMPTY, SAMPLE } from "~/flow/sample";
@@ -89,15 +90,15 @@ export default function FlowPage() {
   const [origin, setOrigin] = createSignal<{ state: State; from?: string }>({ state: FRESH });
   const [stepped, setStepped] = createSignal<Playthrough>();
   /** What's played, and where each of it is on the canvas. */
-  const plain = createMemo(() => unstacked(flow()));
+  const plain = createMemo(() => unfolded(flow()));
   const play = createMemo(() => stepped() ?? begin(flow(), origin().state, nodeIn(flow(), origin().from)?.id));
   const now = createMemo(() => look(flow(), play()));
   const trail = createMemo(() => play().trail.flatMap((source): Source[] => {
     const home = source.nodeId && plain().home(source.nodeId);
-    if (!home || home === source.nodeId) return [source];
+    if (!home || home === source.nodeId) return alongPortals(flow(), source);
     // Within a Stack there are no links to follow.
     const stack = nodeIn(flow(), home);
-    return stack?.kind === "stack" && stack.items.at(-1)?.id === source.nodeId ? [{ nodeId: home, key: NEXT }] : [];
+    return stack?.kind === "stack" && stack.items.at(-1)?.id === source.nodeId ? alongPortals(flow(), { nodeId: home, key: NEXT }) : [];
   }));
   const signals = createMemo(() => play().log.flatMap((entry, id) =>
     entry.is === "signal" ? [{ id, name: entry.name, payload: entry.payload, time: entry.time, from: nodeIn(plain().flow, entry.nodeId)?.name ?? "Effect" }] : []));
@@ -164,16 +165,39 @@ export default function FlowPage() {
     const fields = [...document.querySelectorAll<HTMLElement>("[role=tabpanel] textarea")];
     fields.at(which === "first" ? 0 : -1)?.focus();
   }));
-  const handleAdd = (kind: Kind) => {
+  /** Portals are always as high, and new ones haven’t been drawn yet. */
+  const heightOf = (node: FlowNode) => (node.kind === "portal" || node.kind === "exit" ? usualHeight(node) : canvas.heightOf(node.id));
+  /** Selected nodes with a single way out have that go through a portal. */
+  const handlePortal = () => {
+    const { line } = canvasState();
+    const nodes = selectedNodes();
+    const closing = nodes.filter(({ kind }) => kind === "portal" || kind === "exit");
+    if (!line && closing.length > 0) return sketch.change((flow) => closePortals(flow, new Set(closing.map(({ id }) => id))));
+    const sources = line ? [sourceOf(line)]
+      : selection().includes(START_ID) && nodes.length === 0 ? [{ nodeId: null, key: NEXT }]
+      : nodes.flatMap((node) => { const outlets = outletsOf(node); return outlets.length === 1 ? [{ nodeId: node.id, key: outlets[0].key }] : []; });
+    throughPortals(sources);
+  };
+  const throughPortals = (sources: ReadonlyArray<Source>) => {
+    const ids: string[] = [];
+    const next = sources.reduce((flow, source) => {
+      const made = linkToPortal(flow, source, heightOf);
+      if (made) ids.push(made.id);
+      return made?.flow ?? flow;
+    }, flow());
+    if (ids.length === 0) return showNote("Select a link, or nodes with a single link out of them, to have those go through portals.");
+    changeAndSelect(() => ({ flow: next, ids }));
+  };
+  const handleAdd = (kind: Addable) => {
     const place = adding();
     if (!place) return;
     setAdding(undefined);
     let id = "";
     sketch.change((flow) => {
-      const added = addNode(flow, kind, place.position, place.from);
+      const added = kind === "portal" ? addPortal(flow, place.position, place.from, heightOf) : addNode(flow, kind, place.position, place.from);
       id = added.id;
       // The first one is where it starts.
-      return flow.nodes.length === 0 ? { ...added.flow, start: id } : added.flow;
+      return flow.nodes.length === 0 && kind !== "portal" ? { ...added.flow, start: id } : added.flow;
     });
     canvas.select(id);
     setActiveTab("inspector");
@@ -190,12 +214,16 @@ export default function FlowPage() {
   const insertCopies = (nodes: ReadonlyArray<FlowNode>, by: { x: number; y: number }) => {
     if (nodes.length === 0) return;
     const copies = copyNodes(nodes, flow(), by);
+    if (copies.length === 0) return;
     sketch.change((flow) => ({ ...flow, nodes: [...flow.nodes, ...copies] }));
     canvas.selectAll(copies.map(({ id }) => id));
   };
   const selectedNodes = () => { const ids = new Set(selection()); return flow().nodes.filter(({ id }) => ids.has(id)); };
   const handleCopy = (said = "Copied") => {
-    const nodes = selectedNodes();
+    const chosen = new Set(selection());
+    // Cutting the last portal takes its exit with it, which pasting then needs.
+    const ids = said === "Cut" ? withPartners(flow(), chosen) : chosen;
+    const nodes = flow().nodes.filter(({ id }) => ids.has(id));
     if (nodes.length === 0) return;
     copied = nodes;
     showNote(nodes.length === 1 ? `${said} a node.` : `${said} ${nodes.length} nodes.`);
@@ -290,8 +318,9 @@ export default function FlowPage() {
     cutPassages: () => { handleCopy("Cut"); handleDelete(); },
     pastePassages: () => handlePaste(),
     stackSelected: () => handleStack(),
+    portalSelected: () => handlePortal(),
     deleteSelected: () => handleDelete(),
-    autoLayout: () => sketch.change((flow) => arrange(flow, (node) => canvas.heightOf(node.id))),
+    autoLayout: () => sketch.change((flow) => arrange(flow, heightOf)),
     togglePlaytest: () => {
       const visible = panelsOpen() || !window.matchMedia("(max-width: 720px)").matches;
       if (activeTab() === "playtest" && visible) setActiveTab("inspector");
@@ -418,6 +447,7 @@ export default function FlowPage() {
             playedId={activeTab() === "playtest" && now().nodeId ? plain().home(now().nodeId!) : null}
             playedItemId={activeTab() === "playtest" ? play().lineId : null} trail={activeTab() === "playtest" ? trail() : []}
             adding={adding()} onAdd={handleAdd} onCancelAdd={() => setAdding(undefined)} onAction={perform} onDisconnect={(source) => handleLink(source, null)}
+            onPortal={(source) => throughPortals([source])}
           />
           <Show when={note()}>
             {(message) => (
@@ -451,6 +481,7 @@ export default function FlowPage() {
                 onChange={(id, change, field) => sketch.change((flow) => ({ ...flow, nodes: flow.nodes.map((node) => (node.id === id ? change(node) : node)) }), field)}
                 onLink={handleLink} onPlayFrom={playFrom} onDelete={handleDelete}
                 onSelect={show} onStackMore={handleStackMore} onCut={handleCut}
+                onClosePortal={(id) => { sketch.change((flow) => closePortals(flow, new Set([id]))); canvas.select(null); }}
                 onDuplicate={() => insertCopies(selectedNodes(), { x: 40, y: 40 })}
                 onCreateVoice={createVoice} onUpdateVoice={updateVoice} onDeleteVoice={deleteVoice}
               />

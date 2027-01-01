@@ -539,6 +539,7 @@ export default function Home() {
     cutPassages: () => handleCutNodes(selection()),
     pastePassages: () => handlePasteNodes(),
     stackSelected: () => {},
+    portalSelected: () => {},
     deleteSelected: () => handleDeleteNodes(selection()),
     autoLayout: () => { if (canEdit()) handleAutoLayout(); },
     togglePlaytest: () => {

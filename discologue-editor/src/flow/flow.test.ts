@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { arrange } from "./layout";
-import { type Flow, type FlowNode, addNode, copyNodes, link, newItem, nodeIn, outletsOf, removeNodes, unstacked } from "./model";
+import { type Flow, type FlowNode, addNode, copyNodes, link, newItem, nodeIn, outletsOf, removeNodes, unfolded } from "./model";
+import { addPortal, alongPortals, closePortals, linkToPortal } from "./portal";
 import { type Playthrough, FRESH, answer, begin, choose, forAnotherTime, look, proceed, setLocked } from "./play";
 import { findProblems } from "./problems";
 import { EMPTY, SAMPLE } from "./sample";
@@ -210,7 +211,68 @@ describe("Stacks", () => {
   it("gives copies ids of their own", () => {
     const { flow, made: [id] } = stackRuns(row, all(row));
     const copies = copyNodes([nodeIn(flow, id)!], flow, position);
-    const both = unstacked({ ...flow, nodes: [...flow.nodes, ...copies] }).flow.nodes.map((node) => node.id);
+    const both = unfolded({ ...flow, nodes: [...flow.nodes, ...copies] }).flow.nodes.map((node) => node.id);
     expect(new Set(both).size).toBe(both.length);
+  });
+});
+
+describe("portals", () => {
+  const next = (nodeId: string) => ({ nodeId, key: "next" });
+  const isPlace = (kind: string) => (node: FlowNode) => node.kind === kind;
+  const row = flowOf("a", passage("a", "o"), passage("b", "o"), options("o", "a", "b", null));
+  const whole = (flow: Flow) => { const play = begin(flow, FRESH); const at = look(flow, play); return [at.standing, lines(play), at.choices.length]; };
+
+  it("comes as a pair, between a link and what it led to, or on its own", () => {
+    const { flow, id } = addPortal(row, position, next("a"));
+    const [portal, exit] = flow.nodes.slice(-2);
+    expect([portal.kind, exit.kind, id]).toEqual(["portal", "exit", portal.id]);
+    expect(nodeIn(flow, "a")).toMatchObject({ next: portal.id });
+    expect(portal).toMatchObject({ exit: exit.id });
+    expect(exit).toMatchObject({ next: "o" });
+    const alone = addPortal(row, position);
+    expect(alone.flow.nodes.slice(-2).map(({ kind }) => kind)).toEqual(["portal", "exit"]);
+    expect(nodeIn(alone.flow, alone.id)).toMatchObject({ kind: "exit", next: null });
+  });
+
+  it("plays like links, also right from a line to its options, and turns back into them", () => {
+    const first = linkToPortal(row, next("a"))!;
+    const { flow, id } = linkToPortal(first.flow, next("b"))!;
+    expect(flow.nodes.filter(isPlace("portal"))).toHaveLength(2);
+    expect(flow.nodes.filter(isPlace("exit"))).toHaveLength(1);
+    expect(whole(flow)).toEqual(whole(row));
+    expect(whole(flow)).toEqual(["choose", ["a"], 3]);
+    expect(linkToPortal(flow, next("a"))).toBeUndefined();
+    expect(alongPortals(flow, next("b"))).toEqual([next("b"), next(flow.nodes.find(isPlace("exit"))!.id)]);
+    const one = closePortals(flow, new Set([id]));
+    expect(nodeIn(one, "b")).toMatchObject({ next: "o" });
+    expect(one.nodes.filter(isPlace("exit"))).toHaveLength(1);
+    expect(closePortals(flow, new Set([flow.nodes.find(isPlace("exit"))!.id])).nodes).toEqual(row.nodes);
+  });
+
+  it("never leaves one end without the other", () => {
+    const { flow, id } = linkToPortal(row, next("a"))!;
+    const exit = flow.nodes.find(isPlace("exit"))!;
+    for (const gone of [id, exit.id]) expect(removeNodes(flow, new Set([gone])).nodes.map(({ kind }) => kind)).toEqual(["passage", "passage", "options"]);
+    // Copied alone, it leads to the same exit. Together, they're a pair of their own.
+    expect(copyNodes([nodeIn(flow, id)!], flow, position)).toMatchObject([{ kind: "portal", exit: exit.id }]);
+    expect(copyNodes([exit], flow, position)).toEqual([]);
+    const [portal, other] = copyNodes([nodeIn(flow, id)!, exit], flow, position);
+    expect(portal).toMatchObject({ exit: other.id });
+    expect(other).toMatchObject({ kind: "exit", color: 1, next: "o" });
+  });
+
+  it("ends when portals only lead to each other, and says so", () => {
+    const flow = flowOf("p", { kind: "portal", id: "p", position, exit: "x" }, { kind: "exit", id: "x", position, color: 0, next: "p" });
+    expect(look(flow, begin(flow, FRESH)).standing).toBe("ended");
+    expect(findProblems(flow).map(({ id }) => id)).toContain("x-nowhere");
+    expect(closePortals(flow, new Set(["x"]))).toMatchObject({ start: null, nodes: [] });
+  });
+
+  it("arranges an exit right before what it leads to, on top of nothing", () => {
+    const { nodes } = arrange(linkToPortal(row, next("b"))!.flow);
+    const [exit, target] = [nodes.find(isPlace("exit"))!, nodes.find(({ id }) => id === "o")!];
+    expect(exit.position.x).toBeLessThan(target.position.x);
+    expect(nodes.find(isPlace("portal"))!.position.x).toBeGreaterThan(nodes.find(({ id }) => id === "b")!.position.x);
+    expect(new Set(nodes.map((node) => JSON.stringify(node.position))).size).toBe(nodes.length);
   });
 });

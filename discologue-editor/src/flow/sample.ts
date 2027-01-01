@@ -1,7 +1,8 @@
 import type { ConditionExpr, StateMutation } from "../domain/schema";
 import { arrange } from "./layout";
+import { linkToPortal } from "./portal";
 import { stackRuns } from "./stack";
-import type { EffectNode, Flow, FlowNode, Option, PassageNode, Target } from "./model";
+import { type EffectNode, type Flow, type FlowNode, type Option, type PassageNode, type Target, NEXT } from "./model";
 
 const at = { x: 0, y: 0 };
 const say = (id: string, voiceId: string, text: string, next: Target): PassageNode => ({ kind: "passage", id, position: at, voiceId, text, next });
@@ -54,7 +55,7 @@ const nodes: FlowNode[] = [
   say("bye", "ivo", "Mind the forty-third step. It isn’t there.", null),
 ];
 
-const unfolded: Flow = {
+const unstacked: Flow = {
   flowVersion: 1,
   title: "The keeper’s desk",
   identifier: "keepers_desk",
@@ -72,7 +73,10 @@ const unfolded: Flow = {
   ],
 };
 /** A list of options that the player keeps coming back to, with something else said each time. */
-export const SAMPLE: Flow = arrange(stackRuns(unfolded, new Set(nodes.map(({ id }) => id))).flow);
+export const SAMPLE: Flow = arrange(["back1", "back2", "back3"].reduce(
+  (flow, nodeId) => linkToPortal(flow, { nodeId, key: NEXT })?.flow ?? flow,
+  stackRuns(unstacked, new Set(nodes.map(({ id }) => id))).flow,
+));
 
 export const EMPTY: Flow = {
   flowVersion: 1, title: "Untitled", start: null, startPosition: at, nodes: [], voices: [], stateVariables: [],

@@ -1,27 +1,63 @@
 import type { Position } from "../domain/schema";
-import { type Flow, type FlowNode, KINDS, nodeIn, outletsOf } from "./model";
+import { freeSpot } from "../canvas/view";
+import { type ExitNode, type Flow, type FlowNode, KINDS, nodeIn, outletsOf } from "./model";
 
 export const START_WIDTH = 150;
 const [COLUMN_GAP, ROW_GAP] = [110, 44];
 
+const linesOf = (text: string) => Math.max(1, Math.min(5, Math.ceil(text.length / 34)));
 /** About how tall a node is, for before it has been drawn. */
 export function usualHeight(node: FlowNode): number {
   switch (node.kind) {
-    case "passage": return 190;
+    case "passage": return 52 + linesOf(node.text) * 26 + (node.next === null ? 24 : 0);
     case "options": return 60 + node.options.length * 64;
     case "check": return 190;
     case "branch": return 90 + node.cases.length * 62;
     case "sequence": return 90 + node.turns.length * 38;
     case "effect": return 80 + (node.mutations.length + node.signals.length) * 26;
-    case "stack": return 30 + node.items.reduce((sum, item) => sum + (item.kind === "passage" ? 110 : 24 + (item.mutations.length + item.signals.length) * 26), 0);
+    case "portal": case "exit": return 42;
+    case "stack": return node.items.reduce((sum, item) => sum + (item.kind === "passage" ? 44 + linesOf(item.text) * 25 : 24 + (item.mutations.length + item.signals.length) * 26), 0);
   }
+}
+
+type Placed = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+const [PORTAL_GAP, ROOM] = [56, 14];
+const HIGH = 1e6;
+const portalAt = (wanted: Position, taken: ReadonlyArray<Placed>, height: number): Position => {
+  const { x, y } = freeSpot(taken, { ...wanted, width: KINDS.portal.width, height }, ROOM);
+  return { x: Math.round(x), y: Math.round(y) };
+};
+/** For an exit: right before what it leads to, or as near to that as there's room, but never past it. */
+export const before = (target: Position, taken: ReadonlyArray<Placed>, height: number): Position =>
+  portalAt({ x: target.x - KINDS.exit.width - PORTAL_GAP, y: target.y }, [...taken, { x: target.x - 16, y: target.y - HIGH, width: HIGH, height: 2 * HIGH }], height);
+/** For a portal: right after the outlet that leads into it, and never before it. */
+export const after = (outlet: Position, taken: ReadonlyArray<Placed>, height: number): Position =>
+  portalAt({ x: outlet.x + PORTAL_GAP, y: outlet.y - height / 2 }, [...taken, { x: outlet.x - HIGH, y: outlet.y - HIGH, width: HIGH + 16, height: 2 * HIGH }], height);
+
+/** About where an outlet is on the canvas. */
+export function outletAt(node: FlowNode, key: string, heightOf: (node: FlowNode) => number, { x, y }: Position = node.position): Position {
+  const outlets = outletsOf(node);
+  const height = heightOf(node);
+  const index = outlets.findIndex((outlet) => outlet.key === key);
+  // That of a Stack is next to the last thing in it.
+  const down = node.kind === "stack" ? Math.max(height / 2, height - 40) : (height * (index + 1)) / (outlets.length + 1);
+  return { x: x + KINDS[node.kind].width, y: y + down };
 }
 
 /**
  * Left to right, with everything after whatever leads to it. Links that lead back, as to a hub, don't
- * count for that. In each column, nodes are about as high as what leads to them.
+ * count for that. In each column, nodes are about as high as what leads to them. What's only reached by a
+ * portal starts over below the rest, and each exit is right before what it leads to. Portals
+ * are right after what leads into them.
  */
-export function arrange(flow: Flow, heightOf: (node: FlowNode) => number = usualHeight): Flow {
+export function arrange(whole: Flow, heightOf: (node: FlowNode) => number = usualHeight): Flow {
+  const exits = whole.nodes.filter((node): node is ExitNode => node.kind === "exit");
+  const portals = whole.nodes.flatMap((node) => {
+    const from = node.kind === "portal" ? whole.nodes.find((other) => outletsOf(other).some(({ target }) => target === node.id)) : undefined;
+    return from && from.kind !== "exit" ? [{ node, from, key: outletsOf(from).find(({ target }) => target === node.id)!.key }] : [];
+  });
+  const apart = new Set<FlowNode>([...exits, ...portals.map(({ node }) => node)]);
+  const flow = { ...whole, nodes: whole.nodes.filter((node) => !apart.has(node)) };
   const column = new Map<string, number>();
   const into = new Map<string, string[]>();
   const order: FlowNode[] = [];
@@ -60,9 +96,7 @@ export function arrange(flow: Flow, heightOf: (node: FlowNode) => number = usual
     const from = (into.get(node.id) ?? []).flatMap((id) => {
       const [position, source] = [placed.get(id), nodeIn(flow, id)];
       if (!position || !source) return [];
-      const outlets = outletsOf(source);
-      const index = outlets.findIndex(({ target }) => target === node.id);
-      return [position.y + (heightOf(source) * (index + 1)) / (outlets.length + 1)];
+      return [outletAt(source, outletsOf(source).find(({ target }) => target === node.id)!.key, heightOf, position).y];
     });
     return from.length > 0 ? from.reduce((sum, y) => sum + y, 0) / from.length : 0;
   };
@@ -79,5 +113,24 @@ export function arrange(flow: Flow, heightOf: (node: FlowNode) => number = usual
     }
     x += Math.max(...nodes.map((node) => KINDS[node.kind].width)) + COLUMN_GAP;
   }
-  return { ...flow, startPosition: { x: 0, y: first ? placed.get(first.id)!.y : 0 }, nodes: flow.nodes.map((node) => ({ ...node, position: placed.get(node.id)! })) };
+  const startPosition = { x: 0, y: first ? placed.get(first.id)!.y : 0 };
+  const taken: Placed[] = [
+    { ...startPosition, width: START_WIDTH, height: 44 },
+    ...flow.nodes.map((node) => ({ ...placed.get(node.id)!, width: KINDS[node.kind].width, height: heightOf(node) })),
+  ];
+  for (const { node, from, key } of portals) {
+    const position = after(outletAt(from, key, heightOf, placed.get(from.id)), taken, heightOf(node));
+    placed.set(node.id, position);
+    taken.push({ ...position, width: KINDS.portal.width, height: heightOf(node) });
+  }
+  for (const exit of exits) {
+    const target = nodeIn(whole, exit.next);
+    const height = heightOf(exit);
+    // Those that lead nowhere yet are all at the bottom.
+    const position = target && placed.has(target.id) ? before(placed.get(target.id)!, taken, height)
+      : freeSpot(taken, { x: 0, y: Math.max(...taken.map((each) => each.y + each.height)) + ROW_GAP, width: KINDS.exit.width, height }, 20);
+    placed.set(exit.id, position);
+    taken.push({ ...position, width: KINDS.exit.width, height });
+  }
+  return { ...whole, startPosition, nodes: whole.nodes.map((node) => ({ ...node, position: placed.get(node.id)! })) };
 }

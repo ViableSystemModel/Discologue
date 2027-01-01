@@ -1,10 +1,10 @@
 import { type ConditionExpr, type GraphDiagnostic, getAllowedMutationOps, isValueValid, validateCondition } from "../domain/schema";
 import { START_ID } from "../domain/schema";
-import { type Flow, type FlowNode, KINDS, caseLabel, isStop, labelOf, nodeIn, outletsOf, referencesOf, unstacked } from "./model";
+import { type Flow, type FlowNode, KINDS, caseLabel, isStop, labelOf, nodeIn, outletsOf, referencesOf, unfolded } from "./model";
 
 /** What someone should fix. Most of what could go wrong can't be drawn in the first place. */
 export function findProblems(written: Flow): GraphDiagnostic[] {
-  const { flow, home } = unstacked(written);
+  const { flow, entry, home } = unfolded(written);
   const found: GraphDiagnostic[] = [];
   const known = referencesOf(flow);
   const say = (severity: GraphDiagnostic["severity"], nodeId: string, key: string, message: string) =>
@@ -73,6 +73,13 @@ export function findProblems(written: Flow): GraphDiagnostic[] {
   }
 
   for (const node of written.nodes) {
+    if (node.kind === "exit") {
+      if (entry(node.id) === null) say("warning", node.id, "nowhere", "A portal leads nowhere, so the Conversation ends there. Link its exit to something.");
+      if (!written.nodes.some((other) => other.kind === "portal" && other.exit === node.id)) say("info", node.id, "unused", `No portal leads to the exit “${labelOf(node, written)}”.`);
+    }
+    if (node.kind === "portal" && written.start !== node.id && !written.nodes.some((other) => outletsOf(other).some(({ target }) => target === node.id))) {
+      say("info", node.id, "unused", `Nothing leads into the portal “${labelOf(node, written)}”.`);
+    }
     if (node.kind === "stack" && node.items.length === 0) say("info", node.id, "empty", `Stack “${labelOf(node)}” has nothing in it, so the Conversation goes straight on.`);
   }
 

@@ -72,6 +72,7 @@ export const DEFAULT_BINDINGS: Bindings = {
   cutPassages: ["Mod+X"],
   pastePassages: ["Mod+V"],
   stackSelected: ["S"],
+  portalSelected: ["P"],
   deleteSelected: ["Delete", "Backspace"],
   autoLayout: [],
 

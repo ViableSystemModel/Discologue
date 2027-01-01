@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { Copy, EyeOff, Lock, Play, Plus, Repeat, SeparatorHorizontal, Ungroup, Trash2, UserPlus } from "@lucide/solid";
+import { ArrowRightFromLine, Copy, EyeOff, Lock, Play, Plus, Repeat, SeparatorHorizontal, Spline, Ungroup, Trash2, UserPlus } from "@lucide/solid";
 import type { NewVoice, VoiceChange } from "~/backend/conversation";
 import { ChoiceBar } from "~/components/ChoiceBar";
 import { ConditionBuilder } from "~/components/ConditionBuilder";
@@ -16,7 +16,7 @@ import { MAX_LABEL_LENGTH, MAX_TEXT_LENGTH, usable, voiceLabel } from "~/domain/
 import { KIND_ICONS } from "./FlowCanvas";
 import {
   type Case, type Flow, type FlowNode, type Kind, type NodeOf, type Option, type Source, type StackItem, type Target, type Turn, KINDS, KIND_ORDER, NEXT, OTHERWISE,
-  checkBehind, freeCode, lastVoice, newCase, newOption, newItem, newTurn, ordinal, outletsOf, referencesOf, titleOf,
+  checkBehind, freeCode, labelOf, lastVoice, newCase, newOption, newItem, newTurn, ordinal, outletsOf, referencesOf, titleOf,
 } from "./model";
 
 interface FlowInspectorProps {
@@ -34,6 +34,7 @@ interface FlowInspectorProps {
   /** Adds to a Stack, or makes one of a node. */
   onStackMore: (nodeId: string, item: StackItem) => void;
   /** Takes a Stack apart, before one item or altogether. */
+  onClosePortal: (nodeId: string) => void;
   onCut: (nodeId: string, before?: number) => void;
   onDelete: () => void;
   onCreateVoice: (voice: NewVoice) => Promise<string>;
@@ -63,7 +64,7 @@ export function FlowInspector(props: FlowInspectorProps) {
             <Show when={props.flow.nodes.some((node) => node.kind === kind)}>
               <optgroup label={KINDS[kind].label}>
                 <For each={props.flow.nodes.filter((node) => node.kind === kind)} keyed={(node) => node.id}>
-                  {(node) => <option value={node().id} selected={value() === node().id}>{titleOf(node())}</option>}
+                  {(node) => <option value={node().id} selected={value() === node().id}>{titleOf(node(), props.flow)}</option>}
                 </For>
               </optgroup>
             </Show>
@@ -165,6 +166,30 @@ export function FlowInspector(props: FlowInspectorProps) {
               <div><p class={LABEL}>Next</p><div class="mt-1.5">{target(() => source(NEXT), () => "Next", () => stack().next)}</div></div>
             </>
           )}
+        </Show>
+
+        <Show when={as("portal")()}>
+          {(portal) => (
+            <div>
+              <p class={LABEL}>Goes on at</p>
+              <div class="mt-1.5 flex items-center gap-2">
+                <select
+                  aria-label="Exit" value={portal().exit} onChange={(e) => { const exit = e.currentTarget.value; change<NodeOf<"portal">>(() => ({ exit })); }}
+                  class="min-w-0 flex-1 rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
+                >
+                  <For each={props.flow.nodes.filter((each) => each.kind === "exit")} keyed={(exit) => exit.id}>
+                    {(exit) => <option value={exit().id} selected={exit().id === portal().exit}>{labelOf(exit(), props.flow)}</option>}
+                  </For>
+                </select>
+                <button type="button" class={BUTTON} onClick={() => props.onSelect(portal().exit)}><ArrowRightFromLine class="h-3.5 w-3.5" /> Go there</button>
+              </div>
+              <p class="mt-2 text-sm text-bone-400">Duplicate this to have something else go to the same place.</p>
+            </div>
+          )}
+        </Show>
+
+        <Show when={as("exit")()}>
+          {(exit) => <div><p class={LABEL}>Leads to</p><div class="mt-1.5">{target(() => source(NEXT), () => "Exit", () => exit().next)}</div></div>}
         </Show>
 
         <Show when={as("options")()}>
@@ -327,32 +352,35 @@ export function FlowInspector(props: FlowInspectorProps) {
       </Show>
       <Show when={props.isStart ? undefined : props.node}>
         {(node) => {
-          const sources = () => props.flow.nodes.filter((each) => outletsOf(each).some((outlet) => outlet.target === node().id));
+          const sources = () => props.flow.nodes.filter((each) => (each.kind === "portal" && each.exit === node().id) || outletsOf(each).some((outlet) => outlet.target === node().id));
           return (
             <div class="space-y-4">
               <div class="flex items-center gap-1.5">
                 <span class="inline-flex flex-1 items-center gap-2 font-mono text-sm tracking-wider uppercase" style={{ color: KINDS[node().kind].color }}>
-                  <For each={KIND_ORDER}>{(kind) => { const Icon = KIND_ICONS[kind]; return <Show when={node().kind === kind}><Icon class="h-4 w-4" /></Show>; }}</For>
+                  <For each={Object.keys(KINDS) as Kind[]}>{(kind) => { const Icon = KIND_ICONS[kind]; return <Show when={node().kind === kind}><Icon class="h-4 w-4" /></Show>; }}</For>
                   {KINDS[node().kind].label}
                 </span>
                 <button type="button" class={BUTTON} title="Playtest from here" onClick={() => props.onPlayFrom(node().id)}><Play class="h-3.5 w-3.5" /> Test</button>
+                <Show when={node().kind === "portal" || node().kind === "exit"}>
+                  <button type="button" class={BUTTON} title="Turn it back into a link" aria-label="Turn it back into a link" onClick={() => props.onClosePortal(node().id)}><Spline class="h-3.5 w-3.5" /></button>
+                </Show>
                 <Show when={node().kind === "stack"}>
                   <button type="button" class={BUTTON} title="Take the Stack apart" aria-label="Take the Stack apart" onClick={() => props.onCut(node().id)}><Ungroup class="h-3.5 w-3.5" /></button>
                 </Show>
-                <button type="button" class={BUTTON} title="Duplicate" aria-label="Duplicate" onClick={() => props.onDuplicate()}><Copy class="h-3.5 w-3.5" /></button>
+                <Show when={node().kind !== "exit"}><button type="button" class={BUTTON} title="Duplicate" aria-label="Duplicate" onClick={() => props.onDuplicate()}><Copy class="h-3.5 w-3.5" /></button></Show>
                 <button type="button" class={`${BUTTON} hover:text-vermilion-400`} title="Delete" aria-label="Delete" onClick={() => props.onDelete()}><Trash2 class="h-3.5 w-3.5" /></button>
               </div>
-              <input
-                type="text" aria-label="Name" maxlength={MAX_LABEL_LENGTH} placeholder="Name, just for you (optional)" value={node().name ?? ""} class={INPUT}
+              <Show when={node().kind !== "portal"}><input
+                type="text" aria-label="Name" maxlength={MAX_LABEL_LENGTH} placeholder={node().kind === "exit" ? "Name, or it goes by where it leads" : "Name, just for you (optional)"} value={node().name ?? ""} class={INPUT}
                 onInput={(e) => { const name = e.currentTarget.value || undefined; props.onChange(node().id, (old) => ({ ...old, name }), `${node().id} name`); }}
-              />
+              /></Show>
               {fields(node)}
               <div class="border-t border-bone-300/10 pt-3">
                 <p class={LABEL}>Comes after</p>
                 <ul class="mt-1.5 space-y-1">
                   <Show when={props.flow.start === node().id}><li class="text-sm text-brass-400">Start</li></Show>
                   <For each={sources()} keyed={(each) => each.id}>
-                    {(each) => <li><button type="button" class="text-left text-sm text-bone-300 hover:text-brass-400 hover:underline" onClick={() => props.onSelect(each().id)}>{titleOf(each())}</button></li>}
+                    {(each) => <li><button type="button" class="text-left text-sm text-bone-300 hover:text-brass-400 hover:underline" onClick={() => props.onSelect(each().id)}>{titleOf(each(), props.flow)}</button></li>}
                   </For>
                   <Show when={sources().length === 0 && props.flow.start !== node().id}><li class="text-sm text-bone-500">Nothing leads here</li></Show>
                 </ul>

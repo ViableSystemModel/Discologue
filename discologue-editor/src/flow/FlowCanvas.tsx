@@ -1,7 +1,7 @@
 import { type Component, For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import {
-  Check as CheckMark, ClipboardPaste, Copy, CornerDownRight, Database, Dices, EyeOff, Flag, Layers, LayoutGrid, ListOrdered, Lock, Maximize2,
+  ArrowRightFromLine, ArrowRightToLine, Check as CheckMark, ClipboardPaste, Copy, CornerDownRight, Database, Dices, EyeOff, Flag, Layers, LayoutGrid, ListOrdered, Lock, Maximize2,
   MessageSquare, Minus, Plus, Radio, Repeat, Scissors, Split, X, Zap,
 } from "@lucide/solid";
 import type { Canvas, CanvasState, LinkEnd } from "~/canvas/canvas";
@@ -16,14 +16,15 @@ import { followPointers } from "~/input/dom";
 import type { EditorInput } from "~/input/input";
 import { readableAccent } from "~/lib/theme";
 import { START_WIDTH } from "./layout";
+import { portalColor } from "./portal";
 import { placeIn } from "./stack";
 import {
-  type CheckNode, type Flow, type FlowNode, type Kind, type NodeOf, type Source, type StackItem, type Target, KINDS, KIND_ORDER, NEXT, OTHERWISE, checkBehind, nodeIn,
-  ordinal, outletsOf, referencesOf, titleOf,
+  type Addable, type CheckNode, type Flow, type FlowNode, type Kind, type NodeOf, type Source, type StackItem, type Target, KINDS, KIND_ORDER, NEXT, OTHERWISE, checkBehind, nodeIn,
+  labelOf, ordinal, outletsOf, referencesOf, titleOf,
 } from "./model";
 
 export const KIND_ICONS: Record<Kind, Component<{ class?: string }>> = {
-  passage: MessageSquare, options: ListOrdered, check: Dices, branch: Split, sequence: Repeat, effect: Zap, stack: Layers,
+  passage: MessageSquare, options: ListOrdered, check: Dices, branch: Split, sequence: Repeat, effect: Zap, stack: Layers, portal: ArrowRightToLine, exit: ArrowRightFromLine,
 };
 
 /** Where someone wants a new node, and the outlet it's drawn out of, if any. */
@@ -43,10 +44,12 @@ interface FlowCanvasProps {
   /** The links that its last step followed. */
   trail: ReadonlyArray<Source>;
   adding: Adding | undefined;
-  onAdd: (kind: Kind) => void;
+  onAdd: (kind: Addable) => void;
   onCancelAdd: () => void;
   onAction: (action: Action) => void;
   onDisconnect: (source: Source) => void;
+  /** Has a link go through a portal instead. */
+  onPortal: (source: Source) => void;
 }
 
 export const sourceOf = ({ cardId, optionId }: LinkEnd): Source => ({ nodeId: cardId === START_ID ? null : cardId, key: optionId ?? NEXT });
@@ -129,7 +132,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
   createEffect(() => [props.flow, drawn()] as const, ([flow, sizes]) => {
     props.canvas.show([
       { id: START_ID, position: flow.startPosition, height: sizes.get(START_ID)?.height, width: START_WIDTH, takesNoLinks: true },
-      ...flow.nodes.map(({ id, kind, position }) => ({ id, position, width: KINDS[kind].width, height: sizes.get(id)?.height })),
+      ...flow.nodes.map(({ id, kind, position }) => ({ id, position, width: KINDS[kind].width, height: sizes.get(id)?.height, takesNoLinks: kind === "exit" })),
     ]);
   });
   onSettled(() => {
@@ -150,8 +153,10 @@ export function FlowCanvas(props: FlowCanvasProps) {
   const colorOf = (node: FlowNode | undefined, key: string): string => {
     if (!node) return "var(--color-brass-400)";
     if (node.kind === "check") return key === "success" ? "var(--valid-fg)" : "var(--color-vermilion-400)";
-    return voiceOf(node)?.color ?? KINDS[node.kind].color;
+    return ownColor(node);
   };
+  const ownColor = (node: FlowNode): string =>
+    (node.kind === "portal" || node.kind === "exit" ? portalColor(props.flow, node) : voiceOf(node)?.color ?? KINDS[node.kind].color);
   const leavesAt = (node: FlowNode | undefined, key: string): Position => {
     const { x, y } = node ? positionOf(node) : startPosition();
     return { x: x + (node ? KINDS[node.kind].width : START_WIDTH), y: y + (drawn().get(node?.id ?? START_ID)?.outY[key] ?? 20) };
@@ -183,9 +188,29 @@ export function FlowCanvas(props: FlowCanvasProps) {
         isFollowed: followed().has(id),
         isNear: picked.has(target.id) || picked.has(node?.id ?? START_ID),
         isHovered: hovered() === id || line === id,
+        canPortal: target.kind !== "portal" && node?.kind !== "exit",
       }];
     });
   });
+
+  /** From the portals to their exit, for the ones someone is looking at. */
+  const passages = createMemo(() => {
+    const picked = selected();
+    return props.flow.nodes.flatMap((portal) => {
+      const exit = portal.kind === "portal" ? nodes().get(portal.exit) : undefined;
+      if (!exit || (!picked.has(portal.id) && !picked.has(exit.id))) return [];
+      const { x, y } = positionOf(portal);
+      const start = { x: x + KINDS.portal.width, y: y + (drawn().get(portal.id)?.height ?? 42) / 2 };
+      const to = positionOf(exit);
+      return [{ id: portal.id, color: ownColor(portal), ...linkCurve(start, { x: to.x, y: to.y + (drawn().get(exit.id)?.height ?? 42) / 2 }) }];
+    });
+  });
+  /** Both ends light up together. */
+  const isOtherEnd = (node: FlowNode) => {
+    const picked = selected();
+    if (node.kind === "portal") return picked.has(node.exit);
+    return node.kind === "exit" && props.flow.nodes.some((portal) => portal.kind === "portal" && portal.exit === node.id && picked.has(portal.id));
+  };
 
   const preview = createMemo(() => {
     const link = linking();
@@ -225,7 +250,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
     <LinkControls
       end={endOf({ nodeId: node()?.id ?? null, key })}
       name={name()}
-      targetTitle={(() => { const to = nodeIn(props.flow, target()); return to && titleOf(to); })()}
+      targetTitle={(() => { const to = nodeIn(props.flow, target()); return to && titleOf(to, props.flow); })()}
       color={colorOf(node(), key)}
       hint={hint("drawLink")}
       isSelected={selected().has(node()?.id ?? START_ID)}
@@ -388,6 +413,13 @@ export function FlowCanvas(props: FlowCanvasProps) {
       </For>
     </div>
   );
+  const portal = (node: () => NodeOf<"portal"> | NodeOf<"exit">) => (
+    <div data-outlet={node().kind === "exit" ? NEXT : undefined} class="group relative flex h-10 items-center gap-2 px-4" style={{ color: readableAccent(ownColor(node())) }}>
+      <Show when={node().kind === "exit"} fallback={<ArrowRightToLine class="h-4 w-4 shrink-0" />}><ArrowRightFromLine class="h-4 w-4 shrink-0" /></Show>
+      <span class="min-w-0 flex-1 truncate text-sm">{labelOf(node(), props.flow)}</span>
+      <Show when={node().kind === "exit"}>{dot(node, NEXT, () => "Exit", () => { const exit = node(); return exit.kind === "exit" ? exit.next : null; })}</Show>
+    </div>
+  );
   /** Stays the same for as long as the node exists, as does its kind. */
   const body = (node: () => FlowNode): JSX.Element => {
     const of = <K extends Kind>(draw: (node: () => NodeOf<K>) => JSX.Element) => draw(node as () => NodeOf<K>);
@@ -400,6 +432,8 @@ export function FlowCanvas(props: FlowCanvasProps) {
         <Show when={node().kind === "sequence"}>{of<"sequence">(sequence)}</Show>
         <Show when={node().kind === "effect"}>{of<"effect">(effect)}</Show>
         <Show when={node().kind === "stack"}>{of<"stack">(stack)}</Show>
+        <Show when={node().kind === "portal"}>{of<"portal">(portal)}</Show>
+        <Show when={node().kind === "exit"}>{of<"exit">(portal)}</Show>
       </>
     );
   };
@@ -474,13 +508,32 @@ export function FlowCanvas(props: FlowCanvasProps) {
                         setHovered(null);
                       }}
                     >
+                      <title>Take the link away</title>
                       <circle r="11" fill="var(--node-remove-bg)" stroke={edge().color} stroke-width="1.5" />
                       <path d="M -3.5 -3.5 L 3.5 3.5 M 3.5 -3.5 L -3.5 3.5" stroke="var(--node-port-fg)" stroke-width="1.6" stroke-linecap="round" />
                     </g>
+                    <Show when={edge().canPortal}>
+                      <g
+                        data-control class="pointer-events-auto cursor-pointer" transform={`translate(${edge().mid.x + 26}, ${edge().mid.y})`}
+                        onClick={() => {
+                          props.onPortal(edge().source);
+                          setHovered(null);
+                        }}
+                      >
+                        <title>Go through a portal instead</title>
+                        {/* So that the pointer doesn't leave the link on its way here. */}
+                        <rect x="-26" y="-11" width="26" height="22" fill="transparent" />
+                        <circle r="11" fill="var(--node-port-bg)" stroke={edge().color} stroke-width="1.5" />
+                        <path d="M -5 0 H 2 M -0.5 -3 L 2.5 0 L -0.5 3 M 5 -4.5 V 4.5" fill="none" stroke="var(--color-bone-100)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                      </g>
+                    </Show>
                   </Show>
                 </g>
               );
             }}
+          </For>
+          <For each={passages()} keyed={(each) => each.id}>
+            {(each) => <path d={each().path} fill="none" stroke={each().color} stroke-width="2" stroke-opacity="0.6" stroke-dasharray="2 9" stroke-linecap="round" />}
           </For>
           <Show when={preview()}>
             {(line) => (
@@ -514,35 +567,39 @@ export function FlowCanvas(props: FlowCanvasProps) {
 
         <For each={props.flow.nodes} keyed={(node) => node.id}>
           {(node) => {
-            const color = () => voiceOf(node())?.color ?? KINDS[node().kind].color;
+            const color = () => ownColor(node());
+            const isPortal = () => node().kind === "portal" || node().kind === "exit";
             const isTarget = () => linking()?.target === node().id || landing()?.id === node().id;
             const isLines = () => node().kind === "passage" || node().kind === "stack";
-            const Icon = (iconProps: { class: string }) => <>{KIND_ORDER.map((kind) => {
+            const Icon = (iconProps: { class: string }) => <>{KINDS_WITH_HEADER.map((kind) => {
               const Each = KIND_ICONS[kind];
               return <Show when={node().kind === kind}><Each class={iconProps.class} /></Show>;
             })}</>;
             return (
               <div
                 ref={(element) => keep(node().id, element)}
-                data-node-id={node().id} data-kind={node().kind} role="button" tabindex={0} aria-label={titleOf(node())}
-                class={`paper-grain absolute rounded-sm ${dragged()?.has(node().id) ? `z-30 cursor-grabbing ${landing() ? "opacity-45" : ""}` : "cursor-pointer"} ${
+                data-node-id={node().id} data-kind={node().kind} role="button" tabindex={0} aria-label={titleOf(node(), props.flow)}
+                class={`paper-grain absolute ${isPortal() ? "rounded-full" : "rounded-sm"} ${dragged()?.has(node().id) ? `z-30 cursor-grabbing ${landing() ? "opacity-45" : ""}` : "cursor-pointer"} ${
                   props.playedId === node().id ? "node-playtest-active z-20" : selected().has(node().id) ? "z-20" : "z-10"
                 }`}
                 style={{
                   left: `${positionOf(node()).x}px`, top: `${positionOf(node()).y}px`, width: `${KINDS[node().kind].width}px`,
-                  ...surface(selected().has(node().id), isTarget(), color()),
+                  ...surface(selected().has(node().id) || isOtherEnd(node()), isTarget(), color()),
+                  ...(isPortal() && !selected().has(node().id) && !isTarget() && { border: `1px solid color-mix(in srgb, ${color()} 55%, transparent)` }),
                 }}
               >
-                <div class="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-l-sm" style={{ background: color() }} />
+                <Show when={!isPortal()}><div class="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-l-sm" style={{ background: color() }} /></Show>
                 <Show when={landing()?.id === node().id ? landing() : undefined}>
                   {(at) => <div class="pointer-events-none absolute inset-x-0 z-10 -mt-[2.5px] h-[5px] rounded-full bg-brass-400" style={{ top: `${at().y}px` }} />}
                 </Show>
+                <Show when={node().kind !== "exit"}>
                 <div
                   data-port="in"
-                  class={`absolute -left-2 h-4 w-4 rounded-full border-2 ${isLines() ? "top-7" : "top-2.5"}`}
+                  class={`absolute -left-2 h-4 w-4 rounded-full border-2 ${isLines() ? "top-7" : isPortal() ? "top-3" : "top-2.5"}`}
                   style={{ background: isTarget() ? "var(--ring)" : "var(--node-port-bg)", "border-color": color(), transform: isTarget() ? "scale(1.35)" : undefined }}
                 />
-                <Show when={!isLines() || node().name}>
+                </Show>
+                <Show when={!isPortal() && (!isLines() || node().name)}>
                   <div class="flex h-9 items-center gap-2 border-b border-bone-300/12 px-3.5" style={{ color: KINDS[node().kind].color }}>
                     <Icon class="h-3.5 w-3.5 shrink-0" />
                     <span class="shrink-0 font-mono text-sm tracking-wider uppercase">{KINDS[node().kind].label}</span>
@@ -550,7 +607,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
                   </div>
                 </Show>
                 <Show when={props.problemIds.has(node().id)}>
-                  <span class="absolute top-3 right-3 h-2.5 w-2.5 rounded-full bg-vermilion-400" title="Something here needs attention" />
+                  <span class={`absolute h-2.5 w-2.5 rounded-full bg-vermilion-400 ${isPortal() ? "top-4 right-4" : "top-3 right-3"}`} title="Something here needs attention" />
                 </Show>
                 {body(node)}
               </div>
@@ -579,6 +636,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
         <div role="toolbar" aria-label="Selection" data-control class="absolute top-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-sm border border-brass-400/55 bg-ink-900/95 p-1 pl-3 font-mono text-sm whitespace-nowrap text-bone-100 shadow-xl">
           <span role="status" class="pr-1">{selected().size} selected</span>
           <button type="button" class="flex h-8 items-center rounded-[2px] px-2.5 text-brass-400 hover:bg-ink-750 pointer-coarse:h-11" title={withHint("Stack what follows each other", "stackSelected")} onClick={() => props.onAction("stackSelected")}>Stack</button>
+          <button type="button" class="flex h-8 items-center rounded-[2px] px-2.5 text-brass-400 hover:bg-ink-750 pointer-coarse:h-11" title={withHint("Have what follows them go through portals", "portalSelected")} onClick={() => props.onAction("portalSelected")}>Portal</button>
           <button type="button" class="flex h-8 items-center rounded-[2px] px-2.5 text-vermilion-400 hover:bg-ink-750 pointer-coarse:h-11" onClick={() => props.onAction("deleteSelected")}>Delete</button>
           <button type="button" class="flex h-8 items-center rounded-[2px] px-2.5 text-bone-200 hover:bg-ink-750 pointer-coarse:h-11" onClick={() => props.onAction("clearSelection")}>Done</button>
         </div>
@@ -607,18 +665,21 @@ export function FlowCanvas(props: FlowCanvasProps) {
   );
 }
 
+const KINDS_WITH_HEADER = KIND_ORDER.filter((kind) => kind !== "portal");
+
 const TOOLS: ReadonlyArray<{ label: string; action: Action; icon: Component<{ class?: string }>; onSelection?: boolean }> = [
   { label: "Zoom out", action: "zoomOut", icon: Minus },
   { label: "Zoom in", action: "zoomIn", icon: Plus },
   { label: "Fit everything in view", action: "fitView", icon: Maximize2 },
   { label: "Arrange left to right", action: "autoLayout", icon: LayoutGrid },
+  { label: "Turn into portals, or back into links", action: "portalSelected", icon: ArrowRightToLine, onSelection: true },
   { label: "Copy", action: "copyPassages", icon: Copy, onSelection: true },
   { label: "Cut", action: "cutPassages", icon: Scissors, onSelection: true },
   { label: "Paste", action: "pastePassages", icon: ClipboardPaste },
 ];
 
 /** Picks what kind of node to add, by click or by its number. */
-function AddMenu(props: { left: number; top: number; isLinked: boolean; onPick: (kind: Kind) => void; onClose: () => void }) {
+function AddMenu(props: { left: number; top: number; isLinked: boolean; onPick: (kind: Addable) => void; onClose: () => void }) {
   let menu: HTMLDivElement | undefined;
   onSettled(() => {
     const { clientWidth, clientHeight } = menu!.parentElement!;

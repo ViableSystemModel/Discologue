@@ -19,6 +19,7 @@ Every outlet leads to one node, or ends the Conversation.
 | Sequence | Another way each time it's reached, then stays on the last or starts over | one for each time |
 | Effect | State Mutations and Signals | next |
 | Stack | Passages and Effects in a row, in the room of one node | next |
+| Portal | Goes on at its exit, so that no long link has to run there | the exit's next |
 
 ## Rules
 
@@ -29,7 +30,7 @@ Every outlet leads to one node, or ends the Conversation.
 - A Check that can't be attempted, and wasn't chosen, goes the way of failure.
 - Going round without reaching anything to read, choose or attempt ends the Conversation.
 - Deleting a node clears the links to it.
-- A Stack plays exactly like the same nodes linked one after another (`unstacked` in `model.ts`). It's only for writing,
+- A Stack plays exactly like the same nodes linked one after another (`unfolded` in `model.ts`). It's only for writing,
   so the server could store it, but the rules and games would never need to know about it.
 - Only nodes with a single way out go into a Stack, and nothing can lead to one in the middle. To lead there, cut the
   Stack in two.
@@ -40,6 +41,17 @@ apart.
 
 The problem that started this is the sample: the player keeps returning to one list of options, through a Sequence that
 says something else each time.
+
+## Portals
+
+Adding one makes a pair: the portal, and the exit that leads on. Both go by the name of what the exit leads to, in the same
+color, and selecting either shows the way between them. Any number of portals can share an exit.
+
+P turns a link, or what selected nodes lead to, into portals. They use the exit that's there when something else already
+goes to the same node. On a portal, P puts the link back. Deleting an exit takes its portals with it, and deleting the last
+portal takes its exit.
+
+They're only for writing too. `unfolded` links whatever leads into a portal to what comes after its exit.
 
 ## What it replaces
 
