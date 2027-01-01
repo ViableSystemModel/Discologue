@@ -483,10 +483,17 @@ export function GraphCanvas(props: GraphCanvasProps) {
     return { left: x + adding.position.x * zoom, top: y + adding.position.y * zoom };
   });
 
+  /** Someone who goes from card to card by keyboard sees the one they're at. */
+  const showFocused = ({ target }: { target: EventTarget | null }) => {
+    const card = target instanceof Element && target.matches(":focus-visible") && target.closest<HTMLElement>("[data-node-id]");
+    if (card) props.canvas.reveal(card.dataset.nodeId!);
+  };
+
+  // Clipped, not hidden: a browser scrolls what's hidden to what has the focus, and the toolbar with it.
   return (
     <div
-      ref={container}
-      class={`graph-canvas-bg relative h-full w-full flex-1 touch-none overflow-hidden select-none ${
+      ref={container} onFocusIn={showFocused}
+      class={`graph-canvas-bg relative h-full w-full flex-1 touch-none overflow-clip select-none ${
         drag()?.kind === "view" ? "cursor-grabbing" : drag()?.kind === "link" ? "cursor-crosshair" : "cursor-default"
       }`}
       style={{
@@ -707,9 +714,9 @@ export function GraphCanvas(props: GraphCanvasProps) {
           <For each={TOOLS}>{tool}</For>
           <button
             type="button" class="ml-1 flex h-8 items-center gap-1.5 rounded-[2px] bg-brass-500/22 px-3 font-mono text-sm font-medium text-brass-400 transition hover:bg-brass-500/32"
-            title={withHint("Add a node", "addNode")} onClick={() => props.onAction("addNode")}
+            title={withHint("Add a node", "addNode")} aria-label="Add a node" onClick={() => props.onAction("addNode")}
           >
-            <Plus class="h-3.5 w-3.5" /> Add
+            <Plus class="h-3.5 w-3.5" /> <span class="max-[720px]:hidden">Add</span>
           </button>
         </Show>
       </div>

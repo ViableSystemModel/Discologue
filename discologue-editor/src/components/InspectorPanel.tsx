@@ -88,6 +88,8 @@ export function InspectorPanel(props: InspectorPanelProps) {
   const editable = (content: JSX.Element) => (
     <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">{content}</fieldset>
   );
+  /** The same, but on a line of its own: what's above and below keeps its distance. */
+  const editableRow = (content: JSX.Element) => <div class="flex flex-wrap gap-2">{editable(content)}</div>;
   /** A field that shows who else is in it. */
   const field = (place: Place, content: JSX.Element, className?: string) => (
     <PresenceField place={place} presence={props.presence} onPlace={props.onPlace} class={className}>{editable(content)}</PresenceField>
@@ -123,17 +125,15 @@ export function InspectorPanel(props: InspectorPanelProps) {
   );
 
   /** To go on writing in the same Node. */
-  const more = (node: () => GraphNode) => editable(
-    <div class="flex flex-wrap gap-2">
-      <For each={["passage", "effect"] as const}>
-        {(kind) => (
-          <button
-            type="button" class={BUTTON} title={`Put ${kind === "effect" ? "an Effect" : "a Passage"} under it, in the same node`}
-            onClick={() => props.onStackMore(node().id, newItem(kind, lastVoice(node()) ?? defaultVoice()))}
-          ><Plus class="h-3.5 w-3.5" /> {KINDS[kind].label}</button>
-        )}
-      </For>
-    </div>
+  const more = (node: () => GraphNode) => editableRow(
+    <For each={["passage", "effect"] as const}>
+      {(kind) => (
+        <button
+          type="button" class={BUTTON} title={`Put ${kind === "effect" ? "an Effect" : "a Passage"} under it, in the same node`}
+          onClick={() => props.onStackMore(node().id, newItem(kind, lastVoice(node()) ?? defaultVoice()))}
+        ><Plus class="h-3.5 w-3.5" /> {KINDS[kind].label}</button>
+      )}
+    </For>
   );
 
   const voice = (ownerId: () => string, voiceId: () => string | null, onPick: (voiceId: string | null) => void, isSmall = false) => (
@@ -324,7 +324,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   );
                 }}
               </For>
-              {editable(<button type="button" class={BUTTON} onClick={() => options.add(newOption())}><Plus class="h-3.5 w-3.5" /> Option</button>)}
+              {editableRow(<button type="button" class={BUTTON} onClick={() => options.add(newOption())}><Plus class="h-3.5 w-3.5" /> Option</button>)}
             </>
           )}
         </Show>
@@ -389,7 +389,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   </div>
                 )}
               </For>
-              {editable(<button type="button" class={BUTTON} onClick={() => cases.add(newCase())}><Plus class="h-3.5 w-3.5" /> Case</button>)}
+              {editableRow(<button type="button" class={BUTTON} onClick={() => cases.add(newCase())}><Plus class="h-3.5 w-3.5" /> Case</button>)}
               {leads("Otherwise", () => source(OTHERWISE), "Otherwise", () => branch().otherwise)}
             </>
           )}
@@ -410,7 +410,7 @@ export function InspectorPanel(props: InspectorPanelProps) {
                   );
                 }}
               </For>
-              {editable(<button type="button" class={BUTTON} onClick={() => turns.add(newTurn())}><Plus class="h-3.5 w-3.5" /> Time</button>)}
+              {editableRow(<button type="button" class={BUTTON} onClick={() => turns.add(newTurn())}><Plus class="h-3.5 w-3.5" /> Time</button>)}
               {field(place("after"), (
                 <div class="flex flex-wrap items-center gap-2">
                   <ChoiceBar label="After the last one" choices={AFTER} value={sequence().after} onChange={(after) => change("sequence", () => ({ after }))} />

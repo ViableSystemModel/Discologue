@@ -389,7 +389,7 @@ it("goes on without the playtest when that can't be loaded, and can try again", 
   press("Playtest");
   await appears("Try again");
   expect(find("[role=tabpanel]").textContent).toContain("The playtest couldn’t be loaded.");
-  press("Add");
+  press("Add a node");
   pick("Passage");
   expect(count()).toBe(1);
 
@@ -413,7 +413,7 @@ it("goes on when the playtest can't play the Conversation, and plays it once it 
   become("from a newer version");
   expect(find("[role=tabpanel]").textContent).toContain("can’t be played as it is now");
   expect(find("[role=tabpanel]").textContent).not.toContain("Loading");
-  press("Add");
+  press("Add a node");
   pick("Passage");
   expect(count()).toBe(2);
   press("Playtest");

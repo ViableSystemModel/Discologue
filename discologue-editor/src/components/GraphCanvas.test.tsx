@@ -50,6 +50,18 @@ it("draws a link for every way out, each from a dot of its own", () => {
   expect(dots("o")[1]).toEqual([{ on: "dot", cardId: "o", key: "2" }, expect.stringMatching(/unconnected$/)]);
 });
 
+it("shows the card that the keyboard gets to, but stays where it is for a click", () => {
+  const canvas = createCanvas({ changed() {}, opened() {}, moved() {}, linked() {}, wanted() {}, fits: () => false, putInto() {}, droppedLink() {} });
+  const reveal = vi.spyOn(canvas, "reveal");
+  draw(graphOf("a", passage("a", "b"), passage("b")), { canvas });
+  const isVisible = vi.spyOn(card("b"), "matches").mockReturnValue(false);
+  card("b").dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  expect(reveal).not.toHaveBeenCalled();
+  isVisible.mockReturnValue(true);
+  card("b").dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+  expect(reveal).toHaveBeenCalledWith("b");
+});
+
 it("draws links that lead back to their own Node around it, each on its own", () => {
   draw(graphOf("o", options("o", option("1", "o"), option("2", "o"))));
   const tops = ["o 1", "o 2"].map((from) => links()[from].top);
