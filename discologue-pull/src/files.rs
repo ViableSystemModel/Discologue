@@ -303,6 +303,7 @@ mod tests {
             title: title.to_string(),
             identifier: identifier.to_string(),
             start_node_id: "1".to_string(),
+            openings: vec![],
             state_variables: vec![],
             voices: vec![],
             passages: vec![],
@@ -424,17 +425,17 @@ mod tests {
         let new = all(folder);
         let set_version = |version: &str| {
             for name in ["game.json", "conversations/gate.disco"] {
-                fs::write(folder.join(name), new[name].replace("\"schemaVersion\": 5", &format!("\"schemaVersion\": {version}"))).unwrap();
+                fs::write(folder.join(name), new[name].replace("\"schemaVersion\": 6", &format!("\"schemaVersion\": {version}"))).unwrap();
             }
         };
-        set_version("4");
+        set_version("5");
         assert_eq!(linked(folder).unwrap().unwrap().0.id, "3");
         let report = write(folder, &all_of_it).unwrap();
         assert_eq!(report, Report { changed: names(&["gate"]), ..Report::default() });
         assert_eq!(all(folder), new);
 
         // Someone else on the project has a newer plugin. This one would undo what theirs wrote.
-        set_version("6");
+        set_version("7");
         assert!(write(folder, &all_of_it).unwrap_err().contains("newer version"));
     }
 

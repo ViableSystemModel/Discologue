@@ -15,7 +15,7 @@ import { loadRules } from "../playtest/testing";
 
 const stateVariables: StateVariable[] = [
   { id: "1", name: "trust", type: "number", scope: "character", voiceId: "7", defaultValue: 2 },
-  { id: "2", name: "name", type: "string", scope: "conversation", defaultValue: "Kim" },
+  { id: "2", name: "name", type: "string", scope: "conversation", defaultValue: "Mara" },
   { id: "3", name: "mood", type: "enum", scope: "global", defaultValue: "calm", enumValues: ["calm", "tense"] },
   { id: "4", name: "gone", type: "boolean", scope: "global", defaultValue: true, deleted: "itself" },
   { id: "5", name: "trust", type: "number", scope: "character", voiceId: "8", defaultValue: 0, deleted: "voice" },
@@ -78,9 +78,9 @@ describe("Conditions", () => {
   });
 
   it("compare text without regard to case", () => {
-    expect(passes(compare("2", "eq", "KIM"))).toBe(true);
-    expect(passes(compare("2", "neq", "KIM"))).toBe(false);
-    expect(passes(compare("2", "contains", "iM"))).toBe(true);
+    expect(passes(compare("2", "eq", "MARA"))).toBe(true);
+    expect(passes(compare("2", "neq", "MARA"))).toBe(false);
+    expect(passes(compare("2", "contains", "aR"))).toBe(true);
   });
 
   it.each([

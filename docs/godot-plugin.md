@@ -70,6 +70,8 @@ func show_passage(passage: DiscoPassage) -> void:
 		print(option.text, " (locked)" if option.is_locked else "")
 ```
 
+A writer can let a Conversation begin in different places, such as for a first visit and a later one. `Discologue.start` decides which it is, from the values and results of Checks at that moment. So set the State Variables that it depends on before, as later changes only count the next time.
+
 The first Passage arrives at the end of the frame, so there's time to connect. The Conversation then waits until the game calls one of these:
 
 - `run.choose(option.id)` selects a Response Option. If that has a Check, [the game decides how it goes](#checks).
@@ -79,6 +81,7 @@ The first Passage arrives at the end of the frame, so there's time to connect. T
 Some things an interface should expect:
 
 - `passage.voice` is null when the writer hasn't picked one, and `passage.voice.portrait` when it has no portrait.
+- `passage.text` is the text that the writer wants at that moment. A Passage can have several, called Alternates, and which one it is gets decided when it arrives. So the same Passage can say something else the next time, but never while the player is there.
 - `option.text` is empty when there's nothing to say, only a way to continue.
 - With `passage.is_stuck`, nothing can be chosen until a State Variable or a [Check Lock](#check-locks) changes, and the game decides what to do.
 - `run.passage` is null while a [Check](#passive-ones) comes before the first Passage.
@@ -97,7 +100,7 @@ Discologue.signal_emitted.connect(func(signal_name, fields, run): ...)
 
 Numbers are always floats. `set_value` returns false, and changes nothing, when the State Variable can't have the value.
 
-When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Check](#checks) begin. So when it gets a Signal, a game can still set a State Variable that the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`. If the game calls `run.end()` or `run.go_to()` meanwhile, that happens at once, and the remaining Signals still arrive after it, because the choice was made.
+When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Check](#checks) begin. So when it gets a Signal, a game can still set a State Variable that the text or the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`. If the game calls `run.end()` or `run.go_to()` meanwhile, that happens at once, and the remaining Signals still arrive after it, because the choice was made.
 
 `value_changed` gives the value that a State Variable has at that moment. When a function connected to it changes one that the game hasn't heard of yet, the game only hears of the new value.
 
@@ -163,7 +166,7 @@ Failure can lead round to a Passage that already failed, or whose Check is still
 
 ### What led to a Passage
 
-`passage.checks` has the Checks that led there from the Passage before, in order: the Active one that the player chose, those of Passages that failed on the way, and the Passage's own. An interface can use it to show "Rhetoric: Success". It's empty when none did.
+`passage.checks` has the Checks that led there from the Passage before, in order: the Active one that the player chose, those of Passages that failed on the way, and the Passage's own. An interface can use it to show "Persuasion: Success". It's empty when none did.
 
 ```gdscript
 for check in passage.checks:
@@ -206,14 +209,14 @@ Other locks come from two places:
 
 They reach the Checks that the project's files have at that moment. A Conversation that a Pull left out, because you have no Access to it, isn't among them. Those that take an id print an error and return false when nothing has it.
 
-For example, while the lights are out, nothing that takes Perception can be attempted:
+For example, while the lights are out, nothing that takes Observation can be attempted:
 
 ```gdscript
 func turn_lights_off() -> void:
-	Discologue.lock_checks_of(DiscoState.Voices.perception.Id)
+	Discologue.lock_checks_of(DiscoState.Voices.observation.Id)
 
 func turn_lights_on() -> void:
-	Discologue.unlock_checks_of(DiscoState.Voices.perception.Id)
+	Discologue.unlock_checks_of(DiscoState.Voices.observation.Id)
 ```
 
 A Check is either locked or not, and the plugin doesn't remember who locked it. So `turn_lights_on` also unlocks one that a writer had locked. It doesn't give the player another attempt at a Once Only one. After locking several at once, a single one can be unlocked:

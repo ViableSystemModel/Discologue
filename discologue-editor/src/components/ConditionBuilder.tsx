@@ -71,7 +71,7 @@ function RuleRow(props: {
         value={picked()}
         onPickVariable={pickVariable}
         onPickCheck={({ id }) => props.onUpdate({ ...(check() ?? createCheckRule(id)), checkId: id })}
-        class="min-w-0 flex-1 max-[720px]:basis-full rounded-[2px] border border-psyche-400/30 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
+        class="min-w-0 flex-1 max-[720px]:basis-full rounded-[2px] border border-violet-400/30 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-violet-400"
       />
 
       <Show when={compare()}>{(rule) => <Comparison rule={rule()} known={props.known} onUpdate={props.onUpdate} />}</Show>
@@ -81,7 +81,7 @@ function RuleRow(props: {
             aria-label="Latest result"
             value={rule().result}
             onChange={(e) => props.onUpdate({ ...rule(), result: e.currentTarget.value as CheckOutcome })}
-            class="max-[720px]:flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-1.5 py-1 font-mono text-sm text-psyche-400 outline-none focus:border-psyche-400"
+            class="max-[720px]:flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-1.5 py-1 font-mono text-sm text-violet-400 outline-none focus:border-violet-400"
           >
             <For each={CHECK_OUTCOMES}>
               {(result) => <option value={result} selected={rule().result === result}>{CHECK_OUTCOME_LABELS[result]}</option>}
@@ -121,7 +121,7 @@ function Comparison(props: { rule: CompareExpr; known: References; onUpdate: (ne
         onChange={(e) =>
           props.onUpdate({ ...props.rule, op: e.currentTarget.value as CompareOp })
         }
-        class="rounded-[2px] border border-bone-300/20 bg-ink-950 px-1.5 py-1 font-mono text-sm text-psyche-400 outline-none focus:border-psyche-400"
+        class="rounded-[2px] border border-bone-300/20 bg-ink-950 px-1.5 py-1 font-mono text-sm text-violet-400 outline-none focus:border-violet-400"
       >
         <For each={allowedOps()}>
           {(op) => (
@@ -151,7 +151,7 @@ function Comparison(props: { rule: CompareExpr; known: References; onUpdate: (ne
                   props.onUpdate({ ...props.rule, value: val });
                 }}
                 placeholder="value"
-                class="w-24 max-[720px]:flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
+                class="w-24 max-[720px]:flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-violet-400"
                 style={{
                   "border-color": typeMeta()?.border,
                 }}
@@ -164,7 +164,7 @@ function Comparison(props: { rule: CompareExpr; known: References; onUpdate: (ne
               onChange={(e) =>
                 props.onUpdate({ ...props.rule, value: e.currentTarget.value })
               }
-              class="max-w-[128px] rounded-[2px] border border-psyche-400/40 bg-ink-950 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
+              class="max-w-[128px] rounded-[2px] border border-violet-400/40 bg-ink-950 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-violet-400"
             >
               <Show when={!def()?.enumValues?.includes(String(props.rule.value))}>
                 <option value={String(props.rule.value)} selected>{String(props.rule.value)} (removed)</option>
@@ -189,7 +189,7 @@ function Comparison(props: { rule: CompareExpr; known: References; onUpdate: (ne
               value: e.currentTarget.value === "true",
             })
           }
-          class="w-[78px] rounded-[2px] border border-intellect-400/40 bg-ink-950 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
+          class="w-[78px] rounded-[2px] border border-blue-400/40 bg-ink-950 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-blue-400"
         >
           <option value="true" selected={props.rule.value === true}>
             true
@@ -236,7 +236,7 @@ function GroupEditor(props: GroupEditorProps) {
     <div
       class={`space-y-1.5 rounded-[2px] border p-1.5 ${
         props.depth === 0
-          ? "border-psyche-400/25 bg-psyche-400/[0.04]"
+          ? "border-violet-400/25 bg-violet-400/[0.04]"
           : "border-bone-300/15 bg-ink-900/75"
       }`}
     >
@@ -257,13 +257,13 @@ function GroupEditor(props: GroupEditorProps) {
             NOT
           </button>
 
-          <div class="flex overflow-hidden rounded-[2px] border border-psyche-400/35 bg-ink-950">
+          <div class="flex overflow-hidden rounded-[2px] border border-violet-400/35 bg-ink-950">
             <button
               type="button"
               aria-pressed={(props.group.logic === "and") ? "true" : "false"}
               class={`px-2 py-0.5 font-mono text-sm font-semibold uppercase transition ${
                 props.group.logic === "and"
-                  ? "bg-psyche-400/25 text-psyche-400"
+                  ? "bg-violet-400/25 text-violet-400"
                   : "text-bone-400 hover:text-bone-200"
               }`}
               onClick={() => props.onUpdate({ ...props.group, logic: "and" })}
@@ -275,7 +275,7 @@ function GroupEditor(props: GroupEditorProps) {
               aria-pressed={(props.group.logic === "or") ? "true" : "false"}
               class={`px-2 py-0.5 font-mono text-sm font-semibold uppercase transition ${
                 props.group.logic === "or"
-                  ? "bg-psyche-400/25 text-psyche-400"
+                  ? "bg-violet-400/25 text-violet-400"
                   : "text-bone-400 hover:text-bone-200"
               }`}
               onClick={() => props.onUpdate({ ...props.group, logic: "or" })}
@@ -288,7 +288,7 @@ function GroupEditor(props: GroupEditorProps) {
         <div class="flex items-center gap-1">
           <button
             type="button"
-            class="inline-flex items-center gap-0.5 rounded-[2px] px-1.5 py-0.5 font-mono text-sm text-psyche-400 hover:bg-psyche-400/15"
+            class="inline-flex items-center gap-0.5 rounded-[2px] px-1.5 py-0.5 font-mono text-sm text-violet-400 hover:bg-violet-400/15"
             onClick={addCompare}
             title="Add comparison rule"
           >
@@ -373,7 +373,7 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
   return (
     <div class="space-y-2 border-t border-bone-300/12 pt-2.5">
       <div class="flex items-center justify-between">
-        <span class="inline-flex items-center gap-1.5 font-mono text-sm font-medium text-psyche-400 uppercase">
+        <span class="inline-flex items-center gap-1.5 font-mono text-sm font-medium text-violet-400 uppercase">
           <Filter class="h-3 w-3" />
           Condition
         </span>
@@ -382,7 +382,7 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
           fallback={
             <button
               type="button"
-              class="font-mono text-sm text-psyche-400 hover:underline disabled:opacity-40"
+              class="font-mono text-sm text-violet-400 hover:underline disabled:opacity-40"
               disabled={!canCompare()}
               onClick={enableCondition}
             >
@@ -412,7 +412,7 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
                 else props.onChange(next);
               }}
             />
-            <div class="truncate rounded-[2px] bg-ink-950/85 px-2.5 py-1.5 font-mono text-sm text-psyche-400"
+            <div class="truncate rounded-[2px] bg-ink-950/85 px-2.5 py-1.5 font-mono text-sm text-violet-400"
               title={formatCondition(props.condition, props.known)}
             >
               IF {formatCondition(props.condition, props.known)}

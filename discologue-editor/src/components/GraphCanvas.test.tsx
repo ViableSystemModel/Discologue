@@ -3,7 +3,7 @@ import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 import { createCanvas } from "~/canvas/canvas";
-import type { ConversationGraph, PassageNode, ResponseOption, Check } from "~/domain/schema";
+import { type ConversationGraph, type PassageNode, type ResponseOption, type Check, START_ID } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import { DEFAULT_BINDINGS } from "~/input/bindings";
 import { targetOf } from "~/input/dom";
@@ -23,8 +23,8 @@ const option = (targetId: string | null, failureTargetId?: string | null): Respo
 });
 
 let stop = () => {};
-const draw = (first: ResponseOption, check?: Check) => {
-  const graph: ConversationGraph = { ...EMPTY_GRAPH, startNodeId: "a", nodes: [passage("a", 0, [first], check), passage("b", 600), passage("c", 1200)] };
+const draw = (first: ResponseOption, check?: Check, change: Partial<ConversationGraph> = {}) => {
+  const graph: ConversationGraph = { ...EMPTY_GRAPH, startNodeId: "a", nodes: [passage("a", 0, [first], check), passage("b", 600), passage("c", 1200)], ...change };
   const canvas = createCanvas({ changed() {}, opened() {}, moved() {}, linked() {}, wanted() {} });
   stop = render(() => (
     <GraphCanvas
@@ -35,8 +35,8 @@ const draw = (first: ResponseOption, check?: Check) => {
   ), document.body);
   flush();
 };
-/** Where each line that can be selected ends, and how it's drawn. */
-const lines = () => [...document.querySelectorAll("path[data-line]")].map((line) => {
+/** Where each line that can be selected ends, and how it's drawn. Those from the start only when asked for. */
+const lines = (from = `:not([data-line=${START_ID}])`) => [...document.querySelectorAll(`path[data-line]${from}`)].map((line) => {
   const shown = line.parentElement!.querySelector(`path[d="${line.getAttribute("d")}"]:not([data-line])`)!;
   const numbers = line.getAttribute("d")!.match(/-?[\d.]+/g)!.map(Number);
   return {
@@ -70,7 +70,7 @@ it("draws only the link of a Response Option with a Passive Check, as failure le
   const { check, ...rest } = option("b", "c");
   draw({ ...rest, hideWhenUnmet: true, check: { ...check!, passive: true, success: { mutations: [], signals: [{ id: "s", name: "s", fields: [] }] } } });
   expect(lines()).toMatchObject([{ failure: false, dotted: false, badge: undefined }]);
-  expect(document.querySelectorAll("[data-dot]")).toHaveLength(1);
+  expect(document.querySelectorAll("[data-node-id=a] [data-dot]")).toHaveLength(1);
   const chip = document.querySelector("[data-testid=check-chip]")!;
   expect(chip.textContent).toBe("try· 1· Passive1");
   expect(chip.getAttribute("title")).toBe("Passive Check: try, otherwise hidden");
@@ -89,4 +89,33 @@ it("draws where failing a Passage's own Check leads, from a dot of its own", () 
   draw(option("b"), { ...check!, passive: true, failureTargetId: undefined });
   expect(lines()).toHaveLength(1);
   expect(document.body.textContent).toContain("choose a Passage");
+});
+
+it("draws the start with a line for each way to begin, and says what's unfinished", () => {
+  draw(option(null), undefined, {
+    stateVariables: [{ id: "1", name: "met", type: "boolean", scope: "global", defaultValue: false }],
+    openings: [
+      { id: "first", condition: { kind: "compare", variableId: "1", op: "eq", value: false }, targetId: "b" },
+      { id: "second", targetId: null },
+      { id: "third", condition: { kind: "compare", variableId: "1", op: "eq", value: true }, targetId: "gone" },
+    ],
+    deletedPassages: [{ id: "gone", title: "Cellar" }],
+  });
+  // To "b", and to the Entry Point.
+  expect(lines(`[data-line=${START_ID}]`).map(({ numbers }) => numbers.at(-2))).toEqual([600, 0]);
+  const card = document.querySelector<HTMLElement>(`[data-node-id=${START_ID}]`)!;
+  const rows = [...card.querySelectorAll("[data-option]")].map((row) => row.textContent);
+  expect(rows[0]).toMatch(/^1\.if .*met.*→ b$/);
+  expect(rows.slice(1)).toEqual(["2.needs a Condition→ choose a Passage", expect.stringMatching(/→ deleted Cellar$/), "otherwise→ a"]);
+  // Nothing leads to it, and it always has somewhere to begin.
+  expect(card.querySelector("[data-port=in]")).toBeNull();
+  expect([...card.querySelectorAll("[aria-label^='Detach']")].map((each) => each.getAttribute("aria-label")))
+    .toEqual(["Detach link: Opening 1", "Detach link: Opening 3"]);
+  expect(targetOf(card.querySelector("[data-dot=otherwise]"))).toEqual({ on: "dot", cardId: START_ID, optionId: "otherwise", failure: false });
+});
+
+it("says that a Passage has Alternates", () => {
+  const alternates = [{ id: "1", text: "Back again?" }];
+  draw(option(null), undefined, { nodes: [{ ...passage("a", 0), alternates }] });
+  expect(document.querySelector("[data-node-id=a]")!.textContent).toContain("1 Alternate");
 });

@@ -6,9 +6,9 @@ use discologue_rules::{Attempt, Conversation, Game, Place, Standing, Step, Value
 fn conversation(passive: bool, talked: bool) -> Conversation {
     let nothing = r#"{"mutations": [], "signals": []}"#;
     Conversation::from_json(&format!(
-        r##"{{"schemaVersion": 5, "id": "1", "title": "", "identifier": "gate", "subtitle": "", "startNodeId": "gate",
+        r##"{{"schemaVersion": 6, "id": "1", "title": "", "identifier": "gate", "subtitle": "", "startNodeId": "gate",
             "stateVariables": [{{"id": "2", "name": "talked", "type": "boolean", "scope": "global", "defaultValue": {talked}}}],
-            "voices": [{{"id": "3", "name": "Logic", "identifier": "logic", "color": "#ffffff"}}],
+            "voices": [{{"id": "3", "name": "Reasoning", "identifier": "reasoning", "color": "#ffffff"}}],
             "nodes": [
                 {{"id": "gate", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, "options": [
                     {{"id": "leave", "text": "", "targetId": null, "mutations": [], "signals": []}},

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Conversation, Mutation, Passage, ResponseOption, Scope, Signal, Check, StateVariable, Value, Voice};
+use crate::{Alternate, Condition, Conversation, Mutation, Passage, ResponseOption, Scope, Signal, Check, StateVariable, Value, Voice};
 
 /// The Voices and State Variables that Conversations share.
 #[derive(Clone, Debug, Default)]
@@ -172,8 +172,13 @@ pub struct Visit {
     pub passage_id: String,
     /// Nothing is left to attempt before the game gets it.
     pub arrived: bool,
+    /// Once it has: the Alternate that it arrived with, by id. None for the Passage's own text. It
+    /// stays the same until the next visit, whatever changes.
+    pub alternate: Option<String>,
     /// Until it has: the Passage that arrived before it, if one did.
     pub before: Option<String>,
+    /// What that one arrived with.
+    pub before_alternate: Option<String>,
     /// The Checks that led from there to here, in order. That can be an Active one, and then the
     /// own ones of Passages, of which all but the last failed.
     pub led_here: Vec<CheckResult>,
@@ -250,11 +255,31 @@ impl Place {
 
 impl Visit {
     fn leading_to(&self, target_id: Option<&str>, led_here: Vec<CheckResult>) -> Place {
-        let before = if self.arrived { Some(self.passage_id.clone()) } else { self.before.clone() };
+        let (before, before_alternate) = if self.arrived {
+            (Some(self.passage_id.clone()), self.alternate.clone())
+        } else {
+            (self.before.clone(), self.before_alternate.clone())
+        };
         target_id.map_or(Place::End(Detours::default()), |id| {
-            Place::Passage(Visit { passage_id: id.to_string(), before, led_here, ..Visit::default() })
+            Place::Passage(Visit { passage_id: id.to_string(), before, before_alternate, led_here, ..Visit::default() })
         })
     }
+}
+
+/// Where a Conversation starts: with the first Opening that can be used, or else at its Entry Point. To
+/// be done after `Values::start`. What changes later doesn't change how it began.
+pub fn begin(conversation: &Conversation, game: &Game, values: &Values) -> Place {
+    let opening = conversation.openings.iter().find_map(|opening| {
+        let target_id = opening.target_id.as_deref().filter(|id| conversation.passage(id).is_some())?;
+        applies(&opening.condition, conversation, game, values).then_some(target_id)
+    });
+    Place::toward(opening.unwrap_or(&conversation.start_node_id))
+}
+
+/// Whether an Opening or an Alternate does. One without a Condition isn't finished, as it would leave
+/// nothing for what comes after it.
+fn applies(condition: &Option<Condition>, conversation: &Conversation, game: &Game, values: &Values) -> bool {
+    condition.as_ref().is_some_and(|condition| condition.is_met(conversation, game, values))
 }
 
 /// How one of these Checks went, if it's among them.
@@ -309,7 +334,12 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
         });
         match due {
             Some(check) => visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false }),
-            None => (visit.arrived, visit.before) = (true, None),
+            None if visit.arrived => {}
+            None => {
+                let alternate = passage.alternates.iter().find(|each| applies(&each.condition, conversation, game, values));
+                visit.alternate = alternate.map(|alternate| alternate.id.clone());
+                (visit.arrived, visit.before, visit.before_alternate) = (true, None, None);
+            }
         }
         return Place::Passage(visit);
     }
@@ -365,21 +395,34 @@ pub struct Look<'a> {
     pub standing: Standing,
     /// None when it doesn't exist, and while a Check comes before the first one.
     pub passage: Option<&'a Passage>,
+    /// The one that the Passage arrived with. None when that's its own text, also because the Alternate
+    /// was deleted since.
+    pub alternate: Option<&'a Alternate>,
     /// None while it waits.
     pub choices: Vec<Choice<'a>>,
     /// Only while it waits.
     pub asked: Option<Asked<'a>>,
 }
 
+impl<'a> Look<'a> {
+    /// The line that the player gets.
+    pub fn text(&self) -> Option<&'a str> {
+        Some(self.alternate.map_or(&self.passage?.text, |alternate| &alternate.text))
+    }
+}
+
 /// How a Conversation stands. It may have changed since it got to this place, as in a saved game, so
 /// that has to be settled first.
 pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, values: &Values) -> Look<'a> {
-    let nowhere = |standing| Look { standing, passage: None, choices: vec![], asked: None };
+    let nowhere = |standing| Look { standing, passage: None, alternate: None, choices: vec![], asked: None };
     let Place::Passage(visit) = place else { return nowhere(Standing::Ended) };
     let Some(passage) = conversation.passage(&visit.passage_id) else { return nowhere(Standing::Missing) };
+    let alternate = |of: &'a Passage, id: &Option<String>| of.alternates.iter().find(|each| Some(&each.id) == id.as_ref());
     if let Some(asked) = asked(passage, visit, game) {
         let shown = place.passage_id().and_then(|id| conversation.passage(id));
-        return Look { standing: Standing::Waiting, passage: shown, choices: vec![], asked: Some(asked) };
+        let arrived_with = if visit.arrived { &visit.alternate } else { &visit.before_alternate };
+        let alternate = shown.and_then(|shown| alternate(shown, arrived_with));
+        return Look { standing: Standing::Waiting, passage: shown, alternate, choices: vec![], asked: Some(asked) };
     }
     let choices: Vec<Choice> = passage.options.iter().map(|option| choice(option, visit, conversation, game, values)).collect();
     let standing = if choices.is_empty() {
@@ -389,7 +432,7 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
     } else {
         Standing::Stuck
     };
-    Look { standing, passage: Some(passage), choices, asked: None }
+    Look { standing, passage: Some(passage), alternate: alternate(passage, &visit.alternate), choices, asked: None }
 }
 
 /// None when it doesn't wait, and when the game can't be asked anymore because a writer deleted the

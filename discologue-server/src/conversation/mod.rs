@@ -5,6 +5,7 @@
 //! should look one up by itself, and nothing outside can.
 
 mod access;
+mod alternate;
 mod copy;
 mod edit;
 mod passage;
@@ -21,4 +22,4 @@ pub use copy::{ConversationContent, conversations_of_team, copy_of, find_copy, k
 pub(crate) use passage::{Passage, passage as PassageTable};
 
 #[cfg(test)]
-pub use {edit::*, passage::*, passage_option::*, scene::*, sharing::*, check::*, text::*};
+pub use {alternate::*, edit::*, passage::*, passage_option::*, scene::*, sharing::*, check::*, text::*};

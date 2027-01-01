@@ -290,6 +290,10 @@ fn damaged(content: &ConversationContent) -> Option<String> {
         let option = content.options.iter().find(|option| option.damaged)?;
         Some(format!("a Response Option in \"{}\"", title(option.passage_id)))
     })
+    .or_else(|| {
+        let passage = content.passages.iter().find(|each| each.alternates.iter().flatten().any(|alternate| alternate.damaged))?;
+        Some(format!("an Alternate of \"{}\"", passage.title))
+    })
 }
 
 type Voices = (Vec<discologue_rules::Voice>, BTreeMap<String, Vec<u8>>);

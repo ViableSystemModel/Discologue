@@ -17,6 +17,37 @@ export const Access = __t.enum("Access", {
 });
 export type Access = __Infer<typeof Access>;
 
+// The tagged union or sum type for the algebraic type `AlternateChange`.
+export const AlternateChange = __t.enum("AlternateChange", {
+  Create: __t.u64(),
+  Delete: __t.unit(),
+  Restore: __t.unit(),
+  Place: __t.f64(),
+  get Condition() {
+    return __t.option(Condition);
+  },
+  Text: __t.byteArray(),
+});
+export type AlternateChange = __Infer<typeof AlternateChange>;
+
+export const AlternateCopy = __t.object("AlternateCopy", {
+  passageAlternateId: __t.u64(),
+  get condition() {
+    return __t.option(Condition);
+  },
+  text: __t.string(),
+  damaged: __t.bool(),
+});
+export type AlternateCopy = __Infer<typeof AlternateCopy>;
+
+export const AlternateEdit = __t.object("AlternateEdit", {
+  passageAlternateId: __t.u64(),
+  get change() {
+    return AlternateChange;
+  },
+});
+export type AlternateEdit = __Infer<typeof AlternateEdit>;
+
 export const Check = __t.object("Check", {
   checkId: __t.u64(),
   passageId: __t.u64(),
@@ -229,6 +260,12 @@ export const Conversation = __t.object("Conversation", {
   get identified() {
     return __t.option(UserEditEvent);
   },
+  get openings() {
+    return __t.option(__t.array(Opening));
+  },
+  get startPosition() {
+    return __t.option(Position);
+  },
 });
 export type Conversation = __Infer<typeof Conversation>;
 
@@ -259,6 +296,9 @@ export const ConversationCopy = __t.object("ConversationCopy", {
   identifier: __t.string(),
   entryPoint: __t.u64(),
   changedAt: __t.timestamp(),
+  get openings() {
+    return __t.option(__t.array(Opening));
+  },
 });
 export type ConversationCopy = __Infer<typeof ConversationCopy>;
 
@@ -317,6 +357,15 @@ export const Edit = __t.enum("Edit", {
   },
   get Check() {
     return CheckEdit;
+  },
+  get SetOpenings() {
+    return __t.array(Opening);
+  },
+  get SetStartPosition() {
+    return __t.option(Position);
+  },
+  get Alternate() {
+    return AlternateEdit;
   },
 });
 export type Edit = __Infer<typeof Edit>;
@@ -414,6 +463,12 @@ export const MyConversation = __t.object("MyConversation", {
   name: __t.string(),
   identifier: __t.string(),
   entryPoint: __t.u64(),
+  get openings() {
+    return __t.array(Opening);
+  },
+  get startPosition() {
+    return __t.option(Position);
+  },
   userId: __t.u64(),
   get access() {
     return Access;
@@ -510,6 +565,15 @@ export const MyTeamRelease = __t.object("MyTeamRelease", {
 });
 export type MyTeamRelease = __Infer<typeof MyTeamRelease>;
 
+export const Opening = __t.object("Opening", {
+  id: __t.string(),
+  get condition() {
+    return __t.option(Condition);
+  },
+  targetPassageId: __t.option(__t.u64()),
+});
+export type Opening = __Infer<typeof Opening>;
+
 export const Passage = __t.object("Passage", {
   passageId: __t.u64(),
   conversationId: __t.u64(),
@@ -528,6 +592,25 @@ export const Passage = __t.object("Passage", {
   },
 });
 export type Passage = __Infer<typeof Passage>;
+
+export const PassageAlternate = __t.object("PassageAlternate", {
+  passageAlternateId: __t.u64(),
+  passageId: __t.u64(),
+  place: __t.f64(),
+  get condition() {
+    return __t.option(Condition);
+  },
+  get created() {
+    return UserEditEvent;
+  },
+  get updated() {
+    return __t.option(UserEditEvent);
+  },
+  get deleted() {
+    return __t.option(UserEditEvent);
+  },
+});
+export type PassageAlternate = __Infer<typeof PassageAlternate>;
 
 // The tagged union or sum type for the algebraic type `PassageChange`.
 export const PassageChange = __t.enum("PassageChange", {
@@ -554,6 +637,9 @@ export const PassageCopy = __t.object("PassageCopy", {
   createdAt: __t.timestamp(),
   text: __t.string(),
   damaged: __t.bool(),
+  get alternates() {
+    return __t.option(__t.array(AlternateCopy));
+  },
 });
 export type PassageCopy = __Infer<typeof PassageCopy>;
 
@@ -620,6 +706,7 @@ export const PassageText = __t.object("PassageText", {
   updateId: __t.u64(),
   passageId: __t.u64(),
   passageOptionId: __t.option(__t.u64()),
+  passageAlternateId: __t.option(__t.u64()),
   update: __t.byteArray(),
 });
 export type PassageText = __Infer<typeof PassageText>;
@@ -632,6 +719,7 @@ export const PassageTextUpdate = __t.object("PassageTextUpdate", {
   get created() {
     return UserEditEvent;
   },
+  passageAlternateId: __t.option(__t.u64()),
 });
 export type PassageTextUpdate = __Infer<typeof PassageTextUpdate>;
 
@@ -676,6 +764,7 @@ export const PresenceSubject = __t.enum("PresenceSubject", {
   Passage: __t.u64(),
   Voice: __t.u64(),
   StateVariable: __t.u64(),
+  Conversation: __t.u64(),
 });
 export type PresenceSubject = __Infer<typeof PresenceSubject>;
 

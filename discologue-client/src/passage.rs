@@ -7,7 +7,7 @@ use crate::conversation::FOLDER;
 use crate::run::DiscoRun;
 
 /// What the game shows while a Conversation is paused. It doesn't change: when its Response Options
-/// do, the game gets another one.
+/// do, the game gets another one. Its text stays the same until the player gets here again.
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
 pub struct DiscoPassage {
@@ -19,6 +19,7 @@ pub struct DiscoPassage {
     /// Null when the writer hasn't picked one.
     #[var(no_set)]
     voice: Option<Gd<DiscoVoice>>,
+    /// That of the Alternate whose Condition was met when it arrived, if it has one.
     #[var(no_set)]
     text: GString,
     /// The Checks that led here from the Passage before, in order, with how they went. Those are
@@ -58,7 +59,7 @@ impl DiscoPassage {
             id: passage.id.as_str().into(),
             title: passage.title.as_str().into(),
             voice: passage.voice_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
-            text: passage.text.as_str().into(),
+            text: look.text().unwrap_or_default().into(),
             checks,
             options: options(false),
             hidden_options: options(true),
@@ -68,8 +69,9 @@ impl DiscoPassage {
         })
     }
 
-    pub fn offers_the_same_as(&self, other: &Self) -> bool {
-        self.availability == other.availability
+    pub fn is_the_same_as(&self, other: &Self) -> bool {
+        // Until it has arrived, it can still get another Alternate.
+        self.availability == other.availability && self.text == other.text
     }
 }
 

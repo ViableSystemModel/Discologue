@@ -1,4 +1,5 @@
 import {
+  type Alternate,
   type ConditionExpr,
   type ConversationGraph,
   type Outcome,
@@ -21,7 +22,7 @@ import type { Module, Obstacle, Seen, Step } from "./module";
 
 /** Everything the rules need to know about a Conversation. */
 export type Script = Pick<ConversationGraph, "startNodeId" | "nodes" | "voices" | "stateVariables">
-  & Partial<Pick<ConversationGraph, "deletedChecks">>;
+  & Partial<Pick<ConversationGraph, "openings" | "deletedChecks">>;
 
 /** Values by State Variable id. */
 export type Values = Readonly<Record<string, StateValue>>;
@@ -32,7 +33,7 @@ export type Results = Readonly<Record<string, boolean>>;
 export type CheckResult = { checkId: string; succeeded: boolean };
 
 export type Spot =
-  /** It follows the Entry Point when someone changes that. */
+  /** It follows how the Conversation begins when someone changes that. */
   | { kind: "start" }
   | Place;
 
@@ -44,8 +45,12 @@ export type Visit = {
   passageId: string;
   /** Nothing is left to attempt before the game gets it. */
   arrived: boolean;
+  /** Once it has: the Alternate that it arrived with. Null for the Passage's own text. */
+  alternate: string | null;
   /** Until it has: the Passage that arrived before it, if one did. */
   before: string | null;
+  /** What that one arrived with. */
+  beforeAlternate: string | null;
   /**
    * The Checks that led from there to here, in order. That can be an Active one, and then the
    * own ones of Passages, of which all but the last failed.
@@ -61,7 +66,10 @@ export type Visit = {
 
 /** On the way to a Passage, without anything having led there. */
 export const toward = (passageId: string): Visit =>
-  ({ kind: "passage", passageId, arrived: false, before: null, ledHere: [], tried: [], asks: null, skipped: [] });
+  ({
+    kind: "passage", passageId, arrived: false, alternate: null, before: null, beforeAlternate: null,
+    ledHere: [], tried: [], asks: null, skipped: [],
+  });
 
 export type EmittedSignal = {
   /** Counts up. */
@@ -185,6 +193,10 @@ export type Look = {
    */
   passageId: string | null;
   passage?: PassageNode;
+  /** The one that the Passage has instead of its own text. */
+  alternate?: Alternate;
+  /** What the Passage says. */
+  text: string;
   /** None while waiting. */
   choices: ReadonlyArray<Choice>;
   /** Only while waiting. */
@@ -209,7 +221,8 @@ const OBSTACLES: Record<Exclude<Obstacle, "condition">, string> = {
   locked: "its Check is locked",
 };
 
-const placeOf = (play: Playthrough, script: Script): Place => (play.at.kind === "start" ? toward(script.startNodeId) : play.at);
+/** Null for where the Conversation begins, which the rules decide. */
+const placeOf = ({ at }: Playthrough): Place | null => (at.kind === "start" ? null : at);
 
 const passageIn = (script: Script, id: string | null) => script.nodes.find((node) => node.id === id);
 
@@ -218,15 +231,18 @@ export type Rules = ReturnType<typeof createRules>;
 export function createRules(module: Module["Service"]) {
   /** How a playthrough stands, given how the Conversation is now. It has a value for every State Variable that isn't deleted. */
   function look(play: Playthrough, script: Script): Look {
-    const seen = module.look(script, placeOf(play, script), play);
-    const { at, standing, passageId, values } = seen;
+    const seen = module.look(script, placeOf(play), play);
+    const { at, standing, passageId, alternateId, values } = seen;
     const { results, locked } = play;
     const state: State = { values, results, locked };
     const passage = passageIn(script, passageId);
+    const alternate = passage?.alternates?.find(({ id }) => id === alternateId);
     return {
       standing,
       passageId,
       passage,
+      alternate,
+      text: (alternate ?? passage)?.text ?? "",
       choices: choicesOf(seen, passage, script, state),
       asked: askedIn(seen, script),
       skipped: at.skipped,
@@ -237,11 +253,11 @@ export function createRules(module: Module["Service"]) {
 
   /** Undefined when it can't be done. */
   function change(play: Playthrough, script: Script, step: Step): Playthrough | undefined {
-    const took = module.take(script, placeOf(play, script), play, step);
+    const took = module.take(script, placeOf(play), play, step);
     if ("refused" in took) return undefined;
     const next = { ...play, ...took.state };
-    // For as long as it still begins the same way, it can follow the Entry Point.
-    const follows = play.at.kind === "start" && same(module.look(script, placeOf(play, script), next).at, took.at);
+    // For as long as it still begins the same way, it can follow edits to that.
+    const follows = play.at.kind === "start" && same(module.look(script, placeOf(play), next).at, took.at);
     return follows ? next : { ...next, at: took.at };
   }
 
@@ -253,7 +269,7 @@ export function createRules(module: Module["Service"]) {
     now: number,
     beat: Omit<ChoiceBeat, "emitted" | "before"> | Omit<CheckBeat, "emitted" | "before">,
   ): Playthrough {
-    const took = module.take(script, placeOf(play, script), play, step);
+    const took = module.take(script, placeOf(play), play, step);
     if ("refused" in took) throw new Error(`The rules refused what they said was possible: ${took.refused}`);
     const { path, ...before } = play;
     const lastSignal = play.signals[0]?.id ?? 0;
@@ -293,7 +309,7 @@ export function createRules(module: Module["Service"]) {
      * waits.
      */
     choose(play: Playthrough, script: Script, optionId: string, now: number): Playthrough | Refusal {
-      const { standing, passage, choices } = look(play, script);
+      const { standing, passage, text, choices } = look(play, script);
       if (standing === "waiting") return { refused: "waiting" };
       const choice = choices.find(({ option }) => option.id === optionId);
       if (!passage || !choice) return { refused: "absent" };
@@ -307,7 +323,7 @@ export function createRules(module: Module["Service"]) {
         optionId,
         voiceName: voice?.name,
         voiceColor: voice?.color,
-        text: passage.text,
+        text,
         chosenText: option.text,
       });
     },

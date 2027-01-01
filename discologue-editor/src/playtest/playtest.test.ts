@@ -352,6 +352,20 @@ describe("the playtest", () => {
       expect(look(play, { ...script, startNodeId: "b" }).passageId).toBe("b");
     });
 
+    it("begins with the first Opening whose Condition is met, until something changes", () => {
+      const openings = [{ id: "trusted", condition: { kind: "compare" as const, variableId: "1", op: "gt" as const, value: 3 }, targetId: "b" }];
+      const play = runtime.play((playtest) => playtest.restart);
+      expect(look(play, { ...script, openings }).passageId).toBe("a");
+      const sooner = [{ ...openings[0], condition: { ...openings[0].condition, value: 0 } }];
+      expect(look(play, { ...script, openings: sooner }).passageId).toBe("b");
+
+      // Values that change later don't move the player, but decide how it begins the next time.
+      const changed = Result.getOrThrow(runtime.tryPlay((playtest) => playtest.setValue({ ...script, openings }, "1", 5)));
+      expect(look(changed, { ...script, openings }).passageId).toBe("a");
+      const again = runtime.play((playtest) => playtest.startAgain({ ...script, openings }));
+      expect(look(again, { ...script, openings }).passageId).toBe("b");
+    });
+
     it("says so when the current Passage is deleted, and can still go back", () => {
       const play = choose("to-b");
       const without = withNodes((nodes) => nodes.filter(({ id }) => id !== "b"));

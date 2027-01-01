@@ -6,8 +6,10 @@ import { PresenceField } from "./PresenceField";
 
 interface PassageSelectProps {
   graph: ConversationGraph;
-  /** The Passage that the link is in. */
-  from: string;
+  /** The Passage that the link is in, if it's in one. */
+  from?: string;
+  /** When it can't end the Conversation, as it hasn't begun yet. */
+  mustLead?: boolean;
   /** For screen readers. */
   label: string;
   /** Null when it ends the Conversation. Undefined when someone still has to choose. */
@@ -22,7 +24,7 @@ interface PassageSelectProps {
 /** Stands for ending the Conversation, as no Passage has this id. */
 const END = "end";
 
-/** Where a Response Option or an outcome of its Check leads. */
+/** Where a Response Option, an outcome of its Check, or the start of a Conversation leads. */
 export function PassageSelect(props: PassageSelectProps) {
   return (
     <div class="flex items-center gap-2">
@@ -42,9 +44,11 @@ export function PassageSelect(props: PassageSelectProps) {
           <Show when={props.value === undefined}>
             <option value="" selected disabled>— Choose where this leads —</option>
           </Show>
-          <option value={END} selected={props.value === null}>
-            — None (end conversation) —
-          </option>
+          <Show when={!props.mustLead}>
+            <option value={END} selected={props.value === null}>
+              — None (end conversation) —
+            </option>
+          </Show>
           <Show when={props.graph.deletedPassages.find((passage) => passage.id === props.value)}>
             {(target) => (
               <option value={target().id} selected>

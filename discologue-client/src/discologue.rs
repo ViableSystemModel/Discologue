@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use discologue_rules::{Attempt, CheckResult, Conversation, Game, Place, Value, Values, Visit};
+use discologue_rules::{Attempt, CheckResult, Conversation, Game, Place, Value, Values, Visit, begin};
 use godot::global::{push_error, push_warning};
 use godot::prelude::*;
 
@@ -69,8 +69,8 @@ impl Discologue {
     #[signal]
     pub fn value_changed(state_variable: GString, value: Variant);
 
-    /// Starts a Conversation at its Entry Point. Several can go on at once, but the same one can't
-    /// twice, and gives null.
+    /// Starts a Conversation, with the first Opening whose Condition is met now, or else at its Entry
+    /// Point. Several can go on at once, but the same one can't twice, and gives null.
     #[func(gd_self)]
     pub fn start(mut this: Gd<Self>, conversation: Option<Gd<DiscoConversation>>) -> Option<Gd<DiscoRun>> {
         let Some(conversation) = conversation else {
@@ -98,7 +98,7 @@ impl Discologue {
         if is_going_on(&this) {
             return None;
         }
-        let at = Place::toward(&content.start_node_id);
+        let at = this.bind_mut().with_values(|game, values| begin(&content, game, values));
         Some(Self::begin(&mut this, conversation, content, at, false))
     }
 
@@ -484,8 +484,11 @@ fn save_place(place: &Place) -> Option<VarDictionary> {
     if !visit.arrived {
         saved.set("on_the_way", true);
     }
-    if let Some(before) = &visit.before {
-        saved.set("before", before.as_str());
+    let ids = [("alternate", &visit.alternate), ("before", &visit.before), ("before_alternate", &visit.before_alternate)];
+    for (name, id) in ids {
+        if let Some(id) = id {
+            saved.set(name, id.as_str());
+        }
     }
     for (name, results) in [("led_here", &visit.led_here), ("tried", &visit.tried)] {
         if !results.is_empty() {
@@ -552,7 +555,9 @@ fn parse_place(saved: &Variant) -> Option<Visit> {
     Some(Visit {
         passage_id: id("passage")?,
         arrived: !flag("on_the_way")?,
+        alternate: id("alternate"),
         before: id("before"),
+        before_alternate: id("before_alternate"),
         led_here: results("led_here")?,
         tried: results("tried")?,
         asks: id("waits_for").map(|check_id| Attempt { check_id, chosen }),

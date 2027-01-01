@@ -12,6 +12,8 @@ pub enum PresenceSubject {
     Voice(u64),
 
     StateVariable(u64),
+
+    Conversation(u64),
 }
 
 impl __sdk::InModule for PresenceSubject {

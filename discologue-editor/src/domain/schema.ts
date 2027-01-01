@@ -113,12 +113,24 @@ export const PositionSchema = Schema.Struct({
 });
 export type Position = typeof PositionSchema.Type;
 
+/** Another version of a Passage's line. Of those whose Condition is met, the player gets the first. */
+export const AlternateSchema = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  /** Missing while unfinished. It's passed over then. */
+  condition: Schema.optional(ConditionExprSchema),
+});
+export type Alternate = typeof AlternateSchema.Type;
+
 export const PassageNodeSchema = Schema.Struct({
   id: Schema.String,
   title: Schema.String,
   /** Null until someone picks a Voice. */
   voiceId: Schema.NullOr(Schema.String),
+  /** For when none of its Alternates can be used. */
   text: Schema.String,
+  /** In the order they're tried. Missing when there are none. */
+  alternates: Schema.optional(Schema.Array(AlternateSchema)),
   position: PositionSchema,
   /** A Passive one, attempted before the Passage arrives. Success shows it. */
   check: Schema.optional(CheckSchema),
@@ -139,16 +151,37 @@ export const effectsOf = ({ check, ...own }: Partial<Outcome> & { check?: Check 
   ...(check ? [check.success, check.failure] : []),
 ];
 
+/** A way for a Conversation to begin that isn't its Entry Point. The first that can be used is. */
+export const OpeningSchema = Schema.Struct({
+  id: Schema.String,
+  /** Missing while unfinished. It's passed over then, as it is without somewhere to go. */
+  condition: Schema.optional(ConditionExprSchema),
+  targetId: Schema.NullOr(Schema.String),
+});
+export type Opening = typeof OpeningSchema.Type;
+
+/** What the start of a Conversation goes by where Passages go by their id. None can have this one. */
+export const START_ID = "conversation-start";
+/** What its Entry Point goes by where Openings go by their id, as it's for when none of them can be used. */
+export const OTHERWISE = "otherwise";
+
+/** Where a Conversation may begin: its Entry Point, and where its finished Openings lead. */
+export const beginningsOf = ({ startNodeId, openings = [] }: Pick<ExportedGraph, "startNodeId" | "openings">): string[] =>
+  [startNodeId, ...openings.flatMap(({ condition, targetId }) => (condition && targetId !== null ? [targetId] : []))];
+
 /** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(5),
+  schemaVersion: Schema.Literal(6),
   /** Stays the same whatever changes, for saved games. */
   id: Schema.String,
   title: Schema.String,
   /** What game code calls the Conversation. Unique within the Game. */
   identifier: Schema.String,
   subtitle: Schema.String,
+  /** The Entry Point, for when no Opening can be used. */
   startNodeId: Schema.String,
+  /** In the order they're tried. Missing when there are none. */
+  openings: Schema.optional(Schema.Array(OpeningSchema)),
   stateVariables: Schema.Array(StateVariableSchema),
   voices: Schema.Array(VoiceSchema),
   nodes: Schema.Array(PassageNodeSchema),
@@ -167,31 +200,36 @@ export type DeletedPassage = {
 export type DeletedCheck = Pick<Check, "id" | "name">;
 
 /** One of which part can't be read. It counts as repaired once someone edits it. */
-export type DamagedText = { readonly of: "passage" | "option"; readonly id: string };
+export type DamagedText = { readonly of: "passage" | "option" | "alternate"; readonly id: string };
 export const DAMAGED_TEXT_HINT = "is damaged and can’t be shown. Once someone edits it, it counts as repaired.";
 
 export interface ConversationGraph extends ExportedGraph {
+  /** Where its start is on the canvas. Missing until someone moves it, and it's beside the Entry Point until then. */
+  readonly startPosition?: Position;
   readonly deletedPassages: ReadonlyArray<DeletedPassage>;
   readonly deletedChecks: ReadonlyArray<DeletedCheck>;
   readonly damagedTexts: ReadonlyArray<DamagedText>;
 }
 
 /** What the person can change about a Conversation itself, and undo. */
-export type Scene = Pick<ConversationGraph, "title" | "startNodeId" | "nodes" | "deletedPassages" | "deletedChecks" | "damagedTexts">;
+export type Scene = Pick<ConversationGraph, "title" | "startNodeId" | "openings" | "startPosition" | "nodes" | "deletedPassages" | "deletedChecks" | "damagedTexts">;
 
 /** The server refuses longer names, titles, tags and values. */
 export const MAX_LABEL_LENGTH = 200;
-/** The longest text of a Passage or Response Option. */
+/** The longest text of a Passage, Response Option or Alternate. */
 export const MAX_TEXT_LENGTH = 20_000;
 
 /** What a Conversation shares with others in its Game, or has beside its Passages. */
 export type Definitions = Pick<ConversationGraph, "voices" | "stateVariables">;
 
 /** Leaves out the rest of the Game's Voices and State Variables, which this Conversation doesn't use. */
-export function conversationForExport({ deletedPassages: _, deletedChecks: __, damagedTexts: ___, ...graph }: ConversationGraph): ExportedGraph {
+export function conversationForExport(
+  { deletedPassages: _, deletedChecks: __, damagedTexts: ___, startPosition: ____, ...graph }: ConversationGraph,
+): ExportedGraph {
   const options = graph.nodes.flatMap((node) => node.options);
   const usedVariables = new Set([
-    ...options.flatMap((option) => conditionVariableIds(option.condition)),
+    ...[...options, ...graph.openings ?? [], ...graph.nodes.flatMap((node) => node.alternates ?? [])]
+      .flatMap(({ condition }) => conditionVariableIds(condition)),
     ...[...graph.nodes.map(({ check }) => ({ check })), ...options]
       .flatMap(effectsOf).flatMap(({ mutations }) => mutations.map((mutation) => ("checkId" in mutation ? null : mutation.variableId))),
   ]);
@@ -278,7 +316,7 @@ export const STATE_TYPE_META: Record<
 };
 
 /**
- * For a new Passage or Response Option. The server keeps it, so that it can be linked and edited
+ * For a new Passage, Response Option or Alternate. The server keeps it, so that it can be linked and edited
  * before the server has it. Within 63 bits, so that Godot can hold it too.
  */
 export function newStoredId(): string {

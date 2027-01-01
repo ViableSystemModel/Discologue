@@ -15,7 +15,7 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 const { answer, choose, look, setLocked } = await loadRules();
 
 const nothing = { mutations: [], signals: [] };
-const voices = [{ id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" }];
+const voices = [{ id: "v", name: "Reasoning", identifier: "reasoning", color: "#5cb0d6" }];
 const at = { voiceId: null, text: "", position: { x: 0, y: 0 } };
 
 it("says how a Check went as the button says", () => {
@@ -131,11 +131,42 @@ it("shows which Checks are locked, and unlocks and locks them", () => {
   expect(button("Unlock the Check sway")).toBeUndefined();
 
   press("1 locked");
-  expect(text()).toContain("Logic · not attempted");
+  expect(text()).toContain("Reasoning · not attempted");
   expect(["enter", "sway"].map((name) => button(`Check Lock of ${name}`).getAttribute("aria-pressed"))).toEqual(["true", "false"]);
   press("Check Lock of sway");
   press("Check Lock of enter");
   expect(play().locked).toEqual(["sway"]);
   expect(text()).toContain("Locked: its Check is locked");
   stop();
+});
+
+it("shows the Alternate that a Passage arrived with, here and in the transcript", () => {
+  const graph: ConversationGraph = {
+    ...EMPTY_GRAPH, startNodeId: "a", voices,
+    stateVariables: [{ id: "1", name: "met", type: "boolean", scope: "global", defaultValue: true }],
+    nodes: [{
+      id: "a", title: "Hub", ...at, text: "Who are you?", options: [{ id: "o", text: "Wait", targetId: "a", ...nothing }],
+      alternates: [
+        { id: "1", text: "Unfinished" },
+        { id: "2", text: "You again.", condition: { kind: "compare", variableId: "1", op: "eq", value: true } },
+      ],
+    }],
+  };
+  const shown = (play: Playthrough) => {
+    const stop = render(() => (
+      <PlaytestPanel
+        graph={graph} path={play.path} now={look(play, graph)} bindings={DEFAULT_BINDINGS}
+        onChoose={() => {}} onAnswer={() => {}} onSetLocked={() => {}} onGoBackTo={() => {}} onJump={() => {}} onAction={() => {}}
+      />
+    ), document.body);
+    flush();
+    const now = document.querySelector("[data-testid=playtest-now]")!.textContent!;
+    const all = document.body.textContent!;
+    stop();
+    return { now, all };
+  };
+  expect(shown(BEGINNING).now).toContain("Alternate 2You again.");
+  const { all } = shown(choose(BEGINNING, graph, "o", 0) as Playthrough);
+  expect(all.match(/You again\./g)).toHaveLength(2);
+  expect(all).not.toContain("Who are you?");
 });

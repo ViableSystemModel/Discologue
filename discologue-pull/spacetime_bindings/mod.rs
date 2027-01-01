@@ -8,6 +8,9 @@ use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
 pub mod accept_team_invite_reducer;
 pub mod access_type;
+pub mod alternate_change_type;
+pub mod alternate_copy_type;
+pub mod alternate_edit_type;
 pub mod check_change_type;
 pub mod check_copy_type;
 pub mod check_edit_type;
@@ -28,6 +31,7 @@ pub mod conversation_content_type;
 pub mod conversation_copy_type;
 pub mod conversation_editor_type;
 pub mod conversation_editors_table;
+pub mod conversation_passage_alternates_table;
 pub mod conversation_passage_options_table;
 pub mod conversation_passages_table;
 pub mod conversation_presence_table;
@@ -78,6 +82,8 @@ pub mod my_team_member_type;
 pub mod my_team_release_type;
 pub mod my_team_type;
 pub mod open_conversation_table;
+pub mod opening_type;
+pub mod passage_alternate_type;
 pub mod passage_change_type;
 pub mod passage_copy_type;
 pub mod passage_edit_type;
@@ -141,6 +147,9 @@ pub mod voice_type;
 
 pub use accept_team_invite_reducer::accept_team_invite;
 pub use access_type::Access;
+pub use alternate_change_type::AlternateChange;
+pub use alternate_copy_type::AlternateCopy;
+pub use alternate_edit_type::AlternateEdit;
 pub use check_change_type::CheckChange;
 pub use check_copy_type::CheckCopy;
 pub use check_edit_type::CheckEdit;
@@ -161,6 +170,7 @@ pub use conversation_content_type::ConversationContent;
 pub use conversation_copy_type::ConversationCopy;
 pub use conversation_editor_type::ConversationEditor;
 pub use conversation_editors_table::*;
+pub use conversation_passage_alternates_table::*;
 pub use conversation_passage_options_table::*;
 pub use conversation_passages_table::*;
 pub use conversation_presence_table::*;
@@ -211,6 +221,8 @@ pub use my_team_member_type::MyTeamMember;
 pub use my_team_release_type::MyTeamRelease;
 pub use my_team_type::MyTeam;
 pub use open_conversation_table::*;
+pub use opening_type::Opening;
+pub use passage_alternate_type::PassageAlternate;
 pub use passage_change_type::PassageChange;
 pub use passage_copy_type::PassageCopy;
 pub use passage_edit_type::PassageEdit;
@@ -693,6 +705,7 @@ pub struct DbUpdate {
     conversation_checks: __sdk::TableUpdate<Check>,
     conversation_content: __sdk::TableUpdate<ConversationContent>,
     conversation_editors: __sdk::TableUpdate<ConversationEditor>,
+    conversation_passage_alternates: __sdk::TableUpdate<PassageAlternate>,
     conversation_passage_options: __sdk::TableUpdate<PassageOption>,
     conversation_passages: __sdk::TableUpdate<Passage>,
     conversation_presence: __sdk::TableUpdate<ConversationPresence>,
@@ -729,6 +742,11 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "conversation_editors" => db_update.conversation_editors.append(
                     conversation_editors_table::parse_table_update(table_update)?,
                 ),
+                "conversation_passage_alternates" => {
+                    db_update.conversation_passage_alternates.append(
+                        conversation_passage_alternates_table::parse_table_update(table_update)?,
+                    )
+                }
                 "conversation_passage_options" => db_update.conversation_passage_options.append(
                     conversation_passage_options_table::parse_table_update(table_update)?,
                 ),
@@ -822,6 +840,10 @@ impl __sdk::DbUpdate for DbUpdate {
             "conversation_editors",
             &self.conversation_editors,
         );
+        diff.conversation_passage_alternates = cache.apply_diff_to_table::<PassageAlternate>(
+            "conversation_passage_alternates",
+            &self.conversation_passage_alternates,
+        );
         diff.conversation_passage_options = cache.apply_diff_to_table::<PassageOption>(
             "conversation_passage_options",
             &self.conversation_passage_options,
@@ -896,6 +918,9 @@ impl __sdk::DbUpdate for DbUpdate {
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_editors" => db_update
                     .conversation_editors
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "conversation_passage_alternates" => db_update
+                    .conversation_passage_alternates
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_passage_options" => db_update
                     .conversation_passage_options
@@ -976,6 +1001,9 @@ impl __sdk::DbUpdate for DbUpdate {
                 "conversation_editors" => db_update
                     .conversation_editors
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "conversation_passage_alternates" => db_update
+                    .conversation_passage_alternates
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "conversation_passage_options" => db_update
                     .conversation_passage_options
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
@@ -1051,6 +1079,7 @@ pub struct AppliedDiff<'r> {
     conversation_checks: __sdk::TableAppliedDiff<'r, Check>,
     conversation_content: __sdk::TableAppliedDiff<'r, ConversationContent>,
     conversation_editors: __sdk::TableAppliedDiff<'r, ConversationEditor>,
+    conversation_passage_alternates: __sdk::TableAppliedDiff<'r, PassageAlternate>,
     conversation_passage_options: __sdk::TableAppliedDiff<'r, PassageOption>,
     conversation_passages: __sdk::TableAppliedDiff<'r, Passage>,
     conversation_presence: __sdk::TableAppliedDiff<'r, ConversationPresence>,
@@ -1096,6 +1125,11 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         callbacks.invoke_table_row_callbacks::<ConversationEditor>(
             "conversation_editors",
             &self.conversation_editors,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<PassageAlternate>(
+            "conversation_passage_alternates",
+            &self.conversation_passage_alternates,
             event,
         );
         callbacks.invoke_table_row_callbacks::<PassageOption>(
@@ -1908,6 +1942,7 @@ impl __sdk::SpacetimeModule for RemoteModule {
         conversation_checks_table::register_table(client_cache);
         conversation_content_table::register_table(client_cache);
         conversation_editors_table::register_table(client_cache);
+        conversation_passage_alternates_table::register_table(client_cache);
         conversation_passage_options_table::register_table(client_cache);
         conversation_passages_table::register_table(client_cache);
         conversation_presence_table::register_table(client_cache);

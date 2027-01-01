@@ -4,6 +4,8 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::opening_type::Opening;
+use super::position_type::Position;
 use super::user_edit_event_type::UserEditEvent;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
@@ -18,6 +20,8 @@ pub struct Conversation {
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
     pub identified: Option<UserEditEvent>,
+    pub openings: Option<Vec<Opening>>,
+    pub start_position: Option<Position>,
 }
 
 impl __sdk::InModule for Conversation {
@@ -37,6 +41,8 @@ pub struct ConversationCols {
     pub updated: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
     pub identified: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
+    pub openings: __sdk::__query_builder::Col<Conversation, Option<Vec<Opening>>>,
+    pub start_position: __sdk::__query_builder::Col<Conversation, Option<Position>>,
 }
 
 impl __sdk::__query_builder::HasCols for Conversation {
@@ -52,6 +58,8 @@ impl __sdk::__query_builder::HasCols for Conversation {
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
             deleted: __sdk::__query_builder::Col::new(table_name, "deleted"),
             identified: __sdk::__query_builder::Col::new(table_name, "identified"),
+            openings: __sdk::__query_builder::Col::new(table_name, "openings"),
+            start_position: __sdk::__query_builder::Col::new(table_name, "start_position"),
         }
     }
 }

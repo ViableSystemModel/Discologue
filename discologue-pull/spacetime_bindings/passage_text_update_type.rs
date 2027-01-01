@@ -14,6 +14,7 @@ pub struct PassageTextUpdate {
     pub passage_option_id: Option<u64>,
     pub update: Vec<u8>,
     pub created: UserEditEvent,
+    pub passage_alternate_id: Option<u64>,
 }
 
 impl __sdk::InModule for PassageTextUpdate {
@@ -29,6 +30,7 @@ pub struct PassageTextUpdateCols {
     pub passage_option_id: __sdk::__query_builder::Col<PassageTextUpdate, Option<u64>>,
     pub update: __sdk::__query_builder::Col<PassageTextUpdate, Vec<u8>>,
     pub created: __sdk::__query_builder::Col<PassageTextUpdate, UserEditEvent>,
+    pub passage_alternate_id: __sdk::__query_builder::Col<PassageTextUpdate, Option<u64>>,
 }
 
 impl __sdk::__query_builder::HasCols for PassageTextUpdate {
@@ -40,6 +42,10 @@ impl __sdk::__query_builder::HasCols for PassageTextUpdate {
             passage_option_id: __sdk::__query_builder::Col::new(table_name, "passage_option_id"),
             update: __sdk::__query_builder::Col::new(table_name, "update"),
             created: __sdk::__query_builder::Col::new(table_name, "created"),
+            passage_alternate_id: __sdk::__query_builder::Col::new(
+                table_name,
+                "passage_alternate_id",
+            ),
         }
     }
 }

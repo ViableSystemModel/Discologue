@@ -60,7 +60,8 @@ it("refers to the copied Checks in a copy where the original referred to its own
     ...about("own", "go"),
     check: { ...newCheck(passage([]), option("Go"), []), id: "go", success: about("go") },
   });
-  const copy = copyContents({ ...passage([go, option("Stay")]), check: own }, "b", []);
+  const alternates = [{ id: "x", text: "Again?", condition: went("own") }, { id: "y", text: "" }];
+  const copy = copyContents({ ...passage([go, option("Stay")]), check: own, alternates }, "b", []);
   const [copiedOwn, copiedGo] = [copy.check!.id, copy.options[0].check!.id];
   expect(new Set(["own", "go", copiedOwn, copiedGo]).size).toBe(4);
   expect(copy.check!.failure.mutations).toMatchObject([{ checkId: copiedGo }, { checkId: "elsewhere" }, { variableId: "own" }]);
@@ -68,6 +69,8 @@ it("refers to the copied Checks in a copy where the original referred to its own
   expect(copy.options[0].mutations.slice(0, 2)).toMatchObject([{ checkId: copiedOwn }, { checkId: copiedGo }]);
   expect(copy.options[0].check!.success.mutations[0]).toMatchObject({ checkId: copiedGo });
   expect(copy.options[1].condition).toBeUndefined();
+  expect(copy.alternates).toEqual([{ id: expect.any(String), text: "Again?", condition: went(copiedOwn) }, { id: expect.any(String), text: "" }]);
+  expect(copy.alternates!.map(({ id }) => id)).not.toContain("x");
 });
 
 it("links either outcome", () => {

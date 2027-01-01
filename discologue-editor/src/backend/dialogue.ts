@@ -5,7 +5,9 @@ import type {
   CompareOp,
   ConditionExpr,
   ConversationGraph,
+  DamagedText,
   GroupExpr,
+  Opening,
   Signal,
   StateMutation,
   StateValue,
@@ -15,7 +17,7 @@ import type {
 } from "../domain/schema";
 import { EMPTY_GRAPH } from "../domain/seed";
 import {
-  type CheckFields, type CheckRecord, type Edit, type OptionFields, type OptionRecord, type PassageFields, type PassageRecord,
+  type AlternateFields, type AlternateRecord, type CheckFields, type CheckRecord, type Edit, type OptionFields, type OptionRecord, type PassageFields, type PassageRecord,
   createSceneReader,
 } from "../editing/content";
 import type { TextUpdate } from "../editing/texts";
@@ -212,7 +214,15 @@ export const readSignal = (signal: Stored.Signal): Signal => ({
   fields: signal.fields.map((field) => ({ name: field.name, value: field.value.value })),
 });
 
-// ---- Passages, Response Options and Checks ----
+// ---- Openings ----
+
+export const storeOpening = ({ id, condition, targetId }: Opening): Stored.Opening =>
+  ({ id, condition: condition && storeCondition(condition), targetPassageId: storeId(targetId) });
+
+export const readOpening = ({ id, condition, targetPassageId }: Stored.Opening): Opening =>
+  ({ id, condition: condition && readCondition(condition), targetId: readId(targetPassageId) });
+
+// ---- Passages, Response Options, Alternates and Checks ----
 
 const microseconds = (at: { microsSinceUnixEpoch: bigint }) => Number(at.microsSinceUnixEpoch);
 
@@ -221,6 +231,9 @@ export const readPassage = (row: Stored.Passage): PassageRecord =>
 
 export const readOption = (row: Stored.PassageOption): OptionRecord =>
   ({ ...readOptionFields(row), ...readKept(row) });
+
+export const readAlternate = (row: Stored.PassageAlternate): AlternateRecord =>
+  ({ passageId: String(row.passageId), place: row.place, ...readAlternateFields(row), ...readKept(row) });
 
 export const readCheck = (row: Stored.Check): CheckRecord => ({
   ...readCheckFields(row),
@@ -248,6 +261,9 @@ function readOptionFields(row: Stored.PassageOption | Stored.PassageOptionCopy):
     toneTag: row.toneTag,
   };
 }
+
+const readAlternateFields = ({ condition }: Stored.PassageAlternate | Stored.AlternateCopy): Omit<AlternateFields, "place"> =>
+  ({ condition: condition && readCondition(condition) });
 
 function readCheckFields(row: Stored.Check | Stored.CheckCopy): CheckFields & Pick<CheckRecord, "owner"> {
   return {
@@ -285,9 +301,10 @@ const storeFailureTarget = (id: string | null | undefined): Stored.FailureTarget
 export const readTextUpdates = (rows: Iterable<Stored.PassageText>): TextUpdate[] =>
   [...rows]
     .sort((a, b) => Number(a.updateId - b.updateId))
-    .map((row) => row.passageOptionId === undefined
-      ? { of: "passage", id: String(row.passageId), update: row.update }
-      : { of: "option", id: String(row.passageOptionId), update: row.update });
+    .map(({ passageId, passageOptionId, passageAlternateId, update }) =>
+      passageOptionId !== undefined ? { of: "option", id: String(passageOptionId), update }
+      : passageAlternateId !== undefined ? { of: "alternate", id: String(passageAlternateId), update }
+      : { of: "passage", id: String(passageId), update });
 
 const readKept = (row: { created: Stored.UserEditEvent; updated?: Stored.UserEditEvent; deleted?: Stored.UserEditEvent }) => ({
   deleted: row.deleted !== undefined,
@@ -298,21 +315,27 @@ const readKept = (row: { created: Stored.UserEditEvent; updated?: Stored.UserEdi
 
 /** What was copied for a release. It has only its own State Variables, as `withShared` adds the Game's. */
 export function readContent(stored: Stored.ConversationContent): ConversationGraph {
-  const { conversationId, name, identifier, entryPoint } = stored.conversation;
+  const { conversationId, name, identifier, entryPoint, openings } = stored.conversation;
+  const alternates = stored.passages.flatMap(({ passageId, alternates }) =>
+    (alternates ?? []).map((each, place) => ({ ...each, passageId: String(passageId), place })));
   const texts = {
     passage: new Map(stored.passages.map((each) => [String(each.passageId), each])),
     option: new Map(stored.options.map((each) => [String(each.passageOptionId), each])),
+    alternate: new Map(alternates.map((each) => [String(each.passageAlternateId), each])),
   };
   const kept = { deleted: false };
   const content = {
     name,
     entryPoint: String(entryPoint),
+    openings: (openings ?? []).map(readOpening),
     passages: new Map(stored.passages.map((row) =>
       [String(row.passageId), { ...readPassageFields(row), createdAt: microseconds(row.createdAt), ...kept }])),
     options: new Map(stored.options.map((row) => [String(row.passageOptionId), { ...readOptionFields(row), ...kept }])),
+    alternates: new Map(alternates.map((row) =>
+      [String(row.passageAlternateId), { passageId: row.passageId, place: row.place, ...readAlternateFields(row), ...kept }])),
     checks: new Map(stored.checks.map((row) => [String(row.checkId), { ...readCheckFields(row), ...kept }])),
   };
-  const damaged = (of: "passage" | "option") =>
+  const damaged = (of: DamagedText["of"]) =>
     [...texts[of]].filter(([, each]) => each.damaged).map(([id]) => ({ of, id }));
   return {
     ...EMPTY_GRAPH,
@@ -321,7 +344,7 @@ export function readContent(stored: Stored.ConversationContent): ConversationGra
     identifier,
     stateVariables: stored.stateVariables.map((row) =>
       readStateVariable({ ...row, belongsTo: { tag: "Conversation", value: conversationId }, deleted: undefined }, new Set())),
-    damagedTexts: [...damaged("passage"), ...damaged("option")],
+    damagedTexts: [...damaged("passage"), ...damaged("option"), ...damaged("alternate")],
   };
 }
 
@@ -346,25 +369,36 @@ export function readShared(voices: Iterable<Stored.GameVoice>, variables: Iterab
 export function storeEdit(edit: Edit): Stored.Edit {
   switch (edit.of) {
     case "conversation":
-      return edit.field === "name"
-        ? { tag: "Rename", value: edit.value }
-        : { tag: "SetEntryPoint", value: BigInt(edit.value) };
+      return conversationChange(edit);
     case "passage":
       return storePassageChange(edit.id, passageChange(edit));
     case "option":
       return storeOptionChange(edit.id, optionChange(edit));
+    case "alternate":
+      return storeAlternateChange(edit.id, alternateChange(edit));
     case "check":
       return { tag: "Check", value: { checkId: BigInt(edit.id), change: checkChange(edit) } };
   }
 }
 
 export const storeTextUpdate = ({ of, id, update }: TextUpdate): Stored.Edit =>
-  of === "passage" ? storePassageChange(id, { tag: "Text", value: update }) : storeOptionChange(id, { tag: "Text", value: update });
+  ({ passage: storePassageChange, option: storeOptionChange, alternate: storeAlternateChange })[of](id, { tag: "Text", value: update });
 
 const storePassageChange = (id: string, change: Stored.PassageChange): Stored.Edit =>
   ({ tag: "Passage", value: { passageId: BigInt(id), change } });
 const storeOptionChange = (id: string, change: Stored.ResponseOptionChange): Stored.Edit =>
   ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
+const storeAlternateChange = (id: string, change: Stored.AlternateChange): Stored.Edit =>
+  ({ tag: "Alternate", value: { passageAlternateId: BigInt(id), change } });
+
+function conversationChange(edit: Extract<Edit, { of: "conversation" }>): Stored.Edit {
+  switch (edit.field) {
+    case "name": return { tag: "Rename", value: edit.value };
+    case "entryPoint": return { tag: "SetEntryPoint", value: BigInt(edit.value) };
+    case "openings": return { tag: "SetOpenings", value: edit.value.map(storeOpening) };
+    case "startPosition": return { tag: "SetStartPosition", value: edit.value };
+  }
+}
 
 function passageChange(edit: Extract<Edit, { of: "passage" }>): Stored.PassageChange {
   switch (edit.field) {
@@ -387,6 +421,15 @@ function optionChange(edit: Extract<Edit, { of: "option" }>): Stored.ResponseOpt
     case "hideWhenUnmet": return { tag: "HideWhenUnmet", value: edit.value ?? false };
     case "mutations": return { tag: "Mutations", value: edit.value.map(storeMutation) };
     case "signals": return { tag: "Signals", value: edit.value.map(storeSignal) };
+  }
+}
+
+function alternateChange(edit: Extract<Edit, { of: "alternate" }>): Stored.AlternateChange {
+  switch (edit.field) {
+    case "created": return { tag: "Create", value: BigInt(edit.value) };
+    case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
+    case "place": return { tag: "Place", value: edit.value };
+    case "condition": return { tag: "Condition", value: edit.value && storeCondition(edit.value) };
   }
 }
 

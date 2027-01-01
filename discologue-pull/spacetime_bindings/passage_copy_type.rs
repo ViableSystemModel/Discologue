@@ -4,6 +4,8 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::alternate_copy_type::AlternateCopy;
+
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
 pub struct PassageCopy {
@@ -17,6 +19,7 @@ pub struct PassageCopy {
     pub created_at: __sdk::Timestamp,
     pub text: String,
     pub damaged: bool,
+    pub alternates: Option<Vec<AlternateCopy>>,
 }
 
 impl __sdk::InModule for PassageCopy {
@@ -37,6 +40,7 @@ pub struct PassageCopyCols {
     pub created_at: __sdk::__query_builder::Col<PassageCopy, __sdk::Timestamp>,
     pub text: __sdk::__query_builder::Col<PassageCopy, String>,
     pub damaged: __sdk::__query_builder::Col<PassageCopy, bool>,
+    pub alternates: __sdk::__query_builder::Col<PassageCopy, Option<Vec<AlternateCopy>>>,
 }
 
 impl __sdk::__query_builder::HasCols for PassageCopy {
@@ -56,6 +60,7 @@ impl __sdk::__query_builder::HasCols for PassageCopy {
             created_at: __sdk::__query_builder::Col::new(table_name, "created_at"),
             text: __sdk::__query_builder::Col::new(table_name, "text"),
             damaged: __sdk::__query_builder::Col::new(table_name, "damaged"),
+            alternates: __sdk::__query_builder::Col::new(table_name, "alternates"),
         }
     }
 }

@@ -26,10 +26,10 @@
   --color-brass-500: var(--palette-brass-500);
   --color-vermilion-400: var(--palette-vermilion-400);
   --color-vermilion-500: var(--palette-vermilion-500);
-  --color-intellect-400: var(--palette-intellect-400);
-  --color-psyche-400: var(--palette-psyche-400);
-  --color-motorics-400: var(--palette-motorics-400);
-  --color-physique-400: var(--palette-physique-400);
+  --color-blue-400: var(--palette-blue-400);
+  --color-violet-400: var(--palette-violet-400);
+  --color-amber-400: var(--palette-amber-400);
+  --color-red-400: var(--palette-red-400);
 
 }
 
@@ -39,7 +39,7 @@
   --palette-ink-800: #e9e3d6; --palette-ink-750: #ded7c8; --palette-ink-700: #d1c8b7; --palette-ink-600: #b8ad99;
   --palette-bone-100: #241f19; --palette-bone-200: #383127; --palette-bone-300: #51483c; --palette-bone-400: #6c6254; --palette-bone-500: #746a5c;
   --palette-brass-400: #7b5915; --palette-brass-500: #936a1f; --palette-vermilion-400: #983522; --palette-vermilion-500: #a9402c;
-  --palette-intellect-400: #125a73; --palette-psyche-400: #654395; --palette-motorics-400: #7b5915; --palette-physique-400: #983522;
+  --palette-blue-400: #125a73; --palette-violet-400: #654395; --palette-amber-400: #7b5915; --palette-red-400: #983522;
   --background: #f7f4ed; --foreground: #241f19; --card: #fffdf8; --card-foreground: #241f19; --popover: #fffdf8; --popover-foreground: #241f19;
   --primary: #7b5915; --primary-foreground: #fffdf8; --secondary: #e9e3d6; --secondary-foreground: #383127; --muted: #f1ede3; --muted-foreground: #5e5549;
   --accent: #ded7c8; --accent-foreground: #241f19; --destructive: #a43b2a; --border: rgb(81 72 60 / 22%); --input: rgb(81 72 60 / 26%); --ring: #8a651b; --radius: 2px;
@@ -52,7 +52,7 @@
 :root.dark {
   --palette-ink-950: #0d0c0b; --palette-ink-900: #141210; --palette-ink-850: #1b1815; --palette-ink-800: #231f1b; --palette-ink-750: #2c2722; --palette-ink-700: #38312a; --palette-ink-600: #4c4238;
   --palette-bone-100: #ede6d6; --palette-bone-200: #ded5c2; --palette-bone-300: #c4b8a1; --palette-bone-400: #afa38c; --palette-bone-500: #998d78;
-  --palette-brass-400: #dfbd6b; --palette-brass-500: #c49c48; --palette-vermilion-400: #ea7c68; --palette-vermilion-500: #c95845; --palette-intellect-400: #6cc0e3; --palette-psyche-400: #b89bf0; --palette-motorics-400: #dfbd6b; --palette-physique-400: #ea7c68;
+  --palette-brass-400: #dfbd6b; --palette-brass-500: #c49c48; --palette-vermilion-400: #ea7c68; --palette-vermilion-500: #c95845; --palette-blue-400: #6cc0e3; --palette-violet-400: #b89bf0; --palette-amber-400: #dfbd6b; --palette-red-400: #ea7c68;
   --background: #0d0c0b; --foreground: #ede6d6; --card: #141210; --card-foreground: #ede6d6; --popover: #1b1815; --popover-foreground: #ede6d6;
   --primary: #c49c48; --primary-foreground: #0d0c0b; --secondary: #2c2722; --secondary-foreground: #ded5c2; --muted: #231f1b; --muted-foreground: #afa38c;
   --accent: #38312a; --accent-foreground: #ede6d6; --destructive: #c95845; --border: rgb(196 184 161 / 22%); --input: rgb(196 184 161 / 26%); --ring: #dfbd6b;

@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use discologue_rules::{
-    Availability, Conversation, Emitted, Game, Obstacle, Passage, Place, Refusal, Standing, StateVariable, Value, Values, Verdict, Voice,
-    answer, choose, look, settle,
+    Availability, Conversation, Emitted, Game, Obstacle, Opening, Passage, Place, Refusal, Standing, StateVariable, Value, Values, Verdict, Voice,
+    answer, begin, choose, look, settle,
 };
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize, Serializer};
 #[serde(rename_all = "camelCase")]
 struct Script {
     start_node_id: String,
+    #[serde(default)]
+    openings: Vec<Opening>,
     state_variables: Vec<StateVariable>,
     voices: Vec<Voice>,
     nodes: Vec<Passage>,
@@ -26,7 +28,8 @@ struct Script {
 
 #[derive(Deserialize)]
 struct Request {
-    at: Place,
+    /// Null when it's about to start.
+    at: Option<Place>,
     state: Values,
     step: Step,
 }
@@ -79,6 +82,8 @@ struct Seen<'a> {
     standing: Standing,
     /// Also when it's missing.
     passage_id: Option<&'a str>,
+    /// Null when it shows the Passage's own text.
+    alternate_id: Option<&'a str>,
     /// In the order of the Passage's Response Options.
     choices: Vec<Choice>,
     asked: Option<Asked<'a>>,
@@ -162,15 +167,15 @@ fn as_object<S: Serializer>(fields: &[(String, Value)], serializer: S) -> Result
     serializer.collect_map(fields.iter().map(|(name, value)| (name, value)))
 }
 
-fn read(Script { start_node_id, state_variables, voices, nodes }: Script) -> Loaded {
+fn read(Script { start_node_id, openings, state_variables, voices, nodes }: Script) -> Loaded {
     let mut game = Game::default();
     game.add(&voices, &state_variables);
     let (id, title, identifier) = Default::default();
-    Loaded { conversation: Conversation { id, title, identifier, start_node_id, state_variables, voices, passages: nodes }, game }
+    Loaded { conversation: Conversation { id, title, identifier, start_node_id, openings, state_variables, voices, passages: nodes }, game }
 }
 
 fn respond(Request { at, state: mut values, step }: Request, Loaded { conversation, game }: &Loaded) -> usize {
-    let at = settle(conversation, at, game, &values);
+    let at = settle(conversation, at.unwrap_or_else(|| begin(conversation, game, &values)), game, &values);
     let mut emitted = vec![];
     let refuse = |why| give(&Reply::Refused { refused: why });
     let to = match step {
@@ -207,7 +212,7 @@ fn respond(Request { at, state: mut values, step }: Request, Loaded { conversati
         }
         Step::Start => {
             values.start(conversation);
-            Place::toward(&conversation.start_node_id)
+            begin(conversation, game, &values)
         }
     };
     let at = settle(conversation, to, game, &values);
@@ -237,6 +242,7 @@ fn seen<'a>(at: &'a Place, values: &'a Values, conversation: &'a Conversation, g
         at,
         standing: look.standing,
         passage_id: at.passage_id(),
+        alternate_id: look.alternate.map(|alternate| alternate.id.as_str()),
         choices: choices.collect(),
         asked,
         values: game.variables().map(|variable| (variable.id.as_str(), values.current(variable))).collect(),

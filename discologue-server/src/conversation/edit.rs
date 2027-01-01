@@ -2,10 +2,11 @@ use std::collections::HashSet;
 
 use spacetimedb::{ReducerContext, SpacetimeType, Table, reducer};
 
+use super::alternate::{PassageAlternate, passage_alternate};
 use super::access::{NO_ACCESS, Writing, game_of, write_conversation};
 use super::passage::{Passage, passage};
 use super::passage_option::{Condition, ConditionRule, PassageOption, Signal, StateChange, StateMutation, passage_option};
-use super::scene::{Conversation, conversation};
+use super::scene::{Conversation, Opening, Position, conversation};
 use super::check::{FailureTarget, Check, CheckOwner, check};
 use super::text::{PassageTextUpdate, passage_text_update};
 use crate::identifier::{checked_identifier, free_identifier, identifier_from};
@@ -17,6 +18,8 @@ use crate::voice::find_voice;
 // database.
 const MAX_LABEL_CHARS: usize = 200;
 const MAX_OPTIONS: usize = 50;
+const MAX_ALTERNATES: usize = 50;
+const MAX_OPENINGS: usize = 50;
 const MAX_CONDITION_PARTS: usize = 100;
 const MAX_EFFECTS: usize = 50;
 /// The server can't read what's in an update, so the editor limits the length of the text itself.
@@ -32,6 +35,11 @@ pub enum Edit {
     Passage(PassageEdit),
     ResponseOption(ResponseOptionEdit),
     Check(CheckEdit),
+    /// All of them, in the order they're tried.
+    SetOpenings(Vec<Opening>),
+    /// Where its start is on the canvas.
+    SetStartPosition(Option<Position>),
+    Alternate(AlternateEdit),
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
@@ -51,12 +59,6 @@ pub enum PassageChange {
     Position(Position),
     /// A Yjs update.
     Text(Vec<u8>),
-}
-
-#[derive(SpacetimeType, Clone, Debug)]
-pub struct Position {
-    pub x: f64,
-    pub y: f64,
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
@@ -82,6 +84,25 @@ pub enum ResponseOptionChange {
     Text(Vec<u8>),
     /// Whether players don't see it at all while it's unavailable, or see it as locked.
     HideWhenUnmet(bool),
+}
+
+#[derive(SpacetimeType, Clone, Debug)]
+pub struct AlternateEdit {
+    pub passage_alternate_id: u64,
+    pub change: AlternateChange,
+}
+
+#[derive(SpacetimeType, Clone, Debug)]
+pub enum AlternateChange {
+    /// An empty one in this Passage, under an id that the editor made up.
+    Create(u64),
+    Delete,
+    Restore,
+    /// Where it comes among the Passage's others, lowest first.
+    Place(f64),
+    Condition(Option<Condition>),
+    /// A Yjs update.
+    Text(Vec<u8>),
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
@@ -127,6 +148,11 @@ pub fn edit_conversation(ctx: &ReducerContext, conversation_id: u64, edits: Vec<
             editing.change_option(passage_option_id, change)
         }
         Edit::Check(CheckEdit { check_id, change }) => editing.change_check(check_id, change),
+        Edit::SetOpenings(openings) => editing.set_openings(openings),
+        Edit::SetStartPosition(position) => editing.set_start_position(position),
+        Edit::Alternate(AlternateEdit { passage_alternate_id, change }) => {
+            editing.change_alternate(passage_alternate_id, change)
+        }
     })
 }
 
@@ -191,6 +217,32 @@ impl Editing<'_> {
         Ok(())
     }
 
+    fn set_openings(&self, openings: Vec<Opening>) -> Result<(), String> {
+        if openings.len() > MAX_OPENINGS {
+            return Err(format!("A Conversation can have up to {MAX_OPENINGS} Openings."));
+        }
+        for Opening { id, condition, target_passage_id } in &openings {
+            check_label("id", id)?;
+            if let Some(condition) = condition {
+                self.check_condition(condition)?;
+            }
+            if let Some(target) = target_passage_id {
+                self.passage(*target)?;
+            }
+        }
+        let openings = (!openings.is_empty()).then_some(openings);
+        self.update_conversation(Conversation { openings, ..self.conversation()? });
+        Ok(())
+    }
+
+    fn set_start_position(&self, start_position: Option<Position>) -> Result<(), String> {
+        if start_position.as_ref().is_some_and(|Position { x, y }| !x.is_finite() || !y.is_finite()) {
+            return Err("The start has to be somewhere.".to_string());
+        }
+        self.update_conversation(Conversation { start_position, ..self.conversation()? });
+        Ok(())
+    }
+
     fn change_passage(&self, passage_id: u64, change: PassageChange) -> Result<(), String> {
         if let PassageChange::Create = change {
             return self.create_passage(passage_id);
@@ -223,7 +275,7 @@ impl Editing<'_> {
                 }
                 (passage.position_x, passage.position_y) = (x, y);
             }
-            PassageChange::Text(update) => return self.add_text(passage_id, None, update),
+            PassageChange::Text(update) => return self.add_text(passage_id, None, None, update),
         }
         self.ctx.db.passage().passage_id().update(Passage { updated: Some(self.now.clone()), ..passage });
         if restored {
@@ -290,7 +342,7 @@ impl Editing<'_> {
                 option.signals = signals;
             }
             ResponseOptionChange::Text(update) => {
-                return self.add_text(option.passage_id, Some(passage_option_id), update);
+                return self.add_text(option.passage_id, Some(passage_option_id), None, update);
             }
         }
         let updated = Some(self.now.clone());
@@ -328,6 +380,83 @@ impl Editing<'_> {
         let options = self.ctx.db.passage_option().passage_id().filter(passage_id);
         if options.filter(|option| option.deleted.is_none()).count() >= MAX_OPTIONS {
             return Err(format!("A Passage can have up to {MAX_OPTIONS} Response Options."));
+        }
+        Ok(())
+    }
+
+    fn alternate(&self, passage_alternate_id: u64) -> Result<PassageAlternate, String> {
+        let alternate = self
+            .ctx
+            .db
+            .passage_alternate()
+            .passage_alternate_id()
+            .find(passage_alternate_id)
+            .ok_or("This Alternate doesn't exist.")?;
+        self.passage(alternate.passage_id)?;
+        Ok(alternate)
+    }
+
+    fn change_alternate(&self, passage_alternate_id: u64, change: AlternateChange) -> Result<(), String> {
+        if let AlternateChange::Create(passage_id) = change {
+            return self.create_alternate(passage_alternate_id, passage_id);
+        }
+        let mut alternate = self.alternate(passage_alternate_id)?;
+        match change {
+            AlternateChange::Create(_) => {}
+            AlternateChange::Delete => {
+                if alternate.deleted.is_none() {
+                    alternate.deleted = Some(self.now.clone());
+                }
+            }
+            AlternateChange::Restore => {
+                if alternate.deleted.is_some() {
+                    self.require_room_for_alternate(alternate.passage_id)?;
+                }
+                alternate.deleted = None;
+            }
+            AlternateChange::Place(place) => {
+                if !place.is_finite() {
+                    return Err("An Alternate has to be somewhere.".to_string());
+                }
+                alternate.place = place;
+            }
+            AlternateChange::Condition(condition) => {
+                if let Some(condition) = &condition {
+                    self.check_condition(condition)?;
+                }
+                alternate.condition = condition;
+            }
+            AlternateChange::Text(update) => {
+                return self.add_text(alternate.passage_id, None, Some(passage_alternate_id), update);
+            }
+        }
+        let updated = Some(self.now.clone());
+        self.ctx.db.passage_alternate().passage_alternate_id().update(PassageAlternate { updated, ..alternate });
+        Ok(())
+    }
+
+    fn create_alternate(&self, passage_alternate_id: u64, passage_id: u64) -> Result<(), String> {
+        self.passage(passage_id)?;
+        if self.ctx.db.passage_alternate().passage_alternate_id().find(passage_alternate_id).is_some() {
+            return self.alternate(passage_alternate_id).map(|_| ());
+        }
+        self.require_room_for_alternate(passage_id)?;
+        self.ctx.db.passage_alternate().insert(PassageAlternate {
+            passage_alternate_id,
+            passage_id,
+            place: 0.0,
+            condition: None,
+            created: self.now.clone(),
+            updated: None,
+            deleted: None,
+        });
+        Ok(())
+    }
+
+    fn require_room_for_alternate(&self, passage_id: u64) -> Result<(), String> {
+        let alternates = self.ctx.db.passage_alternate().passage_id().filter(passage_id);
+        if alternates.filter(|alternate| alternate.deleted.is_none()).count() >= MAX_ALTERNATES {
+            return Err(format!("A Passage can have up to {MAX_ALTERNATES} Alternates."));
         }
         Ok(())
     }
@@ -505,7 +634,14 @@ impl Editing<'_> {
             .ok_or_else(|| "This Voice isn't in this Game.".to_string())
     }
 
-    fn add_text(&self, passage_id: u64, passage_option_id: Option<u64>, update: Vec<u8>) -> Result<(), String> {
+    /// To the Passage's own, unless it's that of a Response Option or an Alternate.
+    fn add_text(
+        &self,
+        passage_id: u64,
+        passage_option_id: Option<u64>,
+        passage_alternate_id: Option<u64>,
+        update: Vec<u8>,
+    ) -> Result<(), String> {
         // No Yjs update is empty, and this would damage the text. An editor from before Checks
         // that's still connected sends one when someone moves a Passage, as its changes are numbered otherwise.
         if update.is_empty() {
@@ -520,6 +656,7 @@ impl Editing<'_> {
             passage_option_id,
             update,
             created: self.now.clone(),
+            passage_alternate_id,
         });
         Ok(())
     }

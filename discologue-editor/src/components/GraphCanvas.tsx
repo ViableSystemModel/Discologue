@@ -14,7 +14,7 @@ import {
   Dices,
   EyeOff,
   Filter,
-  Flag,
+  GitFork,
   LayoutGrid,
   Lock,
   Maximize2,
@@ -32,13 +32,15 @@ import {
   type ResponseOption,
   type Check,
   type Voice,
+  OTHERWISE,
+  START_ID,
   buildReferences,
   formatCondition,
   formatMutationSummary,
   checkHeading,
   voiceOf,
 } from "~/domain/schema";
-import { NODE_WIDTH } from "~/domain/layout";
+import { NODE_WIDTH, START_WIDTH, startPositionOf } from "~/domain/layout";
 import type { Canvas, CanvasState, LinkEnd } from "~/canvas/canvas";
 import { linkCurve, linkLoop } from "~/canvas/view";
 import { guard } from "~/errors/errors";
@@ -46,7 +48,9 @@ import type { Action } from "~/input/actions";
 import { type Bindings, isMac, titled, waysTo } from "~/input/bindings";
 import { followPointers } from "~/input/dom";
 import type { EditorInput } from "~/input/input";
+import { LinkControls } from "./LinkControls";
 import { Portrait } from "./Portrait";
+import { StartCard } from "./StartCard";
 import { Input } from "~/components/ui/input";
 import { PresenceAvatars } from "./PresenceAvatars";
 import type { Presence } from "~/backend/conversation";
@@ -55,7 +59,7 @@ interface GraphCanvasProps {
   /** Whether the person has Write. Without it, they can still look around and select. */
   canWrite: boolean;
   graph: ConversationGraph;
-  /** Others editing each Passage. */
+  /** Others editing each Passage, or the start. */
   presence: Record<string, Presence[]>;
   playtestActive: boolean;
   playtestNodeId: string | null;
@@ -81,6 +85,9 @@ interface Drawn {
   /** The dots that links leave from, by `dotKey`. */
   outY: Record<string, number>;
 }
+
+/** For what has no Voice to take one from. */
+const NO_COLOR = "#cfc5b0";
 
 const dotKey = (optionId = "", failure: boolean) => (failure ? `${optionId}/failure` : optionId);
 
@@ -109,6 +116,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
     return { left: x + box.x * zoom, top: y + box.y * zoom, width: box.width * zoom, height: box.height * zoom };
   });
   const positionOf = (node: PassageNode) => dragged()?.get(node.id) ?? node.position;
+  const startAt = createMemo(() => startPositionOf(props.graph));
+  const startPosition = () => dragged()?.get(START_ID) ?? startAt();
 
   const voiceMap = createMemo(() => {
     const map = new Map<string, Voice>();
@@ -131,8 +140,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
   // Offsets don't depend on the zoom, nor on where a card is being dragged to.
   const measure = () => {
     const next = new Map<string, Drawn>();
-    for (const node of props.graph.nodes) {
-      const element = nodeRefs.get(node.id);
+    for (const id of [START_ID, ...props.graph.nodes.map((node) => node.id)]) {
+      const element = nodeRefs.get(id);
       if (!element?.isConnected) continue;
       const arriving = element.querySelector<HTMLElement>("[data-port=in]");
       const outY: Record<string, number> = {};
@@ -143,7 +152,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         }
         if (outcomes.length === 0) outY[row.dataset.option!] = row.offsetTop + row.offsetHeight / 2;
       }
-      next.set(node.id, {
+      next.set(id, {
         height: element.offsetHeight, inY: arriving ? arriving.offsetTop + arriving.offsetHeight / 2 : 42, outY,
       });
     }
@@ -167,9 +176,12 @@ export function GraphCanvas(props: GraphCanvasProps) {
     resized?.observe(element);
   };
   // A change can move the dots without changing the size of the card, such as another order.
-  createEffect(() => props.graph.nodes, measureSoon);
-  createEffect(() => [props.graph.nodes, drawn()] as const, ([nodes, sizes]) => {
-    props.canvas.show(nodes.map(({ id, position }) => ({ id, position, height: sizes.get(id)?.height })));
+  createEffect(() => [props.graph.nodes, props.graph.openings], measureSoon);
+  createEffect(() => [props.graph.nodes, startAt(), drawn()] as const, ([nodes, start, sizes]) => {
+    props.canvas.show([
+      { id: START_ID, position: start, height: sizes.get(START_ID)?.height, width: START_WIDTH, takesNoLinks: true },
+      ...nodes.map(({ id, position }) => ({ id, position, height: sizes.get(id)?.height })),
+    ]);
   });
 
   onSettled(() => {
@@ -211,9 +223,33 @@ export function GraphCanvas(props: GraphCanvasProps) {
     const hovered = hoveredEdgeKey();
     const traversed = props.lastStep;
 
+    const isLine = (cardId: string, optionId: string | undefined, failure: boolean) =>
+      line?.cardId === cardId && line.optionId === optionId && line.failure === failure;
+
+    const beginnings = [...props.graph.openings ?? [], { id: OTHERWISE, targetId: props.graph.startNodeId }];
+    beginnings.forEach(({ id, targetId }, idx) => {
+      const target = targetId === null ? undefined : nodes.get(targetId);
+      if (!target) return;
+      const key = `${START_ID}::${id}`;
+      const [from, to] = [startPosition(), positionOf(target)];
+      const start = { x: from.x + START_WIDTH, y: from.y + (sizes.get(START_ID)?.outY[id] ?? 72 + idx * 60) };
+      const end = { x: to.x, y: to.y + (sizes.get(target.id)?.inY ?? 42) };
+      list.push({
+        key,
+        from: { cardId: START_ID, optionId: id, failure: false },
+        start,
+        end,
+        ...linkCurve(start, end),
+        color: NO_COLOR,
+        isSelected: single === START_ID || single === target.id,
+        isActiveTraversed: false,
+        isHovered: hovered === key || isLine(START_ID, id, false),
+      });
+    });
+
     for (const node of props.graph.nodes) {
       const voice = voices.get(node.voiceId ?? "");
-      const baseColor = voice?.color ?? "#cfc5b0";
+      const baseColor = voice?.color ?? NO_COLOR;
       let loops = 0;
 
       const addEdge = (optionId: string | undefined, idx: number, targetId: string | null, outcome?: "success" | "failure") => {
@@ -238,7 +274,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           // While its Check has no result, neither has been followed.
           isActiveTraversed: traversed?.passageId === node.id && traversed.optionId === optionId &&
             (outcome === undefined || traversed.succeeded === !failure),
-          isHovered: hovered === key || (line?.cardId === node.id && line.optionId === optionId && line.failure === failure),
+          isHovered: hovered === key || isLine(node.id, optionId, failure),
         });
       };
 
@@ -256,13 +292,16 @@ export function GraphCanvas(props: GraphCanvasProps) {
   /** The line of a link that's being drawn. */
   const previewCurve = createMemo(() => {
     const link = linking();
-    const node = link && nodeMap().get(link.end.cardId);
-    if (!link || !node) return null;
-    const start = { x: node.position.x + NODE_WIDTH, y: node.position.y + (drawn().get(node.id)?.outY[dotKey(link.end.optionId, link.end.failure)] ?? 180) };
+    if (!link) return null;
+    const isStart = link.end.cardId === START_ID;
+    const node = nodeMap().get(link.end.cardId);
+    const from = isStart ? startAt() : node?.position;
+    if (!from) return null;
+    const start = { x: from.x + (isStart ? START_WIDTH : NODE_WIDTH), y: from.y + (drawn().get(link.end.cardId)?.outY[dotKey(link.end.optionId, link.end.failure)] ?? 180) };
     const target = link.target === undefined ? undefined : nodeMap().get(link.target);
     const end = target ? { x: target.position.x, y: target.position.y + (drawn().get(target.id)?.inY ?? 42) } : link.to;
-    const line = target === node ? linkLoop(start, end, node.position.y, 0) : linkCurve(start, end);
-    return { ...line, color: voiceMap().get(node.voiceId ?? "")?.color ?? "#cfc5b0", snapped: Boolean(target) };
+    const line = target && target === node ? linkLoop(start, end, from.y, 0) : linkCurve(start, end);
+    return { ...line, color: voiceMap().get(node?.voiceId ?? "")?.color ?? NO_COLOR, snapped: Boolean(target) };
   });
 
   /** So that people notice when they got hold of the other dot. */
@@ -404,7 +443,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   />
 
                   {/* Hover detach button at spline midpoint */}
-                  <Show when={props.canWrite && edge().isHovered}>
+                  <Show when={props.canWrite && edge().isHovered && edge().from.optionId !== OTHERWISE}>
                     <g
                       data-control
                       class="pointer-events-auto cursor-pointer"
@@ -458,14 +497,29 @@ export function GraphCanvas(props: GraphCanvasProps) {
           </Show>
         </svg>
 
+        <StartCard
+          ref={(element) => keepNode(START_ID, element)}
+          graph={props.graph}
+          known={known()}
+          position={startPosition()}
+          isSelected={selected().has(START_ID)}
+          isDragged={dragged()?.has(START_ID) ?? false}
+          hasWarning={props.diagnosticNodeIds.has(START_ID)}
+          canWrite={props.canWrite}
+          presence={props.presence[START_ID] ?? []}
+          titles={titles()}
+          color={NO_COLOR}
+          linkHint={hint("drawLink")}
+          onDisconnect={props.onDisconnect}
+        />
+
         {/* Passage Nodes Layer */}
         <For each={props.graph.nodes} keyed={(node) => node.id}>
           {(node) => {
             const voice = () => voiceMap().get(node().voiceId ?? "");
             const voiceName = () => `${voice()?.name ?? "No Voice"}${voice()?.deleted ? " (deleted)" : ""}`;
-            const accent = () => voice()?.color ?? "#cfc5b0";
+            const accent = () => voice()?.color ?? NO_COLOR;
             const isSelected = () => selected().has(node().id);
-            const isStart = () => props.graph.startNodeId === node().id;
             const isPlaytestHere = () =>
               props.playtestActive && props.playtestNodeId === node().id;
             const isLinkTargetHover = () =>
@@ -477,44 +531,16 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
             /** The dot to link from, and the button that takes the link away. Without a Response Option, it's for the Passage's own Check. */
             const linkControls = (optionId: string | undefined, name: () => string, failure: boolean, targetId: () => string | null | undefined) => (
-              <>
-                <button
-                  type="button"
-                  data-port="out"
-                  data-dot={optionId ?? ""}
-                  data-failure={failure ? "" : undefined}
-                  aria-label={
-                    targetId()
-                      ? `${name()} link handle, connected to ${titleOf(targetId()!)}`
-                      : `${name()} link handle, unconnected`
-                  }
-                  class={`absolute top-1/2 flex -translate-y-1/2 cursor-crosshair pointer-coarse:before:absolute pointer-coarse:before:-inset-3 pointer-coarse:before:content-[''] items-center justify-center border-2 transition-transform hover:scale-125 ${
-                    failure ? "-right-[7px] h-3.5 w-3.5 rotate-45 rounded-[1px] pointer-coarse:before:-rotate-45" : "-right-[8px] h-4 w-4 rounded-full"
-                  }`}
-                  style={{
-                    background: targetId() ? accent() : "var(--node-port-bg)",
-                    "border-color": accent(),
-                  }}
-                  title={
-                    targetId()
-                      ? `Linked to ${titleOf(targetId()!)} — relink: ${hint("drawLink")}`
-                      : `Link to another passage: ${hint("drawLink")}`
-                  }
-                />
-                <Show when={props.canWrite && targetId()}>
-                  <button
-                    type="button"
-                    aria-label={`Detach link: ${name()}`}
-                    class={`absolute top-1.5 right-2.5 hidden rounded-sm bg-ink-850 p-1 text-bone-300 hover:text-vermilion-400 group-hover:flex ${
-                      isSelected() ? "pointer-coarse:top-0.5 pointer-coarse:right-5 pointer-coarse:flex pointer-coarse:p-2.5" : ""
-                    }`}
-                    title="Detach spline"
-                    onClick={() => props.onDisconnect({ cardId: node().id, optionId, failure })}
-                  >
-                    <Unlink class="h-3 w-3" />
-                  </button>
-                </Show>
-              </>
+              <LinkControls
+                end={{ cardId: node().id, optionId, failure }}
+                name={name()}
+                targetTitle={targetId() ? titleOf(targetId()!) : undefined}
+                color={accent()}
+                hint={hint("drawLink")}
+                isSelected={isSelected()}
+                canDetach={props.canWrite}
+                onDisconnect={props.onDisconnect}
+              />
             );
 
             const effectCounts = (effects: () => ReadonlyArray<Outcome>) => {
@@ -523,7 +549,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                 <>
                   <Show when={count("mutations")}>
                     {(total) => (
-                      <span class="inline-flex shrink-0 items-center gap-0.5 text-intellect-400" title="State Mutations">
+                      <span class="inline-flex shrink-0 items-center gap-0.5 text-blue-400" title="State Mutations">
                         <Database class="h-3 w-3" />{total()}
                       </span>
                     )}
@@ -649,12 +675,6 @@ export function GraphCanvas(props: GraphCanvasProps) {
                         {voiceName()}
                       </span>
                       <div class="flex shrink-0 items-center gap-1">
-                        <Show when={isStart()}>
-                          <span class="inline-flex items-center gap-1 rounded-[2px] border border-brass-400/55 bg-brass-500/18 px-1.5 py-0.5 font-mono text-sm font-medium tracking-wider text-brass-400 uppercase">
-                            <Flag class="h-3 w-3" />
-                            Start
-                          </span>
-                        </Show>
                         <Show when={hasWarning()}>
                           <span
                             class="h-2.5 w-2.5 rounded-full bg-vermilion-400"
@@ -693,6 +713,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
                   <p class="line-clamp-3 font-serif text-base leading-[1.48] text-bone-200">
                     {node().text || "Empty passage…"}
                   </p>
+                  <Show when={node().alternates?.length}>
+                    {(count) => (
+                      <p class="mt-1.5 inline-flex items-center gap-1 font-mono text-sm text-violet-400" title="Other versions of this text, for when their Condition is met">
+                        <GitFork class="h-3 w-3 shrink-0" />
+                        {count()} Alternate{count() === 1 ? "" : "s"}
+                      </p>
+                    )}
+                  </Show>
                 </div>
 
                 {/* Response Options (0 or more) */}
@@ -744,7 +772,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   </Show>
                                   <Show when={option().condition}>
                                     <span
-                                      class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-psyche-400/40 bg-psyche-400/14 px-1.5 py-0.5 font-mono text-sm text-psyche-400"
+                                      class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-violet-400/40 bg-violet-400/14 px-1.5 py-0.5 font-mono text-sm text-violet-400"
                                       title={`IF ${formatCondition(option().condition, known())}, otherwise ${option().hideWhenUnmet ? "hidden" : "locked"}`}
                                     >
                                       <Show when={option().hideWhenUnmet} fallback={<Filter class="h-3 w-3 shrink-0" />}>
@@ -760,14 +788,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   </Show>
                                   <For each={option().mutations.slice(0, 2)} keyed={(m) => m.id}>
                                     {(m) => (
-                                      <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
+                                      <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-blue-400/35 bg-blue-400/12 px-1.5 py-0.5 font-mono text-sm text-blue-400">
                                         <Database class="h-3 w-3 shrink-0" />
                                         <span class="truncate">{formatMutationSummary(m(), known())}</span>
                                       </span>
                                     )}
                                   </For>
                                   <Show when={option().mutations.length > 2}>
-                                    <span class="rounded-[2px] bg-intellect-400/14 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
+                                    <span class="rounded-[2px] bg-blue-400/14 px-1.5 py-0.5 font-mono text-sm text-blue-400">
                                       +{option().mutations.length - 2}
                                     </span>
                                   </Show>

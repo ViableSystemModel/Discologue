@@ -233,6 +233,20 @@ describe("moving Passages", () => {
   });
 });
 
+it("leads no links to the start, but to what's under it", () => {
+  const start = { ...card("start", 0, 0), width: 300, takesNoLinks: true };
+  canvas.show([start, card("under", 100, 0), card("b", 1000, 0)]);
+  const dot: Target = { on: "dot", cardId: "b", optionId: "o" };
+  for (const [point, target] of [[screen(50, 100), undefined], [screen(200, 100), "under"]] as const) {
+    begin("drawLink", dot, screen(1000 + NODE_WIDTH, 100), point);
+    expect(drag()).toMatchObject({ kind: "link", target });
+    finish("drawLink", point, "cancel");
+  }
+  // It's narrower than a Passage.
+  begin("selectBox", background, screen(320, 250), screen(310, 150));
+  expect(selection()).toEqual(["under"]);
+});
+
 it("links to the Passage under the pointer, also to the one it's on, but not to nothing", () => {
   const cases = [
     [screen(700, 500), "c"], [screen(200, 100), "a"], [screen(10, 10), "a"], [screen(500, 300), undefined],

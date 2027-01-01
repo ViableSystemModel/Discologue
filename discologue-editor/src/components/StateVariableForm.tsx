@@ -85,12 +85,12 @@ export function StateVariableForm(props: StateVariableFormProps) {
   };
 
   const inputClass =
-    "w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400";
+    "w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-blue-400";
 
   return (
-    <div data-own-undo class="space-y-2.5 rounded-[2px] border border-intellect-400/35 bg-ink-850 p-3">
+    <div data-own-undo class="space-y-2.5 rounded-[2px] border border-blue-400/35 bg-ink-850 p-3">
       <div class="flex items-center justify-between">
-        <span class="font-mono text-sm font-medium tracking-wider text-intellect-400 uppercase">
+        <span class="font-mono text-sm font-medium tracking-wider text-blue-400 uppercase">
           {props.variable ? "Edit State Variable" : "New State Variable"}
         </span>
         <button type="button" class="font-mono text-sm text-bone-300 hover:text-bone-100" onClick={() => props.onClose()}>
@@ -237,7 +237,7 @@ export function StateVariableForm(props: StateVariableFormProps) {
         </PresenceField>
         <button
           type="button"
-          class="rounded-[2px] bg-intellect-400/25 px-3 py-1 font-mono text-sm font-medium text-intellect-400 hover:bg-intellect-400/35 disabled:opacity-40"
+          class="rounded-[2px] bg-blue-400/25 px-3 py-1 font-mono text-sm font-medium text-blue-400 hover:bg-blue-400/35 disabled:opacity-40"
           disabled={task.busy()}
           onClick={() => void save()}
         >

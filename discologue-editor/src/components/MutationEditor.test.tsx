@@ -10,7 +10,7 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 
 const known: References = {
   variables: buildVariableMap({ voices: [], stateVariables: [{ id: "1", name: "trust", type: "number", scope: "global", defaultValue: 0 }] }),
-  checks: new Map([["1", { id: "1", name: "sway", voiceName: "Rhetoric" }], ["2", { id: "2", name: "charm" }]]),
+  checks: new Map([["1", { id: "1", name: "sway", voiceName: "Persuasion" }], ["2", { id: "2", name: "charm" }]]),
 };
 
 let stop: () => void;
@@ -28,7 +28,7 @@ it("changes a State Variable or locks a Check, whichever is picked", () => {
   stop = render(() => <MutationEditor mutations={mutations()} known={known} onChange={(next) => { setMutations(next); }} />, document.body);
   flush();
 
-  pick("State Variable or Check", "sway (Rhetoric)");
+  pick("State Variable or Check", "sway (Persuasion)");
   expect(mutations()).toEqual([{ id: "a", op: "lock", checkId: "1" }]);
   expect(select("How it changes")).toBeNull();
   pick("What it does to the Check", "unlock");

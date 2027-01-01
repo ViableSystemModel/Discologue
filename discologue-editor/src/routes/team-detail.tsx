@@ -371,7 +371,7 @@ function InviteSection(props: { teamId: bigint; workspace: Workspace }) {
                         invite().status.tag === "Pending"
                           ? "border-brass-400/40 bg-brass-500/15 text-brass-400"
                           : invite().status.tag === "Accepted"
-                            ? "border-intellect-400/40 bg-intellect-400/10 text-intellect-400"
+                            ? "border-blue-400/40 bg-blue-400/10 text-blue-400"
                             : "border-vermilion-400/40 bg-vermilion-500/15 text-vermilion-400"
                       }`}
                     >

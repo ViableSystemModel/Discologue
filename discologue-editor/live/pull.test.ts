@@ -35,7 +35,8 @@ function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph
   const option = ({ check, ...rest }: ResponseOption) => ({ ...rest, ...outcome(rest), check: pulled(check) });
   return {
     conversation: JSON.parse(JSON.stringify({
-      schemaVersion: 5, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
+      schemaVersion: 6, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
+      openings: graph.openings,
       stateVariables: stateVariables.filter((variable) => variable.scope === "conversation" && !variable.deleted),
       voices: [],
       nodes: nodes.map(({ position: _, check, ...node }) => ({ ...node, check: pulled(check), options: node.options.map(option) })),
@@ -83,6 +84,11 @@ test("a Pull has everything that the editor shows", async () => {
   editor.change((scene) => ({
     ...scene,
     startNodeId: second,
+    openings: [
+      { id: "opening_a", condition: { kind: "check", checkId: notice, result: "notAttempted" }, targetId: first },
+      { id: "opening_b", condition: { kind: "group", logic: "and", negate: false, rules: [{ kind: "compare", variableId: trust, op: "gt", value: 2 }] }, targetId: third },
+      { id: "unfinished", targetId: null },
+    ],
     nodes: [
       { ...scene.nodes[0], voiceId: mara, options: [
         option(newStoredId(), {
@@ -128,6 +134,10 @@ test("a Pull has everything that the editor shows", async () => {
       ] },
       {
         id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, options: [],
+        alternates: [
+          { id: newStoredId(), text: "Line “three”. 🌊", condition: { kind: "compare", variableId: mood, op: "eq", value: "tense" } },
+          { id: newStoredId(), text: "" },
+        ],
         check: {
           id: notice, name: "notice", passive: true, onceOnly: true, voiceId: mara, difficulty: 6, failureTargetId: first,
           success: { mutations: [], signals: [] },
@@ -163,11 +173,12 @@ test("a Pull has everything that the editor shows", async () => {
   expect(said).toBe(report({ added: ["dockside", "lighthouse"] }));
   const expected = asPulled(editor.open().graph);
   expect(expected.conversation.nodes).toHaveLength(3);
+  expect(expected.conversation.openings).toHaveLength(3);
   const { changedAt, ...dockside } = await read("conversations/dockside.disco");
   expect(dockside).toEqual(expected.conversation);
   expect(Math.abs(Date.parse(changedAt) - Date.now())).toBeLessThan(60_000);
   const game = await read("game.json");
-  expect(game).toMatchObject({ schemaVersion: 5, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
+  expect(game).toMatchObject({ schemaVersion: 6, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
   expect(game.stateVariables.map((each: { name: string }) => each.name)).toEqual(["trust", "days"]);
   expect(game.voices).toEqual([
     { id: mara, name: "Mara", identifier: "mara", title: "Pilot", color: "#e6bb62", portrait: "portraits/mara.png" },

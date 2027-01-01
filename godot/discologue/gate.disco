@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "id": "10",
   "title": "Gate",
   "identifier": "gate",
@@ -52,8 +52,8 @@
     },
     {
       "id": "2",
-      "name": "Strength",
-      "identifier": "strength",
+      "name": "Vigor",
+      "identifier": "vigor",
       "title": "",
       "color": "#d96a4a"
     }
@@ -103,7 +103,7 @@
               ]
             }
           ],
-          "toneTag": "Rhetoric"
+          "toneTag": "Persuasion"
         },
         {
           "id": "bribe",

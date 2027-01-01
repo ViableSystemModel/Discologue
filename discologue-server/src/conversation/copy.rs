@@ -9,10 +9,11 @@ use std::collections::HashMap;
 use spacetimedb::{CtxDbRead, ReducerContext, SpacetimeType, Table, Timestamp, table};
 
 use super::access::game_of;
+use super::alternate::{PassageAlternate, passage_alternate__view};
 use super::check::{Check, FailureTarget, check__view};
 use super::passage::{Passage, passage__view};
 use super::passage_option::{Condition, PassageOption, Signal, StateMutation, passage_option__view};
-use super::scene::{Conversation, conversation__view};
+use super::scene::{Conversation, Opening, conversation__view};
 use super::text::passage_text_update__view;
 use crate::state_variable::{StateValue, StateVariable, StateVariableType, state_variables_of_conversation};
 use crate::user_edit_event::UserEditEvent;
@@ -41,6 +42,18 @@ pub struct ConversationCopy {
     /// The last time that anything in the Conversation was changed, deleted things and texts
     /// included.
     pub changed_at: Timestamp,
+
+    /// Empty when there are none.
+    #[default(None::<Vec<Opening>>)]
+    pub openings: Option<Vec<Opening>>,
+}
+
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct AlternateCopy {
+    pub passage_alternate_id: u64,
+    pub condition: Option<Condition>,
+    pub text: String,
+    pub damaged: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,6 +82,10 @@ pub struct PassageCopy {
 
     /// Part of the text couldn't be read, and is missing from it.
     pub damaged: bool,
+
+    /// In order. Empty when there are none.
+    #[default(None::<Vec<AlternateCopy>>)]
+    pub alternates: Option<Vec<AlternateCopy>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -240,18 +257,25 @@ pub fn read_content(db: &impl CtxDbRead, conversation: Conversation) -> Conversa
 
     let (mut passages, mut options, mut checks) = (vec![], vec![], vec![]);
     for passage in tables.passage().conversation_id().filter(conversation_id) {
-        let mut updates: HashMap<Option<u64>, Vec<(u64, Vec<u8>)>> = HashMap::new();
+        // By what it's the text of: a Response Option, an Alternate, or the Passage itself.
+        let mut updates: HashMap<(Option<u64>, Option<u64>), Vec<(u64, Vec<u8>)>> = HashMap::new();
         for row in tables.passage_text_update().passage_id().filter(passage.passage_id) {
             saw(&row.created, &None, &None);
-            updates.entry(row.passage_option_id).or_default().push((row.update_id, row.update));
+            updates.entry((row.passage_option_id, row.passage_alternate_id)).or_default().push((row.update_id, row.update));
         }
-        let mut text = |option_id| discologue_text::merge(updates.remove(&option_id).unwrap_or_default());
+        let mut text = |of| discologue_text::merge(updates.remove(&of).unwrap_or_default());
         // Asks about everything in a deleted Passage too, for when that was changed.
         let is_kept = saw(&passage.created, &passage.updated, &passage.deleted);
         for option in tables.passage_option().passage_id().filter(passage.passage_id) {
             if saw(&option.created, &option.updated, &option.deleted) && is_kept {
-                let text = text(Some(option.passage_option_id));
+                let text = text((Some(option.passage_option_id), None));
                 options.push(copy_option(option, text));
+            }
+        }
+        let mut alternates = vec![];
+        for alternate in tables.passage_alternate().passage_id().filter(passage.passage_id) {
+            if saw(&alternate.created, &alternate.updated, &alternate.deleted) && is_kept {
+                alternates.push(alternate);
             }
         }
         for check in tables.check().passage_id().filter(passage.passage_id) {
@@ -260,8 +284,15 @@ pub fn read_content(db: &impl CtxDbRead, conversation: Conversation) -> Conversa
             }
         }
         if is_kept {
-            let text = text(None);
-            passages.push(copy_passage(passage, text));
+            alternates.sort_by(|one, other| {
+                one.place.total_cmp(&other.place).then(one.passage_alternate_id.cmp(&other.passage_alternate_id))
+            });
+            let alternates = alternates.into_iter().map(|alternate| {
+                let text = text((None, Some(alternate.passage_alternate_id)));
+                copy_alternate(alternate, text)
+            });
+            let alternates = alternates.collect();
+            passages.push(copy_passage(passage, text((None, None)), alternates));
         }
     }
     // A Check stays when only its Response Option is deleted.
@@ -295,6 +326,7 @@ pub fn read_content(db: &impl CtxDbRead, conversation: Conversation) -> Conversa
             identifier: conversation.identifier,
             entry_point: conversation.entry_point,
             changed_at,
+            openings: conversation.openings,
         },
         passages,
         options,
@@ -341,7 +373,7 @@ pub fn keep_copy(ctx: &ReducerContext, mut content: ConversationContent) -> u64 
     id
 }
 
-fn copy_passage(passage: Passage, text: discologue_text::Merged) -> PassageCopy {
+fn copy_passage(passage: Passage, text: discologue_text::Merged, alternates: Vec<AlternateCopy>) -> PassageCopy {
     PassageCopy {
         passage_copy_id: 0,
         conversation_copy_id: 0,
@@ -351,6 +383,16 @@ fn copy_passage(passage: Passage, text: discologue_text::Merged) -> PassageCopy 
         position_x: passage.position_x,
         position_y: passage.position_y,
         created_at: passage.created.at,
+        text: text.text,
+        damaged: text.damaged,
+        alternates: (!alternates.is_empty()).then_some(alternates),
+    }
+}
+
+fn copy_alternate(alternate: PassageAlternate, text: discologue_text::Merged) -> AlternateCopy {
+    AlternateCopy {
+        passage_alternate_id: alternate.passage_alternate_id,
+        condition: alternate.condition,
         text: text.text,
         damaged: text.damaged,
     }

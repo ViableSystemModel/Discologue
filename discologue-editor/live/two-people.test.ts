@@ -108,13 +108,65 @@ test("two people write together until one of them loses access", async () => {
   for (const { page } of [olasEditor, anasEditor]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
+test("Openings and Alternates are written together", async () => {
+  const [una, leo] = await Promise.all([signIn("Nell"), signIn("Leo")]);
+  const { teamId, conversationId } = await startGame(una);
+  await joinTeam(una, teamId, leo);
+  const [unas, leos] = [openEditor(una, conversationId), openEditor(leo, conversationId)];
+  await waitFor(() => [unas, leos].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+  await unas.createStateVariable({ name: "met", type: "boolean", scope: "global", defaultValue: false });
+  await waitFor(() => expect(leos.open().graph.stateVariables).toHaveLength(1));
+
+  const passageId = unas.passages()[0].id;
+  const condition = { kind: "compare" as const, variableId: unas.open().graph.stateVariables[0].id, op: "eq" as const, value: true };
+  const alternates = [{ id: newStoredId(), text: "You again.", condition }, { id: newStoredId(), text: "Hm." }];
+  const openings = [{ id: "a", condition, targetId: passageId }, { id: "b", targetId: null }];
+  unas.change((scene) => ({
+    ...scene, openings, startPosition: { x: -7, y: 7 }, nodes: scene.nodes.map((node) => ({ ...node, text: "Hello.", alternates })),
+  }));
+  await waitFor(() => {
+    expect(leos.open().graph).toMatchObject({ openings, startPosition: { x: -7, y: 7 } });
+    expect(leos.passages()[0]).toMatchObject({ text: "Hello.", alternates });
+  });
+
+  // They type in the same Alternate at once.
+  const setText = (editor: typeof unas, text: string) => editor.setPassage(passageId, {
+    alternates: editor.passages()[0].alternates!.map((each, at) => (at === 0 ? { ...each, text } : each)),
+  });
+  setText(unas, "Oh. You again.");
+  setText(leos, "You again. Come in.");
+  const texts = (editor: typeof unas) => editor.passages()[0].alternates?.map(({ text }) => text);
+  await waitFor(() => [unas, leos].forEach((editor) => expect(texts(editor)).toEqual(["Oh. You again. Come in.", "Hm."])));
+
+  // Another order, one less, and back again.
+  leos.change((scene) => ({
+    ...scene, openings: [openings[1], openings[0]],
+    nodes: scene.nodes.map((node) => ({ ...node, alternates: node.alternates!.slice(1) })),
+  }));
+  await waitFor(() => {
+    expect(texts(unas)).toEqual(["Hm."]);
+    expect(unas.open().graph.openings?.map(({ id }) => id)).toEqual(["b", "a"]);
+  });
+  await waitFor(() => expect(leos.open().saving).toBe("saved"));
+  leos.undo();
+  await waitFor(() => {
+    expect(texts(unas)).toEqual(["Oh. You again. Come in.", "Hm."]);
+    expect(unas.open().graph.openings).toEqual(openings);
+  });
+
+  // Others see who is at the start.
+  unas.setPlace({ subject: "conversation", id: String(conversationId), field: "a/condition" });
+  await waitFor(() => expect(leos.page.presence).toMatchObject([{ subject: "conversation", label: "Nell", field: "a/condition" }]));
+  for (const { page } of [unas, leos]) expect(page).toMatchObject({ notes: [], problem: "" });
+});
+
 test("Checks are written together, and never two on one Response Option", async () => {
   const [ida, max] = await Promise.all([signIn("Ida"), signIn("Max")]);
   const { teamId, conversationId } = await startGame(ida);
   await joinTeam(ida, teamId, max);
   const [idas, maxs] = [openEditor(ida, conversationId), openEditor(max, conversationId)];
   await waitFor(() => [idas, maxs].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-  const voiceId = (await idas.createVoice({ name: "Rhetoric", color: "#e6bb62" }))!;
+  const voiceId = (await idas.createVoice({ name: "Persuasion", color: "#e6bb62" }))!;
   await waitFor(() => expect(maxs.open().graph.voices).toHaveLength(1));
 
   const passageId = idas.passages()[0].id;
@@ -188,7 +240,7 @@ test("Passive Checks are written together, on Response Options and on Passages",
   await joinTeam(una, teamId, val);
   const [unas, vals] = [openEditor(una, conversationId), openEditor(val, conversationId)];
   await waitFor(() => [unas, vals].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-  const voiceId = (await unas.createVoice({ name: "Perception", color: "#e6bb62" }))!;
+  const voiceId = (await unas.createVoice({ name: "Observation", color: "#e6bb62" }))!;
   await waitFor(() => expect(vals.open().graph.voices).toHaveLength(1));
 
   const passageId = unas.passages()[0].id;
@@ -458,25 +510,25 @@ test("the tables themselves can't be read by anyone", async () => {
 });
 
 test("Conditions and State Mutations about Checks are written together, also when one is deleted meanwhile", async () => {
-  const [kim, lou] = await Promise.all([signIn("Kim"), signIn("Lou")]);
-  const { teamId, conversationId } = await startGame(kim);
-  await joinTeam(kim, teamId, lou);
-  const [kims, lous] = [openEditor(kim, conversationId), openEditor(lou, conversationId)];
-  await waitFor(() => [kims, lous].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+  const [nia, lou] = await Promise.all([signIn("Nia"), signIn("Lou")]);
+  const { teamId, conversationId } = await startGame(nia);
+  await joinTeam(nia, teamId, lou);
+  const [nias, lous] = [openEditor(nia, conversationId), openEditor(lou, conversationId)];
+  await waitFor(() => [nias, lous].forEach(({ page }) => expect(page.state.phase).toBe("open")));
 
-  const [passageId, sway, notice] = [kims.passages()[0].id, newStoredId(), newStoredId()];
+  const [passageId, sway, notice] = [nias.passages()[0].id, newStoredId(), newStoredId()];
   const nothing = { mutations: [], signals: [] };
   const option = (text: string, change: Partial<ResponseOption> = {}): ResponseOption =>
     ({ id: newStoredId(), text, targetId: null, ...nothing, ...change });
   const settled = () => waitFor(() => {
-    for (const editor of [kims, lous]) expect(editor.open().saving).toBe("saved");
-    expect(lous.passages()).toEqual(kims.passages());
+    for (const editor of [nias, lous]) expect(editor.open().saving).toBe("saved");
+    expect(lous.passages()).toEqual(nias.passages());
   });
-  const change = (editor: typeof kims, at: number, to: Partial<ResponseOption>) =>
+  const change = (editor: typeof nias, at: number, to: Partial<ResponseOption>) =>
     editor.setPassage(passageId, { options: editor.passages()[0].options.map((each, i) => (i === at ? { ...each, ...to } : each)) });
 
   // All at once, and before the Checks that they're about.
-  kims.setPassage(passageId, { options: [
+  nias.setPassage(passageId, { options: [
     option("Ask", { mutations: [{ id: "a", op: "lock", checkId: sway }], condition: { kind: "check", checkId: notice, result: "succeeded" } }),
     option("Sway", { check: { id: sway, name: "sway", onceOnly: true, voiceId: null, difficulty: 10, failureTargetId: null, success: nothing,
       failure: { mutations: [{ id: "b", op: "unlock", checkId: sway }], signals: [] } } }),
@@ -491,22 +543,22 @@ test("Conditions and State Mutations about Checks are written together, also whe
   ]);
 
   // One deletes a Check while the other begins to use it.
-  change(kims, 2, { check: undefined });
+  change(nias, 2, { check: undefined });
   change(lous, 1, { condition: { kind: "check", checkId: notice, result: "failed" } });
   await waitFor(() => expect(lous.passages()[0].options[2].check).toBeUndefined());
   await settled();
-  expect(kims.passages()[0].options[1].condition).toEqual({ kind: "check", checkId: notice, result: "failed" });
-  for (const editor of [kims, lous]) expect(editor.open().graph.deletedChecks).toMatchObject([{ id: notice, name: "notice" }]);
+  expect(nias.passages()[0].options[1].condition).toEqual({ kind: "check", checkId: notice, result: "failed" });
+  for (const editor of [nias, lous]) expect(editor.open().graph.deletedChecks).toMatchObject([{ id: notice, name: "notice" }]);
 
   // It's the same one when it comes back.
-  kims.undo();
+  nias.undo();
   await waitFor(() => expect(lous.passages()[0].options[2].check).toMatchObject({ id: notice, name: "notice" }));
   await settled();
   expect(lous.open().graph.deletedChecks).toEqual([]);
   change(lous, 1, { check: { ...lous.passages()[0].options[1].check!, onceOnly: undefined } });
-  await waitFor(() => expect(kims.passages()[0].options[1].check!.onceOnly).toBeFalsy());
+  await waitFor(() => expect(nias.passages()[0].options[1].check!.onceOnly).toBeFalsy());
   await settled();
-  for (const { page } of [kims, lous]) expect(page).toMatchObject({ notes: [], problem: "" });
+  for (const { page } of [nias, lous]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
 test("only what the server refuses is lost when two people get in each other's way", async () => {

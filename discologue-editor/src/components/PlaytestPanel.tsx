@@ -147,7 +147,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
               aria-pressed={showHidden() ? "true" : "false"}
               class={`inline-flex max-[720px]:min-h-10 items-center gap-1 rounded-[2px] border px-2 py-1 font-mono text-sm transition ${
                 showHidden()
-                  ? "border-psyche-400/50 bg-psyche-400/15 text-psyche-400"
+                  ? "border-violet-400/50 bg-violet-400/15 text-violet-400"
                   : "border-bone-300/20 bg-ink-850 text-bone-300 hover:text-bone-100"
               }`}
               title="Show the answers that players don’t see"
@@ -165,7 +165,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
               aria-expanded={showChecks() ? "true" : "false"}
               class={`inline-flex max-[720px]:min-h-10 items-center gap-1 rounded-[2px] border px-2 py-1 font-mono text-sm transition ${
                 showChecks()
-                  ? "border-psyche-400/50 bg-psyche-400/15 text-psyche-400"
+                  ? "border-violet-400/50 bg-violet-400/15 text-violet-400"
                   : "border-bone-300/20 bg-ink-850 text-bone-300 hover:text-bone-100"
               }`}
               title="Show the Checks, and lock or unlock them"
@@ -203,7 +203,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
         </section>
       </Show>
 
-      {/* Scrollable Disco Elysium-style dialogue column */}
+      {/* Scrollable dialogue column */}
       <div ref={scroller} class="relative min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5">
         {/* Prior transcript beats */}
         <Show when={props.path.length > 0}>
@@ -257,7 +257,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
         {/* Where the conversation is now */}
         <div ref={current} tabindex={-1} class="space-y-4 outline-none" data-testid="playtest-now">
           <Show when={skipped().length > 0}>
-            <p class="flex items-start gap-1.5 text-sm text-psyche-400">
+            <p class="flex items-start gap-1.5 text-sm text-violet-400">
               <Lock class="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>Went where failure leads without asking, as {skipped().length === 1 ? "this Check" : "these Checks"} can’t be attempted: {skipped().join(", ")}</span>
             </p>
@@ -326,9 +326,18 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                     </div>
                   </div>
 
-                  <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-bone-100">
-                    {node().text || "(Empty passage)"}
-                  </p>
+                  <div class="space-y-1.5">
+                    <Show when={props.now.alternate}>
+                      {(alternate) => (
+                        <p class="font-mono text-sm text-violet-400" title={alternate().condition && `IF ${formatCondition(alternate().condition, known())}`}>
+                          Alternate {(node().alternates ?? []).findIndex(({ id }) => id === alternate().id) + 1}
+                        </p>
+                      )}
+                    </Show>
+                    <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-bone-100">
+                      {props.now.text || "(Empty passage)"}
+                    </p>
+                  </div>
 
                   {/* Above what can't be chosen, which may be long */}
                   <Show when={props.now.standing === "stuck"}>{notice()}</Show>
@@ -348,14 +357,14 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                 class={`group w-full rounded-[2px] border px-3.5 py-3 text-left transition ${
                                   unlocked()
                                     ? "border-bone-300/18 bg-ink-950/65 hover:border-vermilion-400/60 hover:bg-vermilion-500/12"
-                                    : "cursor-not-allowed border-dashed border-psyche-400/35 bg-ink-950/40 opacity-80"
+                                    : "cursor-not-allowed border-dashed border-violet-400/35 bg-ink-950/40 opacity-80"
                                 }`}
                                 onClick={() => props.onChoose(opt().id)}
                               >
                                 <div class="flex items-start gap-2.5">
                                   <span
                                     class={`mt-0.5 font-mono text-sm font-semibold ${
-                                      unlocked() ? "text-vermilion-400" : "text-psyche-400"
+                                      unlocked() ? "text-vermilion-400" : "text-violet-400"
                                     }`}
                                   >
                                     <Show when={unlocked()} fallback={
@@ -378,7 +387,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                     </span>
 
                                     <Show when={!unlocked()}>
-                                      <p class="font-mono text-sm text-psyche-400">
+                                      <p class="font-mono text-sm text-violet-400">
                                         {item().hidden ? "Hidden" : "Locked"}: {item().availability.reason}
                                       </p>
                                     </Show>
@@ -405,7 +414,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                                         </Show>
                                         <For each={opt().mutations} keyed={(mutation) => mutation.id}>
                                           {(mutation) => (
-                                            <span class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
+                                            <span class="inline-flex items-center gap-1 rounded-[2px] border border-blue-400/35 bg-blue-400/12 px-1.5 py-0.5 font-mono text-sm text-blue-400">
                                               <Database class="h-3 w-3" />
                                               {formatMutationSummary(mutation(), known())}
                                             </span>

@@ -1,23 +1,37 @@
-import { type Scene, targetsOf } from "./schema";
+import { type Position, type Scene, START_ID, beginningsOf, targetsOf } from "./schema";
 
 export const NODE_WIDTH = 420;
+export const START_WIDTH = 300;
+
+const HORIZONTAL_GAP = 160;
+
+/** Where the start of a Conversation is on the canvas. */
+export function startPositionOf({ startPosition, startNodeId, nodes }: Pick<Scene, "nodes" | "startNodeId" | "startPosition">): Position {
+  const { x, y } = nodes.find(({ id }) => id === startNodeId)?.position ?? { x: 0, y: 0 };
+  return startPosition ?? { x: x - HORIZONTAL_GAP - START_WIDTH, y };
+}
+
+/** Keeps the start where people see it now, also when a change moves the Entry Point or picks another. */
+export const withStartInPlace = <Graph extends Pick<Scene, "nodes" | "startNodeId" | "startPosition">>(graph: Graph): Graph =>
+  graph.startPosition ? graph : { ...graph, startPosition: startPositionOf(graph) };
 
 /**
  * Clean left-to-right BFS layered layout so connected splines flow clearly
  * across the canvas without crossing into chaos. Every column keeps the same gap between Passages,
- * whatever their heights.
+ * whatever their heights. The start comes before the first column.
  */
-export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNodeId">>(
+export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNodeId" | "openings">>(
   graph: Graph,
   heightOf: (nodeId: string) => number,
-): Graph {
+): Graph & Pick<Scene, "startPosition"> {
   const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
   const depths = new Map<string, number>();
   const queue: string[] = [];
 
-  if (nodeMap.has(graph.startNodeId)) {
-    depths.set(graph.startNodeId, 0);
-    queue.push(graph.startNodeId);
+  for (const id of beginningsOf(graph)) {
+    if (!nodeMap.has(id) || depths.has(id)) continue;
+    depths.set(id, 0);
+    queue.push(id);
   }
 
   while (queue.length > 0) {
@@ -50,7 +64,6 @@ export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNode
     columns.set(d, list);
   }
 
-  const HORIZONTAL_GAP = 160;
   const VERTICAL_GAP = 80;
   const START_X = 80;
   const CENTER_Y = 620;
@@ -72,6 +85,7 @@ export function computeAutoLayout<Graph extends Pick<Scene, "nodes" | "startNode
 
   return {
     ...graph,
+    startPosition: { x: START_X - HORIZONTAL_GAP - START_WIDTH, y: Math.round(CENTER_Y - heightOf(START_ID) / 2) },
     nodes: graph.nodes.map((node) => ({
       ...node,
       position: positionMap.get(node.id) ?? node.position,

@@ -9,11 +9,11 @@ mod value;
 
 pub use condition::{CompareOp, Condition, LatestResult, Logic, Verdict};
 pub use conversation::{
-    Check, Conversation, Deleted, Mutation, Outcome, Passage, ResponseOption, Scope, SharedDefinitions, Signal, SignalField,
+    Alternate, Check, Conversation, Deleted, Mutation, Opening, Outcome, Passage, ResponseOption, Scope, SharedDefinitions, Signal, SignalField,
     StateVariable, Voice, read_unchanging, to_json,
 };
 pub use play::{
     Asked, Attempt, Availability, CheckResult, Choice, Detours, Emitted, Game, Look, Obstacle, Place, Refusal, Standing, Step,
-    Values, Visit, answer, choose, look, settle,
+    Values, Visit, answer, begin, choose, look, settle,
 };
 pub use value::{Kind, Value};

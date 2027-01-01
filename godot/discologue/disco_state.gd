@@ -13,8 +13,8 @@ class _Game:
 
 class _Voices:
 	const guard1 = _Voice_guard1
-	const perception = _Voice_perception
-	const strength = _Voice_strength
+	const observation = _Voice_observation
+	const vigor = _Voice_vigor
 
 
 class _Voice_guard1:
@@ -23,17 +23,18 @@ class _Voice_guard1:
 	const TRUST = "20"
 
 
-class _Voice_perception:
+class _Voice_observation:
 	const Id = "3"
 
 
-class _Voice_strength:
+class _Voice_vigor:
 	const Id = "2"
 
 
 class _Conversations:
 	const cave = _Conversation_cave
 	const gate = _Conversation_gate
+	const hub = _Conversation_hub
 	const pier = _Conversation_pier
 	const shaft = _Conversation_shaft
 	const vault = _Conversation_vault
@@ -64,6 +65,17 @@ class _Conversation_gate:
 class _Checks_gate:
 	const FORCE_DOOR = "30"
 	const LISTEN = "31"
+
+
+class _Conversation_hub:
+	const Checks = _Checks_hub
+	const EVICTED = "44"
+	const Id = "15"
+	const RAIN = "43"
+
+
+class _Checks_hub:
+	const RECOGNIZE_HER = "70"
 
 
 class _Conversation_pier:

@@ -208,7 +208,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                     props.onSetValue(def().id, coerceValue(e.currentTarget.value, def()))
                   }
                   placeholder={def().type === "string" ? '""' : "0"}
-                  class="w-24 shrink-0 rounded-[2px] border border-bone-300/20 bg-ink-900 px-2 py-1 text-right font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
+                  class="w-24 shrink-0 rounded-[2px] border border-bone-300/20 bg-ink-900 px-2 py-1 text-right font-mono text-sm text-bone-100 outline-none focus:border-blue-400"
                 />
               }
             >
@@ -216,7 +216,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                 aria-label={`${def().name} value`}
                 value={String(currentValue())}
                 onChange={(e) => props.onSetValue(def().id, e.currentTarget.value)}
-                class="max-w-[136px] shrink-0 rounded-[2px] border border-psyche-400/40 bg-ink-900 px-2 py-1 font-mono text-sm text-psyche-400 outline-none focus:border-psyche-400"
+                class="max-w-[136px] shrink-0 rounded-[2px] border border-violet-400/40 bg-ink-900 px-2 py-1 font-mono text-sm text-violet-400 outline-none focus:border-violet-400"
               >
                 <For each={def().enumValues ?? []}>
                   {(opt) => (
@@ -235,7 +235,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
             aria-pressed={(currentValue() === true) ? "true" : "false"}
             class={`w-20 shrink-0 rounded-[2px] border px-2 py-1 font-mono text-sm transition ${
               currentValue() === true
-                ? "border-intellect-400/55 bg-intellect-400/20 text-intellect-400"
+                ? "border-blue-400/55 bg-blue-400/20 text-blue-400"
                 : "border-bone-400/25 bg-ink-900 text-bone-300"
             }`}
             onClick={() => props.onSetValue(def().id, !(currentValue() === true))}
@@ -247,7 +247,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
         <Show when={mayChange(def())}>
           <button
             type="button"
-            class="shrink-0 rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-intellect-400"
+            class="shrink-0 rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-blue-400"
             title={`Edit "${def().name}"`}
             aria-label={`Edit State Variable ${def().name}`}
             onClick={() => setInForm(def().id)}
@@ -279,7 +279,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
       <section class="space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5">
-            <Database class="h-4 w-4 text-intellect-400" />
+            <Database class="h-4 w-4 text-blue-400" />
             <h3 class="font-mono text-sm font-medium tracking-[0.1em] text-bone-100 uppercase">
               Typed State
             </h3>
@@ -300,7 +300,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
             <Show when={props.canWriteGame}>
               <button
                 type="button"
-                class="inline-flex items-center gap-1 rounded-[2px] border border-intellect-400/45 bg-intellect-400/15 px-2 py-0.5 font-mono text-sm text-intellect-400 hover:bg-intellect-400/25"
+                class="inline-flex items-center gap-1 rounded-[2px] border border-blue-400/45 bg-blue-400/15 px-2 py-0.5 font-mono text-sm text-blue-400 hover:bg-blue-400/25"
                 aria-label="New State Variable"
                 onClick={() => setInForm("new")}
               >
@@ -317,7 +317,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
           placeholder="Search states or characters…"
           value={stateSearch()}
           onInput={(e) => setStateSearch(e.currentTarget.value)}
-          class="w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-2.5 py-1.5 font-mono text-sm text-bone-100 outline-none placeholder:text-bone-500 focus:border-intellect-400"
+          class="w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-2.5 py-1.5 font-mono text-sm text-bone-100 outline-none placeholder:text-bone-500 focus:border-blue-400"
         />
 
         <Show when={props.canWriteGame && inForm() === "new"}>{form(() => undefined)}</Show>
@@ -346,7 +346,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
 
         {/* Character Scope */}
         <div class="space-y-1.5">
-          <button type="button" aria-expanded={collapsedCategories().character ? "false" : "true"} onClick={() => toggleCategory("character")} class="flex w-full items-center gap-1.5 text-left font-mono text-sm tracking-wider text-psyche-400 uppercase">
+          <button type="button" aria-expanded={collapsedCategories().character ? "false" : "true"} onClick={() => toggleCategory("character")} class="flex w-full items-center gap-1.5 text-left font-mono text-sm tracking-wider text-violet-400 uppercase">
             <ChevronDown class={`h-3.5 w-3.5 transition-transform ${collapsedCategories().character ? "-rotate-90" : ""}`} />
             <User class="h-3.5 w-3.5" /> Character
           </button>
@@ -366,7 +366,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
                     filteredGrouped().charGroups.find(([id]) => id === spkId)?.[1] ?? [];
                   const spk = () => voiceMap().get(spkId);
                   return (
-                    <div class="overflow-hidden rounded-[2px] border border-psyche-400/25 bg-ink-950/75">
+                    <div class="overflow-hidden rounded-[2px] border border-violet-400/25 bg-ink-950/75">
                       <div class="flex items-center gap-2 border-b border-bone-300/12 bg-ink-900/75 px-3 py-1.5">
                         <Portrait voice={spk()} size="sm" class="!h-6 !w-6" />
                         <span
@@ -393,14 +393,14 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
 
         {/* Conversation Scope */}
         <div class="space-y-1.5">
-          <button type="button" aria-expanded={collapsedCategories().conversation ? "false" : "true"} onClick={() => toggleCategory("conversation")} class="flex w-full items-center gap-1.5 text-left font-mono text-sm tracking-wider text-intellect-400 uppercase">
+          <button type="button" aria-expanded={collapsedCategories().conversation ? "false" : "true"} onClick={() => toggleCategory("conversation")} class="flex w-full items-center gap-1.5 text-left font-mono text-sm tracking-wider text-blue-400 uppercase">
             <ChevronDown class={`h-3.5 w-3.5 transition-transform ${collapsedCategories().conversation ? "-rotate-90" : ""}`} />
             <MessageSquare class="h-3.5 w-3.5" /> Conversation
             <span class="text-bone-400">({grouped().convVars.length})</span>
           </button>
           <Show when={!collapsedCategories().conversation}>
           <ConversationIdentifier identifier={props.identifier} canWrite={props.canWrite} onChange={props.onSetIdentifier} />
-          <div class="overflow-hidden rounded-[2px] border border-intellect-400/25 bg-ink-950/75 divide-y divide-bone-300/12">
+          <div class="overflow-hidden rounded-[2px] border border-blue-400/25 bg-ink-950/75 divide-y divide-bone-300/12">
             <Show
               when={filteredGrouped().convVars.length > 0}
               fallback={

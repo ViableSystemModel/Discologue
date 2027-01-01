@@ -124,7 +124,7 @@ export default function LandingPage() {
                         href={`/teams/${encodeURIComponent(item.teamId!)}`}
                         class="inline-flex items-center gap-1.5 rounded-[2px] border border-bone-300/18 bg-ink-900 px-2 py-0.5 font-mono text-xs text-bone-200 transition hover:border-brass-400/55 hover:text-brass-400"
                       >
-                        <Users class="h-3 w-3 text-intellect-400" />
+                        <Users class="h-3 w-3 text-blue-400" />
                         {item.teamName}
                       </a></Show>
                     </div>

@@ -77,10 +77,18 @@ describe("what the server stores", () => {
     const id = "9223372036854775807";
     const passage = (change: object) => ({ tag: "Passage", value: { passageId: BigInt(id), change } });
     const option = (change: object) => ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
+    const alternate = (change: object) => ({ tag: "Alternate", value: { passageAlternateId: BigInt(id), change } });
+    const condition = compare("5", "gt", 1);
     const check = (change: object) => ({ tag: "Check", value: { checkId: BigInt(id), change } });
     const cases: [Edit, object][] = [
       [{ of: "conversation", field: "name", value: "Pier" }, { tag: "Rename", value: "Pier" }],
       [{ of: "conversation", field: "entryPoint", value: id }, { tag: "SetEntryPoint", value: BigInt(id) }],
+      [{ of: "conversation", field: "openings", value: [{ id: "a", condition, targetId: id }, { id: "b", targetId: null }] }, {
+        tag: "SetOpenings",
+        value: [{ id: "a", condition: storeCondition(condition), targetPassageId: BigInt(id) }, { id: "b", condition: undefined, targetPassageId: undefined }],
+      }],
+      [{ of: "conversation", field: "startPosition", value: { x: -1.5, y: 2 } }, { tag: "SetStartPosition", value: { x: -1.5, y: 2 } }],
+      [{ of: "conversation", field: "startPosition", value: undefined }, { tag: "SetStartPosition", value: undefined }],
       [{ of: "passage", id, field: "created", value: true }, passage({ tag: "Create" })],
       [{ of: "passage", id, field: "deleted", value: true }, passage({ tag: "Delete" })],
       [{ of: "passage", id, field: "deleted", value: false }, passage({ tag: "Restore" })],
@@ -99,6 +107,12 @@ describe("what the server stores", () => {
       [{ of: "option", id, field: "hideWhenUnmet", value: undefined }, option({ tag: "HideWhenUnmet", value: false })],
       [{ of: "option", id, field: "mutations", value: [] }, option({ tag: "Mutations", value: [] })],
       [{ of: "option", id, field: "signals", value: [] }, option({ tag: "Signals", value: [] })],
+      [{ of: "alternate", id, field: "created", value: "3" }, alternate({ tag: "Create", value: 3n })],
+      [{ of: "alternate", id, field: "deleted", value: true }, alternate({ tag: "Delete" })],
+      [{ of: "alternate", id, field: "deleted", value: false }, alternate({ tag: "Restore" })],
+      [{ of: "alternate", id, field: "place", value: 0.5 }, alternate({ tag: "Place", value: 0.5 })],
+      [{ of: "alternate", id, field: "condition", value: condition }, alternate({ tag: "Condition", value: storeCondition(condition) })],
+      [{ of: "alternate", id, field: "condition", value: undefined }, alternate({ tag: "Condition", value: undefined })],
       [{ of: "check", id, field: "created", value: { of: "option", id: "3" } }, check({ tag: "Create", value: { tag: "ResponseOption", value: 3n } })],
       [{ of: "check", id, field: "created", value: { of: "passage", id: "3" } }, check({ tag: "Create", value: { tag: "Passage", value: 3n } })],
       [{ of: "check", id, field: "passive", value: true }, check({ tag: "Passive", value: true })],
@@ -122,6 +136,7 @@ describe("what the server stores", () => {
     for (const [edit, stored] of cases) expect(send(Stored.Edit, storeEdit(edit)), edit.field).toMatchObject(stored);
     const update = new Uint8Array([1, 2]);
     expect(send(Stored.Edit, storeTextUpdate({ of: "option", id, update }))).toEqual(option({ tag: "Text", value: update }));
+    expect(send(Stored.Edit, storeTextUpdate({ of: "alternate", id, update }))).toEqual(alternate({ tag: "Text", value: update }));
   });
 
   it("says why a State Variable is gone", () => {
