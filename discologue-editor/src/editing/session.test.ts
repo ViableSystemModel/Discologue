@@ -193,7 +193,7 @@ describe("saving", () => {
     const made: GraphNode[] = [
       passageNode("4", "91", { name: "New", text: "Hello", voiceId: "7", position: { x: 5, y: 6 } }),
       optionsNode("40", option("41", "4", { text: "Go", toneTag: "Calm", condition, hideWhenUnmet: true }), option("42", null, { condition: isSway })),
-      check("91", "40", "50", { code: "sway", voiceId: "7", difficulty: 12.5, onceOnly: true }),
+      check("91", "40", "50", { code: "sway", voiceId: "7", difficulty: 12.5, onceOnly: true, secret: true }),
       branch("50", "60", { id: "51", condition: isSway, next: "4" }, { id: "52", next: "70" }),
       { ...sequence("60", "70", null, "4"), after: "loop" },
       { ...effect("70", "80", ...mutations), signals },
@@ -207,7 +207,7 @@ describe("saving", () => {
 
     const change: Record<string, Partial<GraphNode>> = {
       50: { cases: [{ id: "52", condition, next: "4" }], otherwise: null }, 60: { turns: [], after: "stay" }, 70: { mutations: [], signals: [], next: null },
-      91: { difficulty: 3, onceOnly: undefined, success: null, failure: "4" },
+      91: { difficulty: 3, onceOnly: undefined, secret: undefined, success: null, failure: "4" },
     };
     ola.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, ...change[node.id] }) as GraphNode) }));
     await pause();

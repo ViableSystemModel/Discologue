@@ -185,6 +185,7 @@ fn node(row: stored::NodeCopy, ways: &Ways) -> Option<Node> {
         stored::NodeContent::Check(check) => Content::Check(Check {
             code: check.code,
             once_only: check.once_only,
+            secret: row.secret,
             voice_id: check.voice_id.map(|id| id.to_string()),
             difficulty: check.difficulty,
             success: ways.entry(check.success),
@@ -384,6 +385,7 @@ mod tests {
             text: String::new(),
             damaged: false,
             created_at: spacetimedb_sdk::Timestamp::UNIX_EPOCH,
+            secret: false,
         }
     }
 

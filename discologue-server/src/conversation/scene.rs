@@ -108,6 +108,7 @@ pub fn create_conversation(ctx: &ReducerContext, team_id: u64, name: String) -> 
         created,
         updated: None,
         deleted: None,
+        secret: false,
     });
     Ok(())
 }

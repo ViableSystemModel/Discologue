@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Condition, Kind, Value};
 
-const SCHEMA_VERSION: u32 = 9;
+const SCHEMA_VERSION: u32 = 10;
 
 /// What a Conversation's file holds. An exported one has the Voices and State Variables it uses. A
 /// pulled one has only its own State Variables, as the rest is in the Game's file.
@@ -252,6 +252,9 @@ pub struct Check {
     /// It can be attempted once in a playthrough, whatever unlocks it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub once_only: bool,
+    /// Players hear nothing of it unless it succeeds.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub secret: bool,
     /// None unless a writer picks one.
     pub voice_id: Option<String>,
     /// What it means is up to the game.

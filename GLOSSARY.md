@@ -44,10 +44,10 @@ What game code calls a **Voice** or **Conversation**. It is unique within the **
 _Avoid_: slug, key, code name
 
 **Passage**:
-A **Node** with one line from a **Voice**. When the **Conversation** gets to it, it arrives in the game, together with the **Options** that directly follow it, if any. Without those, the game goes on to what comes next when it's ready, such as when the player presses a key.
+A **Node** with one line from a **Voice**. When the **Conversation** gets to it, it arrives in the game, together with the **Options** that follow it, if any, also when only Nodes that say nothing are in between. Without those, the game goes on to what comes next when it's ready, such as when the player presses a key.
 
 **Options**:
-A **Node** with a list of **Response Options** for the player to choose from. Any number of **Nodes** can lead to the same Options, so that the player can return to them after a different line each time. When they don't directly follow a **Passage**, the line that was said last stays.
+A **Node** with a list of **Response Options** for the player to choose from. Any number of **Nodes** can lead to the same Options, so that the player can return to them after a different line each time. When they don't follow a **Passage**, the line that was said last stays.
 _Avoid_: choices, menu, hub
 
 **Branch**:
@@ -98,6 +98,10 @@ Said of a **Response Option** whose **Condition** isn't met, or that leads to a 
 **Check**:
 A **Node** that succeeds or fails, and leads somewhere for each. It has a difficulty, a number whose meaning each game decides, and may have a **Voice**, such as the skill it takes. The **Conversation** waits while the game decides the result. Its code, unique within its Conversation, is what game code calls it. A **Response Option** that leads to one, also through **Effects**, shows the player what they're in for. Any other is attempted without the player choosing it.
 _Avoid_: Skill Check, roll, Active, Passive
+
+**Secret**:
+Said of a **Check** that players only hear of when it succeeds. Nothing shows that it was attempted or failed, so a **Response Option** that leads to one doesn't say so, and isn't **Unavailable** because of it. The **Conversation** still goes the way of failure, and the game and **Conditions** still know the result.
+_Avoid_: Passive, Hidden
 
 **Check Lock**:
 What keeps a **Check** from being attempted until it is unlocked. A **Response Option** that leads to it is **Unavailable** meanwhile, and anything else that leads to it goes the way of failure. The game can lock and unlock a single Check, or all of those in the **Game**, in a **Conversation**, or of one **Voice**; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.

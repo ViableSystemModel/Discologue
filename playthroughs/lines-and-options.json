@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 9,
+    "schemaVersion": 10,
     "id": "lines-and-options",
     "title": "Lines and options",
     "identifier": "lines_and_options",

@@ -1183,3 +1183,54 @@ func test_loading_on_another_thread() -> void:
 	var conversation: DiscoConversation = ResourceLoader.load_threaded_get(PATH)
 	expect(conversation.title, "Extra", "loaded")
 	expect((await begin(conversation)).passage.text, "Not in the discologue folder.", "plays")
+
+
+## One of the playthroughs' Conversations.
+func from_playthroughs(file: String) -> DiscoConversation:
+	var folder := ProjectSettings.globalize_path("res://").path_join("../playthroughs")
+	var scene: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(file + ".json"))).scene
+	scene.schemaVersion = int(scene.schemaVersion)
+	var path := "user://plugin-%s.disco" % file
+	FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(scene, "", true, true))
+	return ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+
+
+func test_a_line_arrives_once_with_what_comes_along() -> void:
+	heard.clear()
+	var run := await begin(from_playthroughs("coming-along"))
+	expect(heard.slice(2), [
+		"rang " + str({}), "coming_along at hello"
+	], "the Effect first, and no options_changed")
+	expect(available(run.passage).size(), 9, "the options came with it")
+	heard.clear()
+	run.choose("between")
+	expect_heard(["coming_along at before"], "what comes between two lines waits")
+	expect(run.passage.is_continuing, true, "for the player")
+
+
+func test_a_secret_check_after_a_line() -> void:
+	var conversation := from_playthroughs("secret-checks")
+	heard.clear()
+	var run := await begin(conversation)
+	expect_heard(["secret_checks started", "asked for notice"], "before the line arrives")
+	expect([run.check.secret, run.passage.id, run.passage.options, run.passage.is_continuing], [true, "gate", [], false], "the line is known already")
+	for frame in 2:
+		await get_tree().process_frame
+	expect_heard([], "it waits")
+	run.check.answer(false)
+	expect_heard(["secret_checks at gate"], "only the line, when it failed")
+	expect([run.passage.checks, available(run.passage)], [[], ["ask", "hidden-ask", "push", "leave", "pry"]], "nothing tells")
+	expect(run.passage.options[0].check, null, "nor that another one is ahead")
+	expect(run.passage.options[2].check != null, true, "unlike one that isn't secret")
+
+	Discologue.reset()
+	Discologue.check_attempted.connect(func(check): check.answer(true), CONNECT_ONE_SHOT)
+	heard.clear()
+	run = await begin(conversation)
+	expect_heard(["secret_checks started", "asked for notice", "secret_checks at gate"], "answered right away")
+	expect([run.passage.is_continuing, run.passage.checks], [true, []], "the player reads first")
+	var saved := JSON.stringify(Discologue.save_data())
+	run.proceed()
+	expect_heard(["secret_checks at noticed"], "then what they noticed")
+	expect(run.passage.checks.map(func(check): return [check.id, check.succeeded]), [["notice", true]], "and because of what")
+	expect(Discologue.load_data(JSON.parse_string(saved)), true, "loaded")

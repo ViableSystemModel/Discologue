@@ -104,7 +104,7 @@ test("a Pull has everything that the editor shows", async () => {
         option(newStoredId(), null, { text: "" }),
         option(newStoredId(), deleted)),
       check(steer, second, deleted, { code: "steer_clear", name: "Past the rocks", onceOnly: true, voiceId: mara, difficulty: 12.5 }),
-      check(notice, third, empty, { code: "notice", voiceId: null, difficulty: 6 }),
+      check(notice, third, empty, { code: "notice", voiceId: null, difficulty: 6, secret: true }),
       check(rustys, null, null, { code: "forgotten", voiceId: rusty, difficulty: 0 }),
       { ...sequence(turns), turns: [{ id: "1", next: second }, { id: "2", next: lost }, { id: "3", next: pile }], after: "loop" },
       passage(second, turns, { name: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 } }),
@@ -149,7 +149,7 @@ test("a Pull has everything that the editor shows", async () => {
   expect(content).toEqual(expected.conversation);
   expect(Math.abs(Date.parse(changedAt) - Date.now())).toBeLessThan(60_000);
   const game = await read("game.json");
-  expect(game).toMatchObject({ schemaVersion: 9, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
+  expect(game).toMatchObject({ schemaVersion: 10, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
   expect(game.stateVariables.map((each: { name: string }) => each.name)).toEqual(["trust", "days"]);
   expect(game.voices).toEqual([
     { id: mara, name: "Mara", identifier: "mara", title: "Pilot", color: "#e6bb62", portrait: "portraits/mara.png" },

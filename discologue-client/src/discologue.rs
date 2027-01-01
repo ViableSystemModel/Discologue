@@ -482,24 +482,36 @@ impl Library {
 
 /// None when the Conversation is about to end. What's empty is left out.
 fn save_place(place: &Place) -> Option<VarDictionary> {
-    let (name, id) = match &place.spot {
-        Spot::At { node_id } => ("at", node_id),
-        Spot::Toward { target: Some(target) } => ("toward", target),
+    // Of any type, like what comes out of JSON.
+    let result = |each: &CheckResult| vdict! { "check" => each.check_id.as_str(), "succeeded" => each.succeeded }.to_variant();
+    let mut saved = match &place.spot {
+        Spot::At { node_id } => vdict! { "at" => node_id.as_str() },
+        Spot::Toward { target: Some(target) } => vdict! { "toward" => target.as_str() },
+        Spot::Held { target, result: answered } => {
+            let mut held = VarDictionary::new();
+            if let Some(target) = target {
+                held.set("toward", target.as_str());
+            }
+            if let Some(answered) = answered {
+                held.set("result", &result(answered));
+            }
+            vdict! { "held" => &held.to_variant() }
+        }
         Spot::Toward { target: None } | Spot::End { .. } => return None,
     };
-    let mut saved = vdict! { name => id.as_str() };
     if let Some(line) = &place.line {
         saved.set("line", line.as_str());
     }
-    // Of any type, like what comes out of JSON.
     if !place.led_here.is_empty() {
-        let result = |each: &CheckResult| vdict! { "check" => each.check_id.as_str(), "succeeded" => each.succeeded };
-        let results: VarArray = place.led_here.iter().map(|each| result(each).to_variant()).collect();
+        let results: VarArray = place.led_here.iter().map(result).collect();
         saved.set("led_here", &results.to_variant());
     }
     if !place.passed.is_empty() {
         let passed: VarArray = place.passed.iter().map(|id| GString::from(id).to_variant()).collect();
         saved.set("passed", &passed.to_variant());
+    }
+    if place.is_ahead {
+        saved.set("ahead", true);
     }
     Some(saved)
 }
@@ -531,23 +543,30 @@ fn parse(data: &VarDictionary) -> Option<(Values, Vec<(String, Place)>)> {
 fn parse_place(saved: &Variant) -> Option<Place> {
     let saved = saved.try_to::<VarDictionary>().ok()?;
     let id = |name: &str| saved.get(name).map(|id| id.stringify().to_string());
-    let spot = match (id("at"), id("toward")) {
-        (Some(node_id), None) => Spot::At { node_id },
-        (None, target @ Some(_)) => Spot::Toward { target },
+    let result = |each: Variant| {
+        let each = each.try_to::<VarDictionary>().ok()?;
+        Some(CheckResult { check_id: each.get("check")?.stringify().to_string(), succeeded: each.get("succeeded")?.try_to().ok()? })
+    };
+    let spot = match (id("at"), id("toward"), saved.get("held")) {
+        (Some(node_id), None, None) => Spot::At { node_id },
+        (None, target @ Some(_), None) => Spot::Toward { target },
+        (None, None, Some(held)) => {
+            let held = held.try_to::<VarDictionary>().ok()?;
+            let result = match held.get("result") {
+                None => None,
+                Some(answered) => Some(result(answered)?),
+            };
+            Spot::Held { target: held.get("toward").map(|id| id.stringify().to_string()), result }
+        }
         _ => return None,
     };
     let led_here = match saved.get("led_here") {
         None => vec![],
-        Some(results) => {
-            let result = |each: Variant| {
-                let each = each.try_to::<VarDictionary>().ok()?;
-                Some(CheckResult { check_id: each.get("check")?.stringify().to_string(), succeeded: each.get("succeeded")?.try_to().ok()? })
-            };
-            results.try_to::<VarArray>().ok()?.iter_shared().map(result).collect::<Option<_>>()?
-        }
+        Some(results) => results.try_to::<VarArray>().ok()?.iter_shared().map(result).collect::<Option<_>>()?,
     };
     let passed = saved.get("passed").map_or(Some(vec![]), |ids| texts(&ids))?;
-    Some(Place { spot, line: id("line"), led_here, passed })
+    let is_ahead = saved.get("ahead").map_or(Some(false), |is_ahead| is_ahead.try_to().ok())?;
+    Some(Place { spot, line: id("line"), led_here, passed, is_ahead })
 }
 
 fn texts(array: &Variant) -> Option<Vec<String>> {

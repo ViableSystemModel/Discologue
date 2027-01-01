@@ -152,7 +152,7 @@ mod tests {
             format!(r#"{{"id": "{id}", "kind": "check", "code": "{code}", "voiceId": null, "difficulty": 1, "success": null, "failure": null}}"#)
         };
         Conversation::from_json(&format!(
-            r##"{{"schemaVersion": 9, "id": "{identifier}", "title": "", "identifier": "{identifier}", "start": null,
+            r##"{{"schemaVersion": 10, "id": "{identifier}", "title": "", "identifier": "{identifier}", "start": null,
                 "nodes": [{}], "stateVariables": [{}], "voices": [
                     {{"id": "7", "name": "Guard", "identifier": "guard1", "color": "#ffffff"}},
                     {{"id": "8", "name": "Self", "identifier": "self", "color": "#ffffff"}},

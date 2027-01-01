@@ -41,7 +41,7 @@ const evaluate = (condition: ConditionExpr, values = {}, results = {}) => {
     start: "a", startPosition: { x: 0, y: 0 }, stateVariables, voices, deletedNodes: [{ node: check("4", null, null, { code: "charm" }) }],
     nodes: [options("a", option("o", null, { condition })), check("1", null, null, { code: "sway" }), check("2", null, null, { code: "other" })],
   };
-  const { isAvailable, reason } = look({ ...beginning(0), opening: undefined, at: { spot: { kind: "at", nodeId: "a" }, line: null, ledHere: [], passed: [] }, values, results }, script).choices[0];
+  const { isAvailable, reason } = look({ ...beginning(0), opening: undefined, at: { spot: { kind: "at", nodeId: "a" }, line: null, ledHere: [], passed: [], isAhead: false }, values, results }, script).choices[0];
   return { passed: isAvailable, reason };
 };
 const passes = (expr: ConditionExpr, values = {}, results = {}) => evaluate(expr, values, results).passed;

@@ -263,7 +263,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
             <>
               <For each={list().options} keyed={(option) => option.id}>
                 {(option, index) => {
-                  const check = () => checkBehind(props.graph, option().next);
+                  const behind = () => checkBehind(props.graph, option().next);
+                  /** One that decides whether this can be chosen, which a secret one never does. */
+                  const check = () => (behind()?.secret ? undefined : behind());
                   const [asksCondition, setAsksCondition] = createSignal(false);
                   const inOption = (name: string) => place(`option/${option().id}/${name}`);
                   let text: HTMLTextAreaElement | undefined;
@@ -283,8 +285,13 @@ export function InspectorPanel(props: InspectorPanelProps) {
                       </PresenceField>
                       <Show when={damaged().has(`option ${option().id}`)}><p class="text-sm text-vermilion-400">Part of this text {DAMAGED_TEXT_HINT}</p></Show>
                       {target(() => source(option().id), () => `Where option ${index() + 1} leads`, () => option().next)}
-                      <Show when={check()}>
-                        {(check) => <p class="text-sm text-bone-400">Attempts the Check <span class="font-mono text-bone-200">{check().code}</span>. While that can’t be attempted, neither can this be chosen.</p>}
+                      <Show when={behind()}>
+                        {(check) => (
+                          <p class="text-sm text-bone-400">
+                            Attempts the {check().secret ? "secret Check" : "Check"} <span class="font-mono text-bone-200">{check().code}</span>.{" "}
+                            {check().secret ? "Players can’t tell." : "While that can’t be attempted, neither can this be chosen."}
+                          </p>
+                        )}
                       </Show>
                       <Show when={option().condition || asksCondition()}>
                         {field(inOption("condition"), (
@@ -366,6 +373,12 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 <label class="flex items-start gap-2 text-sm text-bone-200">
                   <input type="checkbox" class="mt-1" checked={check().onceOnly ?? false} onChange={(e) => { const onceOnly = e.currentTarget.checked || undefined; change("check", () => ({ onceOnly })); }} />
                   <span>Once Only<span class="block text-bone-400">Players get one attempt.</span></span>
+                </label>
+              ))}
+              {field(place("secret"), (
+                <label class="flex items-start gap-2 text-sm text-bone-200">
+                  <input type="checkbox" class="mt-1" checked={check().secret ?? false} onChange={(e) => { const secret = e.currentTarget.checked || undefined; change("check", () => ({ secret })); }} />
+                  <span>Secret<span class="block text-bone-400">Players only hear of it when it succeeds. Let failure lead to where things go on without it.</span></span>
                 </label>
               ))}
               {leads("Success", () => source("success"), "Success", () => check().success)}

@@ -103,6 +103,8 @@ describe("what the server stores", () => {
       [{ of: "node", id, field: "difficulty", value: 12.5 }, node({ tag: "Difficulty", value: 12.5 })],
       [{ of: "node", id, field: "onceOnly", value: true }, node({ tag: "OnceOnly", value: true })],
       [{ of: "node", id, field: "onceOnly", value: undefined }, node({ tag: "OnceOnly", value: false })],
+      [{ of: "node", id, field: "secret", value: true }, node({ tag: "Secret", value: true })],
+      [{ of: "node", id, field: "secret", value: undefined }, node({ tag: "Secret", value: false })],
       [{ of: "node", id, field: "cases", value: [{ id: "51", condition, next: "3" }, { id: "52", next: null }] }, node({
         tag: "Cases", value: [{ id: 51n, condition: storeCondition(condition), next: 3n }, { id: 52n, condition: undefined, next: undefined }],
       })],
@@ -145,7 +147,7 @@ describe("what the server stores", () => {
     for (const content of contents) {
       const stored = send(Stored.Edit, storeEdit({ of: "node", id: "9", field: "created", value: content }));
       if (stored.tag !== "Node" || stored.value.change.tag !== "Create") throw new Error(stored.tag);
-      const row = { nodeId: 9n, conversationId: 1n, name: "", position: { x: 1, y: 2 }, within: undefined, content: stored.value.change.value.content, created: edit, updated: undefined, deleted: undefined };
+      const row = { nodeId: 9n, conversationId: 1n, name: "", position: { x: 1, y: 2 }, within: undefined, content: stored.value.change.value.content, created: edit, updated: undefined, deleted: undefined, secret: false };
       expect(readNode(send(Stored.Node, row))).toEqual({ ...content, position: { x: 1, y: 2 }, createdAt: 3, deleted: false, changedBy: "2" });
       expect(readNode({ ...row, name: "Pier", within: { stackId: 4n, place: 0.5 }, deleted: { ...edit, by: 5n } }))
         .toMatchObject({ name: "Pier", within: { stackId: "4", place: 0.5 }, deleted: true, changedBy: "5" });

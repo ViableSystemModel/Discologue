@@ -23,7 +23,7 @@ export function CheckList(props: CheckListProps) {
               <div class="min-w-0 flex-1">
                 <p class="truncate font-mono text-sm text-bone-100" title={check().code}>{check().code}</p>
                 <p class="truncate text-sm text-bone-400">
-                  {[voiceOf(check(), props.graph.voices)?.name, CHECK_OUTCOME_LABELS[outcomeOf(result())], check().onceOnly && (result() === undefined ? "Once Only" : "Used up")].filter(Boolean).join(" · ")}
+                  {[voiceOf(check(), props.graph.voices)?.name, CHECK_OUTCOME_LABELS[outcomeOf(result())], check().onceOnly && (result() === undefined ? "Once Only" : "Used up"), check().secret && "Secret"].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <button

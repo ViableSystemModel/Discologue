@@ -15,7 +15,7 @@ func test_playthroughs() -> void:
 		if name.get_extension() != "json":
 			continue
 		var content: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(name)))
-		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 9 as 9.0.
+		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 10 as 10.0.
 		var path := "user://%s.disco" % name.get_basename()
 		FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(content.scene, "", true, true))
 		var conversation: DiscoConversation = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
@@ -131,7 +131,7 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 			"code": check.name,
 			"voice": check.voice.id if check.voice else null,
 			"difficulty": check.difficulty,
-		} if check else null
+		}.merged({"secret": true} if check.secret else {}) if check else null
 		expect(asked, expected.asks, label + " asks")
 	var shown: Array = passage.options if passage else []
 	if expected.has("available"):

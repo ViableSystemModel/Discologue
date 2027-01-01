@@ -31,7 +31,7 @@ test("everyone on the Game can read what a Team released, exactly as it was", as
   const [asked, steady, pile, after, way, end] = [1, 2, 3, 4, 5, 6].map(newStoredId);
   editor.setNode(id, { name: "Pier", voiceId: mara, text: "Fog. 🌊", next: steady });
   editor.add(
-    check(steady, asked, way, { code: "steady", voiceId: mara, difficulty: 8 }),
+    check(steady, asked, way, { code: "steady", voiceId: mara, difficulty: 8, secret: true }),
     options(asked, option(newStoredId(), pile, { text: "Wait.", toneTag: "Calm", condition: { kind: "compare", variableId: mood, op: "eq", value: "tense" } })),
     // As it was written, also with what's only for writing.
     stack(pile, id, { ...effect(after, null, { id: "m", variableId: trust, op: "increment", value: 1 }), signals: [{ id: "s", name: "fog", fields: [{ name: "level", value: 2 }] }] }, line(newStoredId())),

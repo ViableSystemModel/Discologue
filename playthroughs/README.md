@@ -24,12 +24,12 @@ Anything a step doesn't mention isn't checked by it.
 
 | Field | Meaning |
 | --- | --- |
-| `standing` | `open`: waits for a choice. `continue`: there's only the line to read, and something comes after it. The game goes on with `proceed`. `waiting`: waits for the game to answer a Check. `stuck`: every Response Option is unavailable, so the Conversation stays paused and the game decides. `ended`: it ended, or nothing comes after the current line. `missing`: what it's at doesn't exist. |
+| `standing` | `open`: waits for a choice. `continue`: there's only the line to read, and something comes after it, or already came of a secret Check. The game goes on with `proceed`. `waiting`: waits for the game to answer a Check. `stuck`: every Response Option is unavailable, so the Conversation stays paused and the game decides. `ended`: it ended, or nothing comes after the current line. `missing`: what it's at doesn't exist. |
 | `passage` | The id of the Passage that arrived last, whose line the player still sees, or `null` before the first one and after something that ended the Conversation. |
 | `text` | What that one says. |
 | `options` | The id of the Options that can be chosen from now. |
-| `reachedBy` | The Checks that were answered since the last Passage or Options before this, in order, each with its `check` and whether it `succeeded`. |
-| `asks` | What the game is told of the Check that the Conversation waits for: `check` is its id, `voice` that of its Voice, or `null` when it has none or one that doesn't exist, and then its `code` and its `difficulty`. `null` when it doesn't wait. |
+| `reachedBy` | The Checks that were answered since the last Passage or Options before this, in order, each with its `check` and whether it `succeeded`. Without [secret](#secret-checks) ones that failed. |
+| `asks` | What the game is told of the Check that the Conversation waits for: `check` is its id, `voice` that of its Voice, or `null` when it has none or one that doesn't exist, and then its `code` and its `difficulty`, and `secret` when it is. `null` when it doesn't wait. |
 | `available` | The ids of the Response Options that can be chosen, in order. |
 | `locked` | The ids of those that can't be chosen but are shown to the player, in order. |
 | `hidden` | The ids of those that can't be chosen and that the player doesn't see, in order. |
@@ -44,7 +44,13 @@ Anything a step doesn't mention isn't checked by it.
 
 Every outlet leads to one Node, or ends the Conversation. From there it goes on by itself, through Branches, Sequences, Effects and Checks that can't be attempted, until it's at a Passage, Options or a Check that the game has to answer. When it comes back to one of those that it went through since the last Passage or Options, the Conversation ends, as it could otherwise go round forever. That includes Checks that were answered.
 
-Options right after a Passage come along with it: the player gets the line and the choices at once. Anything in between, such as an Effect, makes that two steps: first the line, and after `proceed` the Options. These don't replace the line, so the last one that was said stays. The same goes for a Check.
+Options after a Passage come along with it: the player gets the line and the choices at once. That goes for those right after it, and for those that are only behind Branches, Sequences, Effects, Checks that can't be attempted, and [secret ones](#secret-checks) when they fail. The Conversation goes through all of these before the line arrives, so that the player needn't go on for nothing. With anything else in between, or another line after them, they wait until `proceed`.
+
+A line is also the last one right away when only Branches, Sequences and Checks like those are between it and the end. Effects there wait until `proceed`.
+
+Whether something comes along is worked out before any of it happens. If the game then changes values when it gets a Signal, so that it leads elsewhere after all, the rest waits until `proceed`.
+
+Options that the Conversation gets to without a new line don't replace the last one, so what was said stays. The same goes for a Check.
 
 - A **Branch** goes the way of the first case whose Condition is met when it's reached, or else the other way. A case without a Condition is passed over.
 - A **Sequence** counts how often it was reached in the whole playthrough, and goes another way each time. After the last, it goes that way again, or begins from the first. One without turns ends the Conversation.
@@ -59,3 +65,9 @@ A Response Option that leads to a Check is unavailable while that can't be attem
 Results and Check Locks are kept when a Check is deleted. A Condition on a deleted one can't be worked out, so it's never met, not even negated. A State Mutation on one changes nothing.
 
 Numbers are 64-bit floating point. Text is compared without regard to upper and lower case.
+
+### Secret Checks
+
+The player must not notice one, unless it succeeds. So when it fails, it isn't among those that led somewhere, although its result is recorded. And a Response Option that leads to one can be chosen like any other, also while the Check can't be attempted. It then goes the way of failure.
+
+One that comes along with a line is asked about before that arrives. When it succeeds, what that leads to waits until `proceed`, and only then is the Check among those that led somewhere.

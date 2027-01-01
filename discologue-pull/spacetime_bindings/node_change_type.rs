@@ -52,6 +52,8 @@ pub enum NodeChange {
     Mutations(Vec<StateMutation>),
 
     Signals(Vec<Signal>),
+
+    Secret(bool),
 }
 
 impl __sdk::InModule for NodeChange {

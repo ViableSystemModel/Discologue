@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 9,
+    "schemaVersion": 10,
     "id": "check-first",
     "title": "A Check first",
     "identifier": "check_first",

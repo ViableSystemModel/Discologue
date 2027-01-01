@@ -21,6 +21,10 @@ pub struct DiscoCheck {
     /// What it means is up to the game.
     #[var(no_set)]
     difficulty: f64,
+    /// Players should hear nothing of it unless it succeeds. So don't show that it's attempted, and only
+    /// show the result when it's a success.
+    #[var(no_set)]
+    secret: bool,
     #[var(no_set)]
     run: Gd<DiscoRun>,
     /// How this attempt went: true or false, and null until the game has answered.
@@ -47,6 +51,7 @@ impl DiscoCheck {
             name: check.code.as_str().into(),
             voice: voice.map(DiscoVoice::new),
             difficulty: check.difficulty,
+            secret: check.secret,
             run,
             succeeded: succeeded.map(|succeeded| succeeded.to_variant()).unwrap_or_default(),
         })

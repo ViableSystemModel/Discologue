@@ -33,6 +33,8 @@ export type Entry =
   | {
     readonly is: "checked"; readonly nodeId: string; readonly code: string; readonly voiceName?: string; readonly voiceColor?: string;
     readonly difficulty: number; readonly succeeded: boolean; readonly step: number;
+    /** It was a secret one that failed, so players hear nothing of it. */
+    readonly isUnnoticed: boolean;
   }
   /** What a Node did that players never see. */
   | { readonly is: "note"; readonly nodeId: string; readonly text: string }
@@ -66,7 +68,7 @@ export type Playthrough = Moment & {
 
 const MAX_SIGNALS = 80;
 const FRESH: State = { values: {}, results: {}, locked: [], visits: {} };
-const NOWHERE: Place = { spot: { kind: "toward", target: null }, line: null, ledHere: [], passed: [] };
+const NOWHERE: Place = { spot: { kind: "toward", target: null }, line: null, ledHere: [], passed: [], isAhead: false };
 
 const stateOf = ({ values, results, locked, visits }: State): State => ({ values, results, locked, visits });
 const opened = (opening: Opening): Playthrough =>
@@ -135,10 +137,17 @@ export function createRules(module: Module["Service"]) {
   };
 
   /** What a step that the rules took makes of a playthrough, and what there is to tell about it. */
-  function after(play: Moment, { graph }: Unfolded<Played>, { at, state, ways, emitted }: Done, first: Source | undefined, said: ReadonlyArray<Entry>, time: number): Moment {
+  function after(play: Moment, { graph }: Unfolded<Played>, { at, state, ways, lineAfter, emitted }: Done, first: Source | undefined, said: ReadonlyArray<Entry>, time: number): Moment {
     const known = buildReferences(graph);
     const log = [...play.log, ...said];
-    for (const { nodeId, outlet } of ways) {
+    const addLine = () => {
+      const line = nodeIn(graph, at.line);
+      if (line?.kind !== "passage") return;
+      const voice = graph.voices.find(({ id }) => id === line.voiceId);
+      log.push({ is: "line", nodeId: line.id, text: line.text, voiceName: voice?.name, voiceColor: voice?.color });
+    };
+    for (const [index, { nodeId, outlet }] of ways.entries()) {
+      if (index === lineAfter) addLine();
       const node = nodeIn(graph, nodeId);
       const note = (text: string) => log.push({ is: "note", nodeId, text });
       switch (node?.kind) {
@@ -154,11 +163,7 @@ export function createRules(module: Module["Service"]) {
           for (const signal of emitted) if (signal.nodeId === nodeId) log.push({ is: "signal", nodeId, name: signal.name });
       }
     }
-    const line = at.spot.kind === "at" ? nodeIn(graph, at.spot.nodeId) : undefined;
-    if (line?.kind === "passage") {
-      const voice = graph.voices.find(({ id }) => id === line.voiceId);
-      log.push({ is: "line", nodeId: line.id, text: line.text, voiceName: voice?.name, voiceColor: voice?.color });
-    }
+    if (lineAfter === ways.length) addLine();
     const last = play.signals[0]?.id ?? 0;
     const signals = emitted.map(({ nodeId, name, payload }, index): EmittedSignal => {
       const effect = nodeIn(graph, nodeId);
@@ -196,7 +201,7 @@ export function createRules(module: Module["Service"]) {
     const { results, locked, visits, log, trail, signals, at } = play;
     const state: State = { values: seen.values, results, locked, visits };
     const [line, options, check] = [seen.lineId, seen.optionsId, seen.askedId].map((id) => nodeIn(graph, id));
-    const nodeId = options?.id ?? (at.spot.kind === "at" ? at.spot.nodeId : null);
+    const nodeId = options?.id ?? (at.spot.kind === "at" ? at.spot.nodeId : at.spot.kind === "held" ? at.line : null);
     // Options that come with a line were reached from it.
     const isWithLine = options && at.spot.kind === "at" && at.spot.nodeId === line?.id;
     return {
@@ -299,7 +304,9 @@ export function createRules(module: Module["Service"]) {
       const { standing, line } = look(play, written);
       if (standing === "waiting") return { refused: "waiting" };
       if (standing !== "continue" || !line) return { refused: "notContinuing" };
-      return take(play, written, { do: "proceed" }, { nodeId: line.id, key: NEXT }, [], time);
+      // What led to what's next may have been a Check after the line.
+      const from = (play.at.spot.kind === "held" && play.trail.at(-1)) || { nodeId: line.id, key: NEXT };
+      return take(play, written, { do: "proceed" }, from, [], time);
     },
 
     /** Says how the Check went that the Conversation waits for. */
@@ -307,8 +314,9 @@ export function createRules(module: Module["Service"]) {
       const play = settled(unsettled, written);
       const { asked } = look(play, written);
       if (asked?.check.id !== checkId) return { refused: "unasked" };
-      const { check: { code, difficulty }, voice } = asked;
-      const said: Entry = { is: "checked", nodeId: checkId, code, difficulty, voiceName: voice?.name, voiceColor: voice?.color, succeeded, step: play.path.length };
+      const { check: { code, difficulty, secret = false }, voice } = asked;
+      const of = { nodeId: checkId, code, difficulty, voiceName: voice?.name, voiceColor: voice?.color };
+      const said: Entry = { is: "checked", ...of, succeeded, isUnnoticed: secret && !succeeded, step: play.path.length };
       return take(play, written, { do: "answer", checkId, succeeded }, { nodeId: checkId, key: succeeded ? "success" : "failure" }, [said], time);
     },
   };

@@ -226,11 +226,11 @@ export const readOption = (row: Stored.ResponseOption): OptionRecord =>
 
 // What the copies in a release have too.
 
-const readNodeFields = ({ name, position, within, content }: Stored.Node | Stored.NodeCopy): NodeContent & Pick<NodeRecord, "name" | "position" | "within"> => ({
+const readNodeFields = ({ name, position, within, content, secret }: Stored.Node | Stored.NodeCopy): NodeContent & Pick<NodeRecord, "name" | "position" | "within"> => ({
   name: name || undefined,
   position,
   within: within && { stackId: String(within.stackId), place: within.place },
-  ...readNodeContent(content),
+  ...readNodeContent(content, secret),
 });
 
 const readOptionFields = (row: Stored.ResponseOption | Stored.ResponseOptionCopy): Omit<OptionFields, "place"> => ({
@@ -240,13 +240,14 @@ const readOptionFields = (row: Stored.ResponseOption | Stored.ResponseOptionCopy
   toneTag: row.toneTag,
 });
 
-function readNodeContent(content: Stored.NodeContent): NodeContent {
+function readNodeContent(content: Stored.NodeContent, secret: boolean): NodeContent {
   switch (content.tag) {
     case "Passage": return { kind: "passage", voiceId: readId(content.value.voiceId), next: readId(content.value.next) };
     case "Options": return { kind: "options" };
     case "Check": {
       const { code, voiceId, difficulty, onceOnly, success, failure } = content.value;
-      return { kind: "check", code, voiceId: readId(voiceId), difficulty, onceOnly: onceOnly || undefined, success: readId(success), failure: readId(failure) };
+      const ways = { success: readId(success), failure: readId(failure) };
+      return { kind: "check", code, voiceId: readId(voiceId), difficulty, onceOnly: onceOnly || undefined, secret: secret || undefined, ...ways };
     }
     case "Branch": return { kind: "branch", cases: content.value.cases.map(readCase), otherwise: readId(content.value.otherwise) };
     case "Sequence": return { kind: "sequence", turns: content.value.turns.map(readTurn), after: content.value.afterLast.tag === "Loop" ? "loop" : "stay" };
@@ -393,6 +394,7 @@ function nodeChange(edit: Extract<Edit, { of: "node" }>): Stored.NodeChange {
     case "code": return { tag: "Code", value: edit.value };
     case "difficulty": return { tag: "Difficulty", value: edit.value };
     case "onceOnly": return { tag: "OnceOnly", value: edit.value ?? false };
+    case "secret": return { tag: "Secret", value: edit.value ?? false };
     case "cases": return { tag: "Cases", value: edit.value.map(storeCase) };
     case "turns": return { tag: "Turns", value: edit.value.map(storeTurn) };
     case "after": return { tag: "AfterLast", value: storeAfterLast(edit.value) };

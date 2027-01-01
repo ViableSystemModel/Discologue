@@ -480,6 +480,7 @@ export const Node = __t.object("Node", {
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  secret: __t.bool(),
 });
 export type Node = __Infer<typeof Node>;
 
@@ -521,6 +522,7 @@ export const NodeChange = __t.enum("NodeChange", {
   get Signals() {
     return __t.array(Signal);
   },
+  Secret: __t.bool(),
 });
 export type NodeChange = __Infer<typeof NodeChange>;
 
@@ -574,6 +576,7 @@ export const NodeCopy = __t.object("NodeCopy", {
   text: __t.string(),
   damaged: __t.bool(),
   createdAt: __t.timestamp(),
+  secret: __t.bool(),
 });
 export type NodeCopy = __Infer<typeof NodeCopy>;
 

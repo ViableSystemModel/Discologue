@@ -39,6 +39,7 @@ const PlaythroughFile = Schema.Struct({
           code: Schema.String,
           voice: Schema.NullOr(Schema.String),
           difficulty: Schema.Number,
+          secret: Schema.optional(Schema.Boolean),
         }))),
         available: Schema.optional(Schema.Array(Schema.String)),
         locked: Schema.optional(Schema.Array(Schema.String)),
@@ -104,7 +105,7 @@ for (const [path, content] of Object.entries(files)) {
           options: now.options?.id ?? null,
           reachedBy: now.ledHere.map(({ checkId, succeeded }) => ({ check: checkId, succeeded })),
           asks: now.asked
-            ? { check: now.asked.check.id, code: now.asked.check.code, voice: now.asked.voice?.id ?? null, difficulty: now.asked.check.difficulty }
+            ? { check: now.asked.check.id, code: now.asked.check.code, voice: now.asked.voice?.id ?? null, difficulty: now.asked.check.difficulty, secret: now.asked.check.secret }
             : null,
           available: optionsThat(({ isAvailable }) => isAvailable),
           locked: optionsThat(({ isAvailable, isHidden }) => !isAvailable && !isHidden),

@@ -21,6 +21,7 @@ pub struct Node {
     pub created: UserEditEvent,
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
+    pub secret: bool,
 }
 
 impl __sdk::InModule for Node {
@@ -40,6 +41,7 @@ pub struct NodeCols {
     pub created: __sdk::__query_builder::Col<Node, UserEditEvent>,
     pub updated: __sdk::__query_builder::Col<Node, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<Node, Option<UserEditEvent>>,
+    pub secret: __sdk::__query_builder::Col<Node, bool>,
 }
 
 impl __sdk::__query_builder::HasCols for Node {
@@ -55,6 +57,7 @@ impl __sdk::__query_builder::HasCols for Node {
             created: __sdk::__query_builder::Col::new(table_name, "created"),
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
             deleted: __sdk::__query_builder::Col::new(table_name, "deleted"),
+            secret: __sdk::__query_builder::Col::new(table_name, "secret"),
         }
     }
 }

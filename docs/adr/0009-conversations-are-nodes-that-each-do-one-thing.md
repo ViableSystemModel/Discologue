@@ -9,9 +9,11 @@ Until now there were only Passages, and everything else belonged to one: its **R
 
 Now any number of Passages can lead to the same Options, and what makes no sense can't be made. An **Opening** is a Branch that the start leads to, and an Alternate is a Branch or a Sequence before several Passages. Active and Passive Checks are the same: what leads to a Check makes the difference.
 
+A Check can also be **Secret**, whatever leads to it, so that players only hear of it when it succeeds. That's no kind of its own, as it goes on just like any other. The rules keep it quiet, rather than leaving it to each game, because a greyed-out Response Option or an entry among the Checks that led somewhere would give it away. Only the game can keep its dice quiet.
+
 **The fear was a visual programming language.** There are six kinds, and those are enough for now. Links don't carry values, and nothing can repeat without a pause. Anything more belongs in the game, which gets a Signal and can change **State Variables** before the Conversation goes on.
 
-**Options that directly follow a Passage come along with it.** Otherwise nearly every interface would have to ask twice before it can show what nearly every scene has: a line with something to say to it. Anything in between makes that two steps.
+**Options that follow a Passage come along with it.** Otherwise nearly every interface would have to ask twice before it can show what nearly every scene has: a line with something to say to it. That includes those behind Nodes that say nothing, such as Effects, as the player would have to go on for nothing otherwise. It's also what keeps a Secret Check secret: the game is asked before the line arrives, and when the Check fails, the line is like any other. So what such Effects do comes with the line, and not after the player has read it. Effects before another line, or at the end, still wait.
 
 **A Conversation that comes round without a pause ends.** That's when it gets back to a Node that it already went through since the player last had something to read or choose. A game could hang otherwise. The editor points it out.
 
