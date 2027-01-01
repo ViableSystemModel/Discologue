@@ -30,4 +30,5 @@ export default __t.row({
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  targetPassageId: __t.option(__t.u64()).name("target_passage_id"),
 });

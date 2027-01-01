@@ -593,6 +593,7 @@ export const Passage = __t.object("Passage", {
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  targetPassageId: __t.option(__t.u64()),
 });
 export type Passage = __Infer<typeof Passage>;
 
@@ -626,6 +627,7 @@ export const PassageChange = __t.enum("PassageChange", {
     return Position;
   },
   Text: __t.byteArray(),
+  Target: __t.option(__t.u64()),
 });
 export type PassageChange = __Infer<typeof PassageChange>;
 
@@ -643,6 +645,7 @@ export const PassageCopy = __t.object("PassageCopy", {
   get alternates() {
     return __t.option(__t.array(AlternateCopy));
   },
+  targetPassageId: __t.option(__t.u64()),
 });
 export type PassageCopy = __Infer<typeof PassageCopy>;
 

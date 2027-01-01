@@ -22,6 +22,8 @@ pub enum PassageChange {
     Position(Position),
 
     Text(Vec<u8>),
+
+    Target(Option<u64>),
 }
 
 impl __sdk::InModule for PassageChange {

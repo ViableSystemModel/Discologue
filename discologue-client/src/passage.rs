@@ -35,15 +35,16 @@ pub struct DiscoPassage {
     /// useful for debugging.
     #[var(no_set)]
     hidden_options: Array<Gd<DiscoOption>>,
-    /// It has no Response Options at all. The Conversation ends when the game calls `end()`.
+    /// Nothing comes after it: it has no Response Options, and no other Passage is next. The Conversation
+    /// ends when the game calls `end()`.
     #[var(no_set)]
     is_last: bool,
     /// There are Response Options, but none can be chosen for now. The Conversation stays paused
     /// until a State Variable or a Check Lock changes that, or the game ends it.
     #[var(no_set)]
     is_stuck: bool,
-    /// Its own Check succeeded and leads on, so its text is all there is to show. Nothing can be
-    /// chosen, and the game goes on with `DiscoRun.proceed()`.
+    /// Another Passage comes next without a choice, so its text is all there is to show. That's how most
+    /// lines are. The game goes on with `DiscoRun.proceed()`.
     #[var(no_set)]
     is_continuing: bool,
 

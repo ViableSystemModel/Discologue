@@ -9,6 +9,7 @@ import {
   Show,
 } from "solid-js";
 import {
+  ArrowRight,
   Check as CheckMark,
   ClipboardPaste,
   Copy,
@@ -35,9 +36,11 @@ import {
   type ResponseOption,
   type Check,
   type Voice,
+  NEXT,
   OTHERWISE,
   START_ID,
   buildReferences,
+  goesOn,
   formatCondition,
   formatMutationSummary,
   checkHeading,
@@ -285,6 +288,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         addEdge(undefined, -1, node.check.successTargetId ?? null, "success");
         addEdge(undefined, -1, node.check.failureTargetId ?? null, "failure");
       }
+      if (goesOn(node)) addEdge(NEXT, 0, node.targetId ?? null);
       node.options.forEach(({ id, targetId, check }, idx) => {
         if (!check || check.passive) return addEdge(id, idx, targetId);
         addEdge(id, idx, targetId, "success");
@@ -537,7 +541,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
             const titleOf = (targetId: string) => titles().get(targetId) ?? "a missing Passage";
             const isGone = (targetId: string | null | undefined) => typeof targetId === "string" && !nodeMap().has(targetId);
 
-            /** The dot to link from, and the button that takes the link away. Without a Response Option, it's for the Passage's own Check. */
+            /** The dot to link from, and the button that takes the link away. For the Passage itself, the Response Option is `NEXT`. Without one, it's for the Passage's own Check. */
             const linkControls = (optionId: string | undefined, name: () => string, failure: boolean, targetId: () => string | null | undefined) => (
               <LinkControls
                 end={{ cardId: node().id, optionId, failure }}
@@ -580,7 +584,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
               check: () => Check | undefined,
               failure: boolean,
               targetId: () => string | null | undefined,
-              idle?: string,
+              idle?: () => string,
             ) => {
               const effects = () => (failure ? check()?.failure : check()?.success);
               const isIdle = () => idle !== undefined && !targetId();
@@ -594,7 +598,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     {isGone(targetId())
                       ? `→ deleted “${titleOf(targetId()!)}”`
                       : targetId() ? `→ ${titleOf(targetId()!)}`
-                      : isIdle() ? idle
+                      : isIdle() ? idle!()
                       : targetId() === undefined ? "→ choose a Passage" : "ends it here"}
                   </span>
                   {effectCounts(() => [effects()].flatMap((each) => each ?? []))}
@@ -720,7 +724,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     >
                       <div data-option="" class="group relative pt-2">
                         <div class="flex px-4">{checkChip(check)}</div>
-                        {outcomeRow(undefined, () => "Check", () => node().check, false, () => check().successTargetId, "→ then its Response Options")}
+                        {outcomeRow(undefined, () => "Check", () => node().check, false, () => check().successTargetId,
+                          () => (node().options.length > 0 ? "→ then its Response Options" : "→ shows this Passage"))}
                         {outcomeRow(undefined, () => "Check", () => node().check, true, () => check().failureTargetId)}
                       </div>
                     </div>
@@ -744,15 +749,25 @@ export function GraphCanvas(props: GraphCanvasProps) {
 
                 {/* Response Options (0 or more) */}
                 <div class="border-t border-bone-300/12 bg-ink-950/45 py-1.5">
-                  <Show
-                    when={node().options.length > 0}
-                    fallback={
-                      <div class="flex items-center justify-between px-4 py-2.5 font-mono text-sm tracking-wider text-bone-400 uppercase">
-                        <span>0 responses · terminal</span>
-                        <span class="h-2 w-2 rounded-full bg-bone-500/70" />
-                      </div>
-                    }
-                  >
+                  {/* Where it goes without a choice */}
+                  <Show when={goesOn(node())}>
+                    <div
+                      data-option={NEXT}
+                      class={`group relative flex min-h-10 items-center gap-1.5 pr-14 pl-4 font-mono text-sm ${
+                        props.lastStep?.passageId === node().id && props.lastStep.optionId === NEXT ? "bg-brass-500/14" : ""
+                      }`}
+                    >
+                      <ArrowRight class="h-3.5 w-3.5 shrink-0 text-bone-100" />
+                      <span class="shrink-0 text-bone-200">{node().targetId ? "Continues" : "No responses"}</span>
+                      <span class={`min-w-0 truncate ${isGone(node().targetId) ? "text-vermilion-400" : "text-bone-400"}`}>
+                        {isGone(node().targetId) ? `→ deleted “${titleOf(node().targetId!)}”`
+                          : node().targetId ? `→ ${titleOf(node().targetId!)}`
+                          : "ends it here"}
+                      </span>
+                      {linkControls(NEXT, () => "Next Passage", false, () => node().targetId)}
+                    </div>
+                  </Show>
+                  <Show when={node().options.length > 0}>
                     <For each={node().options} keyed={(option) => option.id}>
                       {(option, idx) => {
                         const isTraversed = () =>

@@ -105,8 +105,8 @@ impl DiscoRun {
         true
     }
 
-    /// Goes on from a Passage whose text has been shown because its own Check succeeded, to that
-    /// Check's success target. Gives false, and changes nothing, when it isn't `is_continuing`.
+    /// Goes on to the Passage that comes next without a choice, once the text of the current one has
+    /// been shown. Gives false, and changes nothing, when that isn't `is_continuing`.
     #[func(gd_self)]
     pub fn proceed(mut this: Gd<Self>) -> bool {
         Self::arrive_first(&mut this);
@@ -127,7 +127,7 @@ impl DiscoRun {
         match step {
             Ok(step) => Self::take(&mut this, step),
             Err(Refusal::Waiting) => return refuse(WAITING),
-            Err(_) => return refuse("Nothing is waiting to go on: the Passage's own Check hasn't succeeded with a success target."),
+            Err(_) => return refuse("No Passage comes next without a choice. Look at is_continuing first."),
         }
         true
     }

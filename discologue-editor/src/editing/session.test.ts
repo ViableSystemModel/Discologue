@@ -1,7 +1,7 @@
 import { Cause, Effect, Layer, Logger } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Alternate, PassageNode, ResponseOption, Scene, Check } from "../domain/schema";
-import { freeName } from "../domain/checks";
+import { freeName, withNewOption } from "../domain/checks";
 import { alsoLogTo, startRuntime } from "../errors/errors";
 import { type Content, type Edit, applyEdits, placesFor, recordsOf } from "./content";
 import { type EditingSession, Interrupted, Refused, createEditingSession } from "./session";
@@ -223,6 +223,25 @@ describe("saving", () => {
     ola.undo();
     await pause();
     expect(ana.options()).toEqual(["11", "12", "13", "14"]);
+  });
+
+  it("leads a Passage on to one that's made together with it, and still does once a new Response Option is undone", async () => {
+    ola.change((scene) => ({
+      ...scene,
+      nodes: [
+        ...scene.nodes.map((node) => (node.id === "2" ? { ...node, targetId: "4" } : node)),
+        { id: "4", title: "", voiceId: null, text: "", position: { x: 0, y: 0 }, targetId: "2", options: [] },
+      ],
+    }));
+    await pause();
+    expect([ana.passage("2").targetId, ana.passage("4").targetId]).toEqual(["4", "2"]);
+    ola.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => (node.id === "2" ? withNewOption(node) : node)) }));
+    await pause();
+    const links = () => [ana.passage("2").targetId, ana.passage("2").options.map(({ targetId }) => targetId)];
+    expect(links()).toEqual(["4", ["4"]]);
+    ola.undo();
+    await pause();
+    expect(links()).toEqual(["4", []]);
   });
 
   it("goes back to what the server has when it refuses", async () => {

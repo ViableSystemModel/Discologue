@@ -86,6 +86,9 @@ pub struct PassageCopy {
     /// In order. Empty when there are none.
     #[default(None::<Vec<AlternateCopy>>)]
     pub alternates: Option<Vec<AlternateCopy>>,
+
+    #[default(None::<u64>)]
+    pub target_passage_id: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -389,6 +392,7 @@ fn copy_passage(passage: Passage, text: discologue_text::Merged, alternates: Vec
         text: text.text,
         damaged: text.damaged,
         alternates: (!alternates.is_empty()).then_some(alternates),
+        target_passage_id: passage.target_passage_id,
     }
 }
 

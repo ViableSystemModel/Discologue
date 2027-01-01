@@ -46,7 +46,7 @@ export class ValueRefused extends Schema.TaggedError<ValueRefused>()("ValueRefus
  */
 export class Playtest extends Context.Service<Playtest, {
   choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionUnavailable | OptionAbsent | CheckPending>;
-  /** Goes on from a Passage whose own Check succeeded. Changes nothing when there's nothing to go on from. */
+  /** Goes on to the Passage that comes next without a choice. Changes nothing when none does. */
   proceed(script: Script): Effect.Effect<Playthrough>;
   /** Decides how the Check went that the Conversation waits for. */
   answer(script: Script, checkId: string, succeeded: boolean): Effect.Effect<Playthrough, CheckNotAsked>;

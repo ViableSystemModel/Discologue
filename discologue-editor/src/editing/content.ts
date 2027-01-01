@@ -22,6 +22,8 @@ export type PassageFields = {
   readonly title: string;
   readonly voiceId: string | null;
   readonly position: Position;
+  /** What comes next without Response Options. */
+  readonly targetId?: string | null;
 };
 
 export type OptionFields = {
@@ -100,7 +102,7 @@ export type Part = "passage" | "option" | "alternate" | "check";
 /** What an Edit is about, whatever it sets it to. */
 export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
 
-const PASSAGE_FIELDS = ["title", "voiceId", "position"] as const;
+const PASSAGE_FIELDS = ["title", "voiceId", "position", "targetId"] as const;
 const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "hideWhenUnmet", "mutations", "signals"] as const;
 const CHECK_FIELDS = [
   "name", "passive", "onceOnly", "voiceId", "difficulty", "failureTargetId", "successTargetId",
@@ -112,7 +114,7 @@ const OPTION_LINKS: ReadonlySet<string> = new Set<keyof OptionFields>(["targetId
 const CHECK_LINKS: ReadonlySet<string> = new Set<keyof CheckFields>(["failureTargetId", "successTargetId", "successMutations", "failureMutations"]);
 
 export const EMPTY_PASSAGE: PassageFields = {
-  title: "", voiceId: null, position: { x: 0, y: 0 },
+  title: "", voiceId: null, position: { x: 0, y: 0 }, targetId: undefined,
 };
 export const EMPTY_OPTION: OptionFields = {
   place: 0, targetId: null, toneTag: undefined, condition: undefined, hideWhenUnmet: undefined,
@@ -283,6 +285,7 @@ export function createSceneReader() {
           ({ id: alternateId, text: textOf("alternate", alternateId), condition })),
         position: passage.position,
         check: ownCheck && readCheck(...ownCheck),
+        targetId: passage.targetId ?? undefined,
         options: own.map(([optionId, option]): ResponseOption => {
           const check = checkOn("option", optionId);
           return {
@@ -346,9 +349,8 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
     if (!was) edits.push({ of: "passage", id: node.id, field: "created", value: true });
     const old: PassageFields = was ?? EMPTY_PASSAGE;
     for (const field of PASSAGE_FIELDS) {
-      if (!same(node[field], old[field])) {
-        edits.push({ of: "passage", id: node.id, field, value: node[field] } as Edit);
-      }
+      if (same(node[field], old[field])) continue;
+      (field === "targetId" ? links : edits).push({ of: "passage", id: node.id, field, value: node[field] } as Edit);
     }
     if (node.text !== (was?.text ?? "")) texts.push({ of: "passage", id: node.id, passageId: node.id, text: node.text });
     compareChecks({ of: "passage", id: node.id }, was?.check, node.check);

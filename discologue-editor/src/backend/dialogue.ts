@@ -247,6 +247,7 @@ const readPassageFields = (row: Stored.Passage | Stored.PassageCopy): PassageFie
   title: row.title,
   voiceId: readId(row.voiceId),
   position: { x: row.positionX, y: row.positionY },
+  targetId: readId(row.targetPassageId) ?? undefined,
 });
 
 function readOptionFields(row: Stored.PassageOption | Stored.PassageOptionCopy): OptionFields & Pick<OptionRecord, "passageId"> {
@@ -409,6 +410,7 @@ function passageChange(edit: Extract<Edit, { of: "passage" }>): Stored.PassageCh
     case "title": return { tag: "Title", value: edit.value };
     case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
     case "position": return { tag: "Position", value: edit.value };
+    case "targetId": return { tag: "Target", value: storeId(edit.value ?? null) };
   }
 }
 

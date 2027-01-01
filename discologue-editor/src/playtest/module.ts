@@ -10,7 +10,7 @@ export class RulesNotLoaded extends Schema.TaggedError<RulesNotLoaded>()("RulesN
 
 export type Step =
   | { do: "choose"; optionId: string }
-  /** Goes on from a Passage whose own Check succeeded, which it then leaves to its success target. */
+  /** Goes on to the Passage that comes next without a choice. */
   | { do: "proceed" }
   | { do: "answer"; checkId: string; succeeded: boolean }
   /** Goes straight to a Passage, which isn't settled until it's looked at. */
@@ -78,8 +78,8 @@ const needed = ({ startNodeId, openings, stateVariables, voices, nodes }: Script
   openings,
   stateVariables,
   voices,
-  nodes: nodes.map(({ id, voiceId, alternates, check, options }) => ({
-    id, title: "", voiceId, text: "", check,
+  nodes: nodes.map(({ id, voiceId, alternates, check, targetId, options }) => ({
+    id, title: "", voiceId, text: "", check, targetId,
     alternates: alternates?.map((alternate) => ({ ...alternate, text: "" })),
     options: options.map((option) => ({ ...option, text: "" })),
   })),

@@ -425,7 +425,7 @@ mod tests {
         let new = all(folder);
         let set_version = |version: &str| {
             for name in ["game.json", "conversations/gate.disco"] {
-                fs::write(folder.join(name), new[name].replace("\"schemaVersion\": 7", &format!("\"schemaVersion\": {version}"))).unwrap();
+                fs::write(folder.join(name), new[name].replace("\"schemaVersion\": 8", &format!("\"schemaVersion\": {version}"))).unwrap();
             }
         };
         set_version("5");
@@ -435,7 +435,7 @@ mod tests {
         assert_eq!(all(folder), new);
 
         // Someone else on the project has a newer plugin. This one would undo what theirs wrote.
-        set_version("8");
+        set_version("9");
         assert!(write(folder, &all_of_it).unwrap_err().contains("newer version"));
     }
 

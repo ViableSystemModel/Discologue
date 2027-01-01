@@ -162,7 +162,7 @@ mod tests {
         };
         let own = checks.first().map(|first| check(first) + ",").unwrap_or_default();
         Conversation::from_json(&format!(
-            r##"{{"schemaVersion": 7, "id": "{identifier}", "title": "", "identifier": "{identifier}", "subtitle": "", "startNodeId": "1",
+            r##"{{"schemaVersion": 8, "id": "{identifier}", "title": "", "identifier": "{identifier}", "subtitle": "", "startNodeId": "1",
                 "nodes": [{{"id": "1", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, {own} "options": [{}]}}],
                 "stateVariables": [{}], "voices": [
                     {{"id": "7", "name": "Guard", "identifier": "guard1", "color": "#ffffff"}},

@@ -66,6 +66,8 @@ func talk() -> void:
 
 func show_passage(passage: DiscoPassage) -> void:
 	print(passage.voice.name if passage.voice else "", ": ", passage.text)
+	# Most lines have nothing to choose. Show a way to go on, which calls run.proceed().
+	continue_button.visible = passage.is_continuing
 	for option in passage.options:
 		print(option.text, " (locked)" if option.is_locked else "")
 ```
@@ -75,9 +77,9 @@ A writer can let a Conversation begin in different places, such as for a first v
 The first Passage arrives at the end of the frame, so there's time to connect. The Conversation then waits until the game calls one of these:
 
 - `run.choose(option.id)` selects a Response Option. If that has a Check, [the game decides how it goes](#checks).
-- `run.end()` ends it. A Passage with `is_last` has no Response Options, and the Conversation goes on until the game calls this.
+- `run.proceed()` goes on from a Passage with `passage.is_continuing` to the one that comes next. Most lines are like that: they have no Response Options, and lead straight to the next. The same goes for [success targets](#success-targets).
+- `run.end()` ends it. After a Passage with `is_last` comes nothing, and the Conversation goes on until the game calls this.
 - `run.go_to(passage_id)` goes straight to a Passage, whose own [Check](#passive-ones) comes first if it has one.
-- `run.proceed()` goes on from a Passage with `passage.is_continuing`, to where its Check's success leads. See [Success targets](#success-targets).
 
 Some things an interface should expect:
 
@@ -85,7 +87,7 @@ Some things an interface should expect:
 - `passage.text` is the text that the writer wants at that moment. A Passage can have several, called Alternates, and which one it is gets decided when it arrives. So the same Passage can say something else the next time, but never while the player is there.
 - `option.text` is empty when there's nothing to say, only a way to continue.
 - With `passage.is_stuck`, nothing can be chosen until a State Variable or a [Check Lock](#check-locks) changes, and the game decides what to do.
-- With `passage.is_continuing`, the Passage's text is all there is to show, and the game calls `run.proceed()` when it's ready.
+- With `passage.is_continuing`, there's nothing to choose, and the game calls `run.proceed()` when it's ready, such as when the player presses a key. It gives false, and changes nothing, when nothing comes next without a choice.
 - `run.passage` is null while a [Check](#passive-ones) comes before the first Passage.
 - `run.passage_missing` is emitted instead of `passage_arrived` when the Passage was deleted. The game can end the Conversation or go elsewhere.
 
@@ -168,7 +170,7 @@ Failure can lead round to a Passage that already failed, or whose Check is still
 
 ### Success targets
 
-A Passage's own Passive Check can lead somewhere else on success. Then success shows the Passage's text, with `passage.is_continuing` and no Response Options, and the game calls `run.proceed()` to go on to that Passage. Its Response Options are never offered, even if it has some. Failure doesn't show the Passage: it goes to the failure target, as before. `run.proceed()` gives false, and changes nothing, when there's nothing to go on from.
+A Passage's own Passive Check can lead somewhere else on success. Then success shows the Passage's text, with `passage.is_continuing` and no Response Options, and the game calls `run.proceed()` to go on to that Passage. Its Response Options are never offered, even if it has some. Failure doesn't show the Passage: it goes to the failure target, as before. Without a success target, the Passage goes on as it would without a Check.
 
 ### What led to a Passage
 

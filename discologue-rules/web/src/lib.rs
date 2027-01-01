@@ -39,7 +39,7 @@ struct Request {
 enum Step {
     Look,
     Choose { option_id: String },
-    /// Goes on from a Passage whose own Check succeeded and leads on.
+    /// Goes on to the Passage that comes next without a choice.
     Proceed,
     Answer { check_id: String, succeeded: bool },
     /// Goes straight to a Passage.

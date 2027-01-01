@@ -583,6 +583,7 @@ fn every_kind_of_edit_is_kept() {
         passage(SECOND, PassageChange::Title("At the pier".into())),
         passage(SECOND, PassageChange::Voice(Some(voice))),
         passage(SECOND, PassageChange::Position(Position { x: 1.5, y: -2.0 })),
+        passage(SECOND, PassageChange::Target(Some(scene.passage))),
         option(ResponseOptionChange::Place(2.5)),
         option(ResponseOptionChange::Target(Some(SECOND))),
         option(ResponseOptionChange::ToneTag(Some("Calm".into()))),
@@ -617,6 +618,7 @@ fn every_kind_of_edit_is_kept() {
         let second = world.passage(&scene, SECOND);
         assert_eq!((second.title.as_str(), second.voice_id), ("At the pier", Some(voice)));
         assert_eq!((second.position_x, second.position_y), (1.5, -2.0));
+        assert_eq!(second.target_passage_id, Some(scene.passage));
         let option = world.option(&scene);
         assert_eq!((option.place, option.target_passage_id), (2.5, Some(SECOND)));
         assert_eq!((option.tone_tag.as_deref(), option.condition), (Some("Calm"), Some(condition.clone())));
@@ -905,6 +907,24 @@ fn a_passages_own_check_can_lead_on_success_as_well_as_on_failure() {
     assert!(edit(CHECK, CheckChange::SuccessTarget(Some(SECOND))).is_err());
     assert!(edit(602, CheckChange::SuccessTarget(Some(999))).is_err());
     assert_eq!(world.check(&scene, 602).success_target, None);
+}
+
+#[test]
+fn a_passage_leads_on_to_one_of_the_same_conversation() {
+    let (world, scene) = World::new();
+    let other = world.add_conversation(OLA, scene.team, "Relay Room");
+    add_second(&world, &scene);
+    let lead = |target| world.edit(OLA, &scene, vec![passage(scene.passage, PassageChange::Target(target))]);
+    assert_eq!(world.passage(&scene, scene.passage).target_passage_id, None);
+
+    lead(Some(SECOND)).unwrap();
+    assert!(lead(Some(999)).is_err());
+    assert!(lead(Some(other.passage)).is_err());
+    // It stays when that Passage is deleted, which may be restored.
+    world.edit(OLA, &scene, vec![passage(SECOND, PassageChange::Delete)]).unwrap();
+    assert_eq!(world.passage(&scene, scene.passage).target_passage_id, Some(SECOND));
+    lead(None).unwrap();
+    assert_eq!(world.passage(&scene, scene.passage).target_passage_id, None);
 }
 
 #[test]
@@ -1419,6 +1439,7 @@ fn a_team_release_never_changes() {
     world
         .edit(OLA, &scene, vec![
             passage(scene.passage, PassageChange::Voice(Some(voice))),
+            passage(scene.passage, PassageChange::Target(Some(scene.passage))),
             option(ResponseOptionChange::Text(WRITES_A.to_vec())),
             check(CHECK, CheckChange::Create(CheckOwner::ResponseOption(OPTION))),
             passage(777, PassageChange::Create),
@@ -1443,7 +1464,7 @@ fn a_team_release_never_changes() {
     // Without the deleted one.
     assert_eq!(content.passages.iter().map(|each| each.passage_id).collect::<Vec<_>>(), [scene.passage]);
     assert_eq!((&*content.passages[0].text, content.passages[0].damaged), ("a", false));
-    assert_eq!(content.passages[0].voice_id, Some(voice));
+    assert_eq!((content.passages[0].voice_id, content.passages[0].target_passage_id), (Some(voice), Some(scene.passage)));
     assert_eq!((content.options[0].passage_option_id, &*content.options[0].text), (OPTION, "a"));
     assert_eq!(content.checks[0].check_id, CHECK);
     assert_eq!(content.conversation.openings, Some(vec![opening(None, Some(scene.passage))]));

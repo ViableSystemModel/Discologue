@@ -32,7 +32,11 @@ What game code calls a **Voice** or **Conversation**. It is unique within the **
 _Avoid_: slug, key, code name
 
 **Passage**:
-A unit of dialogue within a **Conversation** containing one line from a **Voice**, which may have **Alternates**, and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**, and a Passage without any ends it too. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
+A unit of dialogue within a **Conversation** containing one line from a **Voice**, which may have **Alternates**, and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**. A Passage without any goes on to its **Next Passage**, or ends the Conversation when it has none. A deleted Passage can be restored, with everything in it. Until then, whatever leads to it keeps its link and is flagged for attention.
+
+**Next Passage**:
+The **Passage** that comes after one without **Response Options**, without a choice. Most lines of dialogue have one. The **Conversation** still pauses at each Passage, and the game decides when to go on, such as when the player presses a key. It has no effect while the Passage has Response Options.
+_Avoid_: continuation, auto-advance
 
 **Alternate**:
 Another version of a **Passage's** line, for when a **Condition** is met. Each time the **Conversation** gets to the Passage, its Alternates are tried in order, and the first whose Condition is met takes the place of the Passage's own text. It stays until the player gets there again. Only the text differs: the **Voice** and **Response Options** are the Passage's. An Alternate without a Condition is unfinished and never used.
@@ -51,7 +55,7 @@ Said of a conversation-scoped **State Variable** that returns to its default eac
 A change to a **State Variable**, or to the **Check Lock** of a **Check** in the same **Conversation**, caused by selecting a **Response Option** or by the result of a Check. One that can't be applied, because what it changes was deleted or can no longer have the value, changes nothing and is flagged for attention. The others still apply.
 
 **Conversation Pause**:
-The wait after the game engine receives a **Passage** and before it resumes the **Conversation** by selecting a **Response Option** or ending the Conversation. Every received Passage pauses; pacing and continuation behavior belong to the game. When a Passage has Response Options but none is available, the Conversation stays paused until the game changes that or ends it.
+The wait after the game engine receives a **Passage** and before it resumes the **Conversation** by selecting a **Response Option**, going on to the **Next Passage**, or ending the Conversation. Every received Passage pauses; pacing and continuation behavior belong to the game. When a Passage has Response Options but none is available, the Conversation stays paused until the game changes that or ends it.
 
 **Response Option**:
 A possible continuation from a **Passage**, represented in the graph with a target **Passage** or a conversation-ending outcome. A player may select one, or the game engine may select one after the **Conversation** pauses.
@@ -68,7 +72,7 @@ _Avoid_: Skill Check, roll
 Said of a **Check** that is attempted by selecting its **Response Option**. Success and failure each lead to a **Passage** or end the **Conversation**.
 
 **Passive**:
-Said of a **Check** that is attempted without anyone choosing it. On a **Passage**, it is attempted when the **Conversation** gets there: success shows the Passage, and failure goes elsewhere without showing it. Success goes on to a success target when the Passage has one, without a choice, and then the Passage's **Response Options** are never offered. On a **Response Option**, it is attempted when its Passage is reached, and failure leaves the Response Option **Unavailable**.
+Said of a **Check** that is attempted without anyone choosing it. On a **Passage**, it is attempted when the **Conversation** gets there: success shows the Passage, and failure goes elsewhere without showing it. Success goes on to a success target when the Passage has one, without a choice, and then the Passage's **Response Options** are never offered and its **Next Passage** isn't used. On a **Response Option**, it is attempted when its Passage is reached, and failure leaves the Response Option **Unavailable**.
 
 **Check Lock**:
 What keeps a **Check** from being attempted until it is unlocked. An **Active** one's **Response Option** is **Unavailable** meanwhile, and a **Passive** one goes the way of failure. The game can lock and unlock a single Check, or all of those in the **Game**, in a **Conversation**, or of one **Voice**; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.

@@ -157,6 +157,54 @@ it("links the outcome whose dot was pulled", async () => {
   expect(leads()).toEqual(["c", "a"]);
 });
 
+it("links a Passage to the next without a Response Option, and plays on from one to the other", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
+  graph = { ...graph, startNodeId: "a", nodes: [
+    { ...passage("a", 0), text: "It’s quiet." }, { ...passage("b", 600), text: "For now.", targetId: "c" }, { ...passage("c", 1200), text: "Listen." },
+  ] };
+  await load();
+  drag("[data-node-id=a] [data-dot=next]", 290, 56 + 0.56 * 700);
+  expect(graph.nodes[0].targetId).toBe("b");
+
+  const at = () => document.querySelector(".node-playtest-active")?.getAttribute("data-node-id");
+  const isLit = (id: string) => find(`[data-node-id=${id}] [data-option=next]`).classList.contains("bg-brass-500/14");
+  press("Playtest");
+  await appears("Continue");
+  const way = button("Continue");
+  press("Continue");
+  expect([at(), isLit("a"), isLit("b")]).toEqual(["b", true, false]);
+  // The same button, so that the keyboard's place on the page stays there.
+  expect(button("Continue")).toBe(way);
+  press("Continue");
+  expect([at(), isLit("a"), isLit("b")]).toEqual(["c", false, true]);
+  expect(button("Continue")).toBeUndefined();
+  const tape = find("[role=tabpanel]").textContent!;
+  for (const line of ["It’s quiet.", "For now.", "Listen.", "End of conversation"]) expect(tape).toContain(line);
+});
+
+it("picks the Passage that comes next in the inspector, unless there are Response Options", async () => {
+  const option = { id: "o", text: "Go", targetId: null, ...nothing };
+  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 600), { ...passage("c", 1200, [option]), targetId: "a" }] };
+  await load();
+  const next = () => document.querySelector<HTMLSelectElement>("[aria-label='Passage that comes next']");
+  click("[data-node-id=a]");
+  next()!.value = "b";
+  next()!.dispatchEvent(new Event("change", { bubbles: true }));
+  flush();
+  expect(graph.nodes[0].targetId).toBe("b");
+  next()!.value = "end";
+  next()!.dispatchEvent(new Event("change", { bubbles: true }));
+  flush();
+  expect(graph.nodes[0].targetId).toBeUndefined();
+  stop();
+
+  graph = { ...graph, startNodeId: "c" };
+  await load();
+  click("[data-node-id=c]");
+  expect(button("Add Option")).toBeDefined();
+  expect(next()).toBeNull();
+});
+
 const met = { id: "1", name: "met", type: "boolean" as const, scope: "global" as const, defaultValue: false };
 const choose = (label: string, value: string) => {
   const select = find(`[aria-label="${label}"]`) as HTMLSelectElement;

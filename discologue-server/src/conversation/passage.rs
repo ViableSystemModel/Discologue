@@ -29,6 +29,12 @@ pub struct Passage {
     pub updated: Option<UserEditEvent>,
 
     pub deleted: Option<UserEditEvent>,
+
+    /// The Passage that comes next when this one has no Response Options. None ends the Conversation
+    /// then. Kept, but without effect, while it has some or success of its own Check leads on. Last, so that publishing adds a column
+    /// rather than reordering the table.
+    #[default(None::<u64>)]
+    pub target_passage_id: Option<u64>,
 }
 
 impl Passage {
@@ -44,6 +50,7 @@ impl Passage {
             created,
             updated: None,
             deleted: None,
+            target_passage_id: None,
         }
     }
 }

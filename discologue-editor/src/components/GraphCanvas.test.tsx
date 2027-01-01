@@ -119,3 +119,22 @@ it("says that a Passage has Alternates", () => {
   draw(option(null), undefined, { nodes: [{ ...passage("a", 0), alternates }] });
   expect(document.querySelector("[data-node-id=a]")!.textContent).toContain("1 Alternate");
 });
+
+it("draws where a Passage without Response Options goes on, from a dot of its own", () => {
+  const row = () => document.querySelector("[data-node-id=a] [data-option=next]");
+  draw(option(null), undefined, { nodes: [{ ...passage("a", 0), targetId: "b" }, passage("b", 600)] });
+  expect(lines()).toMatchObject([{ failure: false, dotted: false, badge: undefined }]);
+  expect(lines()[0].numbers.at(-2)).toBe(600);
+  expect(row()!.textContent).toBe("Continues→ b");
+  const dot = row()!.querySelector("[data-dot]")!;
+  expect(targetOf(dot)).toEqual({ on: "dot", cardId: "a", optionId: "next", failure: false });
+  expect(dot.getAttribute("aria-label")).toBe("Next Passage link handle, connected to b");
+  stop();
+
+  draw(option(null), undefined, { nodes: [passage("a", 0)] });
+  expect(row()!.textContent).toBe("No responsesends it here");
+  stop();
+
+  draw(option("b"));
+  expect(row()).toBeNull();
+});

@@ -11,6 +11,7 @@ import {
   buildReferences,
   effectsOf,
   getAllowedMutationOps,
+  goesOn,
   isValueValid,
   targetsOf,
   validateCondition,
@@ -175,7 +176,9 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       }
       const leadsOnFailure = check && (isOwn || !check.passive);
       const links = [
-        { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
+        isOwn
+          ? { targetId: goesOn(node) ? node.targetId : undefined, from: "Going on", which: "-next" }
+          : { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
         ...(leadsOnFailure ? [{ targetId: check.failureTargetId, from: `Failing the Check "${check.name}"`, which: "-failure" }] : []),
         ...(isOwn && check?.successTargetId != null ? [{ targetId: check.successTargetId, from: `Passing the Check "${check.name}"`, which: "-success" }] : []),
       ];
@@ -185,7 +188,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
           ...at,
           id: `dangling-${node.id}-${key}${which}`,
           severity: "error",
-          message: `${from} in "${node.title}" leads to ${
+          message: `${from} ${which === "-next" ? "from" : "in"} "${node.title}" leads to ${
             deletedPassages.has(targetId)
               ? `the deleted Passage "${deletedPassages.get(targetId)!.title}"`
               : "a Passage that doesn't exist"

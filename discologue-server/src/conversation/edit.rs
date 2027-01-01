@@ -59,6 +59,8 @@ pub enum PassageChange {
     Position(Position),
     /// A Yjs update.
     Text(Vec<u8>),
+    /// The Passage that comes next when it has no Response Options.
+    Target(Option<u64>),
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
@@ -276,6 +278,12 @@ impl Editing<'_> {
                     return Err("A Passage has to be somewhere.".to_string());
                 }
                 (passage.position_x, passage.position_y) = (x, y);
+            }
+            PassageChange::Target(target) => {
+                if let Some(target) = target {
+                    self.passage(target)?;
+                }
+                passage.target_passage_id = target;
             }
             PassageChange::Text(update) => return self.add_text(passage_id, None, None, update),
         }

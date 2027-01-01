@@ -18,6 +18,7 @@ pub struct Passage {
     pub created: UserEditEvent,
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
+    pub target_passage_id: Option<u64>,
 }
 
 impl __sdk::InModule for Passage {
@@ -37,6 +38,7 @@ pub struct PassageCols {
     pub created: __sdk::__query_builder::Col<Passage, UserEditEvent>,
     pub updated: __sdk::__query_builder::Col<Passage, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<Passage, Option<UserEditEvent>>,
+    pub target_passage_id: __sdk::__query_builder::Col<Passage, Option<u64>>,
 }
 
 impl __sdk::__query_builder::HasCols for Passage {
@@ -52,6 +54,7 @@ impl __sdk::__query_builder::HasCols for Passage {
             created: __sdk::__query_builder::Col::new(table_name, "created"),
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
             deleted: __sdk::__query_builder::Col::new(table_name, "deleted"),
+            target_passage_id: __sdk::__query_builder::Col::new(table_name, "target_passage_id"),
         }
     }
 }

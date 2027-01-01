@@ -90,7 +90,7 @@ export const CheckSchema = Schema.Struct({
   failureTargetId: Schema.optional(Schema.NullOr(Schema.String)),
   /**
    * Only a Passage's own. Where success leads, once the Passage has been shown, so that its Response
-   * Options are never offered. Null or missing leaves it to them, as before.
+   * Options are never offered. Null or missing lets it go on as it would without a Check.
    */
   successTargetId: Schema.optional(Schema.NullOr(Schema.String)),
 });
@@ -139,13 +139,23 @@ export const PassageNodeSchema = Schema.Struct({
   position: PositionSchema,
   /** A Passive one, attempted before the Passage arrives. Success shows it. */
   check: Schema.optional(CheckSchema),
+  /**
+   * The Passage that comes next without a choice. Missing when the Conversation ends then. Means nothing
+   * while something else decides that, see `goesOn`.
+   */
+  targetId: Schema.optional(Schema.String),
   options: Schema.Array(ResponseOptionSchema),
 });
 export type PassageNode = typeof PassageNodeSchema.Type;
 
+/** Whether its own link decides what comes next, as opposed to its Response Options or success of its Check. */
+export const goesOn = ({ check, options }: Pick<PassageNode, "check" | "options">): boolean =>
+  options.length === 0 && !check?.successTargetId;
+
 /** The Passages that someone at this one, or on the way to it, can come to next. */
-export const targetsOf = ({ check, options }: Pick<PassageNode, "check" | "options">): string[] =>
+export const targetsOf = ({ check, targetId, options }: Pick<PassageNode, "check" | "targetId" | "options">): string[] =>
   [
+    goesOn({ check, options }) ? targetId : undefined,
     check?.failureTargetId,
     check?.successTargetId,
     ...options.flatMap((option) => [option.targetId, option.check?.passive ? undefined : option.check?.failureTargetId]),
@@ -171,13 +181,16 @@ export const START_ID = "conversation-start";
 /** What its Entry Point goes by where Openings go by their id, as it's for when none of them can be used. */
 export const OTHERWISE = "otherwise";
 
+/** What the link of a Passage without Response Options goes by where theirs go by their id. */
+export const NEXT = "next";
+
 /** Where a Conversation may begin: its Entry Point, and where its finished Openings lead. */
 export const beginningsOf = ({ startNodeId, openings = [] }: Pick<ExportedGraph, "startNodeId" | "openings">): string[] =>
   [startNodeId, ...openings.flatMap(({ condition, targetId }) => (condition && targetId !== null ? [targetId] : []))];
 
 /** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(7),
+  schemaVersion: Schema.Literal(8),
   /** Stays the same whatever changes, for saved games. */
   id: Schema.String,
   title: Schema.String,

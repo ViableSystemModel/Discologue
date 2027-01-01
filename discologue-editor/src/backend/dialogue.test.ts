@@ -96,6 +96,8 @@ describe("what the server stores", () => {
       [{ of: "passage", id, field: "voiceId", value: null }, passage({ tag: "Voice", value: undefined })],
       [{ of: "passage", id, field: "voiceId", value: "7" }, passage({ tag: "Voice", value: 7n })],
       [{ of: "passage", id, field: "position", value: { x: -1.5, y: 2 } }, passage({ tag: "Position", value: { x: -1.5, y: 2 } })],
+      [{ of: "passage", id, field: "targetId", value: "3" }, passage({ tag: "Target", value: 3n })],
+      [{ of: "passage", id, field: "targetId", value: undefined }, passage({ tag: "Target", value: undefined })],
       [{ of: "option", id, field: "created", value: "3" }, option({ tag: "Create", value: 3n })],
       [{ of: "option", id, field: "deleted", value: true }, option({ tag: "Delete" })],
       [{ of: "option", id, field: "deleted", value: false }, option({ tag: "Restore" })],

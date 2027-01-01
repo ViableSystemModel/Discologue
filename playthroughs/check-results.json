@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 7,
+    "schemaVersion": 8,
     "id": "check-results",
     "title": "Results of Checks in Conditions",
     "identifier": "check_results",

@@ -1,5 +1,5 @@
 import {
-  type ConditionExpr, type Outcome, type PassageNode, type ResponseOption, type Check, type StateMutation, checksOf, newStoredId,
+  type ConditionExpr, type Outcome, type PassageNode, type ResponseOption, type Check, type StateMutation, NEXT, checksOf, newStoredId,
 } from "./schema";
 
 /** How long the server lets a name be. */
@@ -56,8 +56,10 @@ export function newCheck(passage: PassageNode, option: ResponseOption | undefine
   };
 }
 
+type Contents = Pick<PassageNode, "check" | "alternates" | "targetId" | "options">;
+
 /**
- * The Checks, the Alternates and the Response Options for copies of several Passages, with ids of their own, and
+ * The Checks, the Alternates, the Response Options and the links for copies of several Passages, with ids of their own, and
  * names too. What led from one of them to another leads to its copy, and what referred to one of their Checks
  * refers to the copied one. What led anywhere else still does. `copyIds` holds the id of each copy, by the original's.
  */
@@ -65,7 +67,7 @@ export function copyPassagesContents(
   passages: ReadonlyArray<PassageNode>,
   copyIds: ReadonlyMap<string, string>,
   taken: ReadonlyArray<string>,
-): Array<Pick<PassageNode, "check" | "alternates" | "options">> {
+): Array<Contents> {
   const names = [...taken];
   /** The ids of the copies of Checks, by those of the originals. */
   const copies = new Map<string, string>();
@@ -83,6 +85,7 @@ export function copyPassagesContents(
       structuredClone({ check: passage.check, alternates: passage.alternates, options: passage.options });
     return {
       check: copyCheck(check),
+      targetId: copied(passage.targetId),
       alternates,
       options: options.map((option) => ({ ...option, id: newStoredId(), targetId: copied(option.targetId), check: copyCheck(option.check) })),
     };
@@ -98,8 +101,9 @@ export function copyPassagesContents(
   const inOutcome = <Kind extends Outcome>(outcome: Kind): Kind => ({ ...outcome, mutations: outcome.mutations.map(inMutation) });
   const inCheck = (check: Check | undefined) =>
     check && { ...check, success: inOutcome(check.success), failure: inOutcome(check.failure) };
-  return drafts.map(({ check, alternates, options }) => ({
+  return drafts.map(({ check, alternates, targetId, options }) => ({
     check: inCheck(check),
+    targetId,
     alternates: alternates?.map((alternate) =>
       ({ ...alternate, id: newStoredId(), condition: alternate.condition && inRule(alternate.condition) })),
     options: options.map((option) => ({
@@ -110,20 +114,21 @@ export function copyPassagesContents(
   }));
 }
 
-/** The Check, the Alternates and the Response Options for a copy of one Passage. See copyPassagesContents. */
-export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Pick<PassageNode, "check" | "alternates" | "options"> {
+/** What's in a copy of one Passage. See copyPassagesContents. */
+export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Contents {
   return copyPassagesContents([passage], new Map([[passage.id, copyId]]), taken)[0];
 }
 
 /**
- * What someone can lead to another Passage on the canvas. Without a Response Option, it's the Passage's
- * own Check: its success when it isn't failure.
+ * What someone can lead to another Passage on the canvas. It's the Passage itself when the Response Option
+ * is `NEXT`. Without one, it's the Passage's own Check: its success when it isn't failure.
  */
 export type LinkSource = { optionId?: string; failure: boolean };
 
-/** Makes a Response Option, or success or failure of a Check, lead somewhere else, or nowhere. */
+/** Makes a Response Option, a Passage without any, or success or failure of a Check, lead somewhere else, or nowhere. */
 export function relink(passage: PassageNode, { optionId, failure }: LinkSource, targetId: string | null): PassageNode {
   const failing = (check: Check | undefined, target: string | undefined | null) => check && { ...check, failureTargetId: target };
+  if (optionId === NEXT) return { ...passage, targetId: targetId ?? undefined };
   if (optionId === undefined && !failure) {
     return { ...passage, check: passage.check && { ...passage.check, successTargetId: targetId ?? undefined } };
   }
@@ -136,4 +141,13 @@ export function relink(passage: PassageNode, { optionId, failure }: LinkSource, 
       : failure ? { ...option, check: failing(option.check, targetId) }
       : { ...option, targetId }),
   };
+}
+
+/**
+ * Adds an empty Response Option. The first one leads where the Passage did by itself. That keeps its own link,
+ * for when it has none again.
+ */
+export function withNewOption(passage: PassageNode): PassageNode {
+  const targetId = passage.options.length === 0 ? passage.targetId ?? null : null;
+  return { ...passage, options: [...passage.options, { id: newStoredId(), text: "", targetId, mutations: [], signals: [] }] };
 }

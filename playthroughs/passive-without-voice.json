@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 7,
+    "schemaVersion": 8,
     "id": "passive-without-voice",
     "title": "Passive Checks of Response Options, without a Voice",
     "identifier": "passive_without_voice",

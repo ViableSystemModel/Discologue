@@ -16,13 +16,14 @@ import {
   type ResponseOption,
   type Voice,
   buildReferences,
+  goesOn,
   MAX_LABEL_LENGTH,
   MAX_TEXT_LENGTH,
-  newStoredId,
   usable,
   voiceLabel,
   DAMAGED_TEXT_HINT,
 } from "~/domain/schema";
+import { withNewOption } from "~/domain/checks";
 import { type Bindings, isMac, waysTo } from "~/input/bindings";
 import { AlternatesEditor } from "./AlternatesEditor";
 import { OrderButtons, movedBy } from "./OrderButtons";
@@ -212,8 +213,9 @@ export function InspectorPanel(props: InspectorPanelProps) {
     if (props.node) props.onUpdateNode(props.node.id, (n) => ({ ...n, options: change(n.options) }));
   };
 
-  const addOption = () =>
-    changeOptions((options) => [...options, { id: newStoredId(), text: "", targetId: null, mutations: [], signals: [] }]);
+  const addOption = () => {
+    if (props.node) props.onUpdateNode(props.node.id, withNewOption);
+  };
 
   const updateOption = (optionId: string, updater: (opt: ResponseOption) => ResponseOption) =>
     changeOptions((options) => options.map((option) => (option.id === optionId ? updater(option) : option)));
@@ -547,19 +549,29 @@ export function InspectorPanel(props: InspectorPanelProps) {
                 </Show>
               </div>
 
-              <Show
-                when={nodeAccessor().options.length > 0}
-                fallback={
-                  <div class="rounded-[2px] border border-dashed border-bone-400/20 bg-ink-950/45 px-3 py-4 text-center">
-                    <p class="font-mono text-sm text-bone-400">
-                      Terminal passage (0 Response Options)
-                    </p>
-                    <p class="mt-1 text-sm text-bone-400">
-                      The conversation ends here unless you add a response option above.
-                    </p>
-                  </div>
-                }
-              >
+              {/* Where it goes without a choice */}
+              <Show when={goesOn(nodeAccessor())}>
+                <div class="space-y-2 rounded-[2px] border border-dashed border-bone-400/20 bg-ink-950/45 p-2.5">
+                  <PassageSelect
+                    graph={props.graph}
+                    from={nodeAccessor().id}
+                    label="Passage that comes next"
+                    value={nodeAccessor().targetId ?? null}
+                    onChange={(targetId) => props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, targetId: targetId ?? undefined }))}
+                    onSelectNode={props.onSelectNode}
+                    place={place("link")}
+                    presence={props.presence}
+                    onPlace={props.onPlace}
+                  />
+                  <p class="text-sm text-bone-400">
+                    {nodeAccessor().targetId
+                      ? "The Conversation goes on to it without a choice."
+                      : "The Conversation ends here. Pick the Passage that comes next, or add a Response Option."}
+                  </p>
+                </div>
+              </Show>
+
+              <Show when={nodeAccessor().options.length > 0}>
                 <div class="space-y-2.5">
                   <For each={nodeAccessor().options} keyed={(option) => option.id}>
                     {(option, index) => {

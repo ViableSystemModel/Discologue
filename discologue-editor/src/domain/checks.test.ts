@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ConditionExpr, PassageNode, ResponseOption } from "./schema";
-import { checkNames, copyContents, copyPassagesContents, freeName, nameInCode, newCheck, relink } from "./checks";
+import { type ConditionExpr, type PassageNode, type ResponseOption, NEXT } from "./schema";
+import { checkNames, copyContents, copyPassagesContents, freeName, nameInCode, newCheck, relink, withNewOption } from "./checks";
 
 const option = (text: string, change: Partial<ResponseOption> = {}): ResponseOption =>
   ({ id: "o", text, targetId: null, mutations: [], signals: [], ...change });
@@ -45,6 +45,8 @@ it("leads a copy back to itself where the original led back to itself", () => {
   const again = option("Again", { targetId: "a", check: { ...newCheck(passage([]), option("Again"), []), failureTargetId: "a" } });
   const own = { ...newCheck(passage([]), undefined, []), failureTargetId: "a" };
   const copy = copyContents({ ...passage([again, option("On", { targetId: "z" })]), check: own }, "b", []);
+  expect(copyContents({ ...passage([]), targetId: "a" }, "b", []).targetId).toBe("b");
+  expect(copyContents({ ...passage([]), targetId: "z" }, "b", []).targetId).toBe("z");
   expect(copy.check).toMatchObject({ passive: true, failureTargetId: "b" });
   expect(copy.options.map(({ targetId, check }) => [targetId, check?.failureTargetId])).toEqual([["b", "b"], ["z", undefined]]);
 });
@@ -111,4 +113,18 @@ it("links the success of a Passage's own Check, which goes back to none when it'
   expect(relink(linked, { failure: false }, null).check?.successTargetId).toBeUndefined();
   // The failure stays where it was.
   expect(relink(relink(checked, { failure: true }, "c"), { failure: false }, "b").check).toMatchObject({ failureTargetId: "c", successTargetId: "b" });
+});
+
+it("links a Passage itself, apart from its own Check", () => {
+  const checked = { ...passage([]), check: newCheck(passage([]), undefined, []) };
+  const linked = relink(checked, { optionId: NEXT, failure: false }, "b");
+  expect(linked).toEqual({ ...checked, targetId: "b" });
+  expect(relink(linked, { optionId: NEXT, failure: false }, null).targetId).toBeUndefined();
+});
+
+it("leads the first Response Option where the Passage led by itself", () => {
+  const first = withNewOption({ ...passage([]), targetId: "b" });
+  expect([first.targetId, first.options.map(({ targetId }) => targetId)]).toEqual(["b", ["b"]]);
+  expect(withNewOption(first).options.map(({ targetId }) => targetId)).toEqual(["b", null]);
+  expect(withNewOption(passage([])).options[0].targetId).toBeNull();
 });

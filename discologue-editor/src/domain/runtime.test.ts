@@ -19,7 +19,7 @@ describe("checking and exporting", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 7, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 8, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
       { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
       { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
@@ -101,6 +101,16 @@ describe("checking and exporting", () => {
     expect(messagesOf(leading("gone"), passage("b"))).toEqual([
       'error: Passing the Check "a" in "a" leads to a Passage that doesn\'t exist.',
     ]);
+  });
+
+  it("checks the Passage that comes next without a choice", () => {
+    expect(messagesOf(passage("a", { targetId: "b" }), passage("b"))).toEqual([]);
+    expect(messagesOf(passage("a", { targetId: "gone" }))).toEqual(['error: Going on from "a" leads to a Passage that doesn\'t exist.']);
+    // While something else decides what comes next, its link does nothing.
+    const options = [{ id: "o", text: "Go", targetId: null, ...nothing }];
+    expect(messagesOf(passage("a", { targetId: "b", options }), passage("b"))).toEqual(['info: "b" is unreachable from the start.']);
+    const led = own("a", "b");
+    expect(messagesOf({ ...led, targetId: "gone", check: { ...led.check!, successTargetId: "b" } }, passage("b"))).toEqual([]);
   });
 
   it("checks a Passage's own Check like those of Response Options", () => {

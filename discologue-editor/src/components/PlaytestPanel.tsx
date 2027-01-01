@@ -28,6 +28,7 @@ interface PlaytestPanelProps {
 const SMALL_BUTTON = "inline-flex max-[720px]:min-h-10 items-center gap-1 rounded-[2px] border border-bone-300/20 bg-ink-850 px-2.5 py-1 font-mono text-sm text-bone-200 transition hover:border-brass-400/50 hover:text-bone-100";
 
 const asChoice = (beat: Beat) => (beat.kind === "choice" ? beat : undefined);
+const asProceed = (beat: Beat) => (beat.kind === "proceed" ? beat : undefined);
 const asCheck = (beat: Beat) => (beat.kind === "check" ? beat : undefined);
 
 /** What a Response Option without text looks like. */
@@ -89,11 +90,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   /** What to say when there's nothing to choose. */
   const outcome = () => {
     switch (props.now.standing) {
-      case "open": case "waiting": return undefined;
-      case "continue": return {
-        title: "Its Check succeeded",
-        text: "The Conversation goes on from here, without a choice, to the Passage this Check leads to.",
-      };
+      case "open": case "continue": case "waiting": return undefined;
       case "ended": return {
         title: "End of conversation",
         text: props.now.wentRound
@@ -123,12 +120,6 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           </p>
           <p class="text-sm leading-relaxed text-bone-300">{shown().text}</p>
           <div class="flex flex-wrap justify-center gap-1.5">
-            <Show when={props.now.standing === "continue"}>
-              <button type="button" class={SMALL_BUTTON} title={withHint("Go on from here, to where the Check’s success leads", "continueConversation")} onClick={() => props.onAction("continueConversation")}>
-                <ArrowRight class="h-3.5 w-3.5" />
-                Continue
-              </button>
-            </Show>
             {backButton()}
             <button type="button" class={SMALL_BUTTON} onClick={() => props.onAction("playAgain")}>
               <Repeat class="h-3.5 w-3.5" />
@@ -226,7 +217,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                   title="Go back to this point"
                   onClick={() => props.onGoBackTo(index)}
                 >
-                  <Show when={asChoice(beat())} fallback={
+                  <Show when={asChoice(beat()) ?? asProceed(beat())} fallback={
                     <Show when={asCheck(beat())}>
                       {(check) => (
                         <span class="flex flex-wrap items-center gap-x-1.5 pl-3 font-mono text-sm text-bone-200">
@@ -240,21 +231,26 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                       )}
                     </Show>
                   }>
-                    {(choice) => (
+                    {(said) => (
                       <>
                         <span class="block font-serif text-[19px] leading-[1.55] wrap-anywhere text-bone-200">
                           <span
                             class="mr-1.5 font-sans text-sm font-semibold tracking-[0.08em] uppercase"
-                            style={{ color: readableAccent(choice().voiceColor ?? "#d4b054") }}
+                            style={{ color: readableAccent(said().voiceColor ?? "#d4b054") }}
                           >
-                            {choice().voiceName ?? "No Voice"}
+                            {said().voiceName ?? "No Voice"}
                           </span>
                           <span class="text-bone-400">—</span>{" "}
-                          <span class="whitespace-pre-wrap">{choice().text}</span>
+                          <span class="whitespace-pre-wrap">{said().text}</span>
                         </span>
-                        <span class="block pl-3 font-sans text-[19px] wrap-anywhere text-vermilion-400 italic">
-                          ▸ {choice().chosenText || NO_TEXT}
-                        </span>
+                        {/* Nobody chose anything to go on */}
+                        <Show when={asChoice(beat())}>
+                          {(choice) => (
+                            <span class="block pl-3 font-sans text-[19px] wrap-anywhere text-vermilion-400 italic">
+                              ▸ {choice().chosenText || NO_TEXT}
+                            </span>
+                          )}
+                        </Show>
                       </>
                     )}
                   </Show>
@@ -351,6 +347,21 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
 
                   {/* Above what can't be chosen, which may be long */}
                   <Show when={props.now.standing === "stuck"}>{notice()}</Show>
+
+                  {/* The way on without a choice */}
+                  <Show when={props.now.standing === "continue"}>
+                    <div class="border-t border-bone-300/12 pt-3.5">
+                      <button
+                        type="button"
+                        class="group flex w-full items-center gap-2.5 rounded-[2px] border border-bone-300/18 bg-ink-950/65 px-3.5 py-3 text-left text-base font-medium text-bone-100 transition hover:border-vermilion-400/60 hover:bg-vermilion-500/12 hover:text-vermilion-400"
+                        title={withHint("Go on to the next Passage", "continueConversation")}
+                        onClick={() => props.onAction("continueConversation")}
+                      >
+                        <ArrowRight class="h-4 w-4 shrink-0 text-vermilion-400" />
+                        Continue
+                      </button>
+                    </div>
+                  </Show>
 
                   {/* Choices */}
                   <Show when={displayedOptions().length > 0}>

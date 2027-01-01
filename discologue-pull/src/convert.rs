@@ -96,6 +96,7 @@ pub fn conversation(content: stored::ConversationContent, identifier: String) ->
         alternates: row.alternates.unwrap_or_default().into_iter().map(alternate).collect(),
         options: options.remove(&row.passage_id).unwrap_or_default(),
         check: checks.remove(&(row.passage_id, None)).map(check),
+        target_id: row.target_passage_id.map(|id| id.to_string()),
     });
     Conversation {
         id: row.conversation_id.to_string(),

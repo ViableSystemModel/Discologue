@@ -20,6 +20,7 @@ pub struct PassageCopy {
     pub text: String,
     pub damaged: bool,
     pub alternates: Option<Vec<AlternateCopy>>,
+    pub target_passage_id: Option<u64>,
 }
 
 impl __sdk::InModule for PassageCopy {
@@ -41,6 +42,7 @@ pub struct PassageCopyCols {
     pub text: __sdk::__query_builder::Col<PassageCopy, String>,
     pub damaged: __sdk::__query_builder::Col<PassageCopy, bool>,
     pub alternates: __sdk::__query_builder::Col<PassageCopy, Option<Vec<AlternateCopy>>>,
+    pub target_passage_id: __sdk::__query_builder::Col<PassageCopy, Option<u64>>,
 }
 
 impl __sdk::__query_builder::HasCols for PassageCopy {
@@ -61,6 +63,7 @@ impl __sdk::__query_builder::HasCols for PassageCopy {
             text: __sdk::__query_builder::Col::new(table_name, "text"),
             damaged: __sdk::__query_builder::Col::new(table_name, "damaged"),
             alternates: __sdk::__query_builder::Col::new(table_name, "alternates"),
+            target_passage_id: __sdk::__query_builder::Col::new(table_name, "target_passage_id"),
         }
     }
 }

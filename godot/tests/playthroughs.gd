@@ -15,7 +15,7 @@ func test_playthroughs() -> void:
 		if name.get_extension() != "json":
 			continue
 		var content: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(name)))
-		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 7 as 7.0.
+		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 8 as 8.0.
 		var path := "user://%s.disco" % name.get_basename()
 		FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(content.scene, "", true, true))
 		var conversation: DiscoConversation = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)

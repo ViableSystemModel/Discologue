@@ -8,6 +8,7 @@ import {
   type Check,
   type StateValue,
   type Voice,
+  NEXT,
   buildReferences,
   explainUnmet,
   voiceOf,
@@ -112,10 +113,13 @@ export type CheckBeat = CheckResult & {
   before: Moment;
 };
 
-/** Going on from a Passage whose own Check succeeded, once its text was shown. */
+/** Going on from a Passage without a choice, once its text was shown. */
 export type ProceedBeat = {
   kind: "proceed";
   passageId: string;
+  /** Missing when its own Check led on, which succeeded then. */
+  optionId?: typeof NEXT;
+  succeeded?: true;
   voiceName?: string;
   voiceColor?: string;
   text: string;
@@ -168,12 +172,12 @@ export const clearSignals = (play: Playthrough): Playthrough => ({
 
 /**
  * - `open`: waits for a choice.
- * - `continue`: the Passage's own Check succeeded and leads on. Its text is all there is to show,
- *   and the game goes on with `proceed`.
+ * - `continue`: another Passage comes next without a choice. This one's text is all there is to show, and
+ *   the game goes on with `proceed`.
  * - `waiting`: waits for the result of a Check. Nothing can be chosen until then.
  * - `stuck`: every Response Option is unavailable. The Conversation is still paused, and what
  *   happens next is up to the game.
- * - `ended`: the last Response Option ended it, or the Passage has none.
+ * - `ended`: the last Response Option ended it, or the Passage has none and leads nowhere.
  * - `missing`: the Passage was deleted, or never existed.
  */
 export type Standing = "open" | "continue" | "waiting" | "stuck" | "ended" | "missing";
@@ -227,7 +231,7 @@ export type Refusal =
   | { refused: "waiting" }
   /** It isn't waiting for this Check, or no longer. */
   | { refused: "unasked" }
-  /** Nothing is left to go on from. */
+  /** No Passage comes next without a choice. */
   | { refused: "notContinuing" };
 
 const OBSTACLES: Record<Exclude<Obstacle, "condition">, string> = {
@@ -343,7 +347,7 @@ export function createRules(module: Module["Service"]) {
       });
     },
 
-    /** Goes on from a Passage whose own Check succeeded, to its success target. */
+    /** Goes on to the Passage that comes next without a choice. */
     proceed(play: Playthrough, script: Script, now: number): Playthrough | Refusal {
       const { standing, passage, text } = look(play, script);
       if (standing === "waiting") return { refused: "waiting" };
@@ -353,6 +357,7 @@ export function createRules(module: Module["Service"]) {
       return take(play, script, { do: "proceed" }, passage.title, now, {
         kind: "proceed",
         passageId: passage.id,
+        ...(passage.check?.successTargetId ? { succeeded: true } : { optionId: NEXT }),
         voiceName: voice?.name,
         voiceColor: voice?.color,
         text,

@@ -19,6 +19,7 @@ pub(super) fn migrate(ctx: &MigrationContext<Dropped>) -> Result<(), String> {
             created: event(old.created),
             updated: old.updated.map(event),
             deleted: old.deleted.map(event),
+            target_passage_id: None,
         });
     }
     Ok(())

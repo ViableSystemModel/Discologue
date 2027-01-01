@@ -259,6 +259,6 @@ fn says_what_is_wrong_with_a_file() {
     let refused = |json: &str| Conversation::from_json(json).unwrap_err();
     assert!(refused(r#"{"name": "something else"}"#).starts_with("This isn't a Conversation from Discologue"));
     assert!(refused(r#"{"schemaVersion": 5}"#).contains("export it again"));
-    assert!(refused(r#"{"schemaVersion": 8}"#).contains("Update the Discologue plugin"));
-    assert!(refused(r#"{"schemaVersion": 7}"#).contains("missing field"));
+    assert!(refused(r#"{"schemaVersion": 9}"#).contains("Update the Discologue plugin"));
+    assert!(refused(r#"{"schemaVersion": 8}"#).contains("missing field"));
 }

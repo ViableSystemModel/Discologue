@@ -15,4 +15,4 @@ Both are lists that are tried in order. The first whose Condition is met is used
 
 **An unfinished one is passed over**, as is one whose **State Variable** or **Check** was deleted. The editor flags it, and the Conversation still plays.
 
-The cost is that a hub can't send the player somewhere else by itself, for example because someone interrupts. Only Openings and failed **Passive** Checks lead to another Passage without the player. If writers turn out to need it, that's the moment to think about branches again. Alternates also can't have another **Voice** yet.
+The cost is that a hub can't send the player somewhere else by itself, for example because someone interrupts. Only Openings and **Passive** Checks choose between Passages without the player. A **Next Passage** is always the same one. If writers turn out to need it, that's the moment to think about branches again. Alternates also can't have another **Voice** yet.

@@ -35,7 +35,7 @@ function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph
   const option = ({ check, ...rest }: ResponseOption) => ({ ...rest, ...outcome(rest), check: pulled(check) });
   return {
     conversation: JSON.parse(JSON.stringify({
-      schemaVersion: 7, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
+      schemaVersion: 8, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
       openings: graph.openings,
       stateVariables: stateVariables.filter((variable) => variable.scope === "conversation" && !variable.deleted),
       voices: [],
@@ -133,7 +133,7 @@ test("a Pull has everything that the editor shows", async () => {
         option(newStoredId(), { targetId: deleted }),
       ] },
       {
-        id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, options: [],
+        id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, targetId: first, options: [],
         alternates: [
           { id: newStoredId(), text: "Line “three”. 🌊", condition: { kind: "compare", variableId: mood, op: "eq", value: "tense" } },
           { id: newStoredId(), text: "" },
@@ -145,7 +145,7 @@ test("a Pull has everything that the editor shows", async () => {
         },
       },
       {
-        id: third, title: "Third", voiceId: null, text: "", position: { x: 5, y: 6 }, options: [],
+        id: third, title: "Third", voiceId: null, text: "", position: { x: 5, y: 6 }, targetId: deleted, options: [],
         check: {
           id: newStoredId(), name: "nowhere_yet", passive: true, voiceId: null, difficulty: 6,
           success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
@@ -178,7 +178,7 @@ test("a Pull has everything that the editor shows", async () => {
   expect(dockside).toEqual(expected.conversation);
   expect(Math.abs(Date.parse(changedAt) - Date.now())).toBeLessThan(60_000);
   const game = await read("game.json");
-  expect(game).toMatchObject({ schemaVersion: 7, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
+  expect(game).toMatchObject({ schemaVersion: 8, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
   expect(game.stateVariables.map((each: { name: string }) => each.name)).toEqual(["trust", "days"]);
   expect(game.voices).toEqual([
     { id: mara, name: "Mara", identifier: "mara", title: "Pilot", color: "#e6bb62", portrait: "portraits/mara.png" },

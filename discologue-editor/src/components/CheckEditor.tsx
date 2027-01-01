@@ -44,13 +44,13 @@ export function CheckEditor(props: CheckEditorProps) {
 
   /** Where success or failure leads, as far as that's for the Check to say. */
   const consequence = (failure: boolean, prefix: string) => {
-    const link = (label: string, value: () => string | null | undefined, onChange: (targetId: string | null) => void, noneLabel?: string) => (
+    const link = (label: string, value: () => string | null | undefined, onChange: (targetId: string | null) => void, noneLabel?: () => string) => (
       <PassageSelect
         graph={props.graph}
         from={props.passage.id}
         label={label}
         value={value()}
-        noneLabel={noneLabel}
+        noneLabel={noneLabel?.()}
         onChange={onChange}
         onSelectNode={props.onSelectNode}
         place={props.placeOf(`${prefix}/link`)}
@@ -72,10 +72,13 @@ export function CheckEditor(props: CheckEditorProps) {
             () => check()?.successTargetId ?? null,
             // None is missing, as it is for a Check that never had one.
             (successTargetId) => change({ successTargetId: successTargetId ?? undefined }),
-            "— None (offer its Response Options) —",
+            () => props.passage.options.length > 0 ? "— None (offer its Response Options) —" : "— None (go on as without a Check) —",
           )}
           <p class="text-sm text-bone-400">
-            Shows this Passage{check()?.successTargetId ? ", then goes on to that one" : ", then offers its Response Options"}.
+            Shows this Passage{check()?.successTargetId ? ", then goes on to that one"
+              : props.passage.options.length > 0 ? ", then offers its Response Options"
+              : props.passage.targetId ? ", then goes on to the one that comes next"
+              : ", and the Conversation ends there"}.
           </p>
         </Match>
         <Match when={check()?.passive}>

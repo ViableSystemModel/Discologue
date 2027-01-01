@@ -331,7 +331,7 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
         // Once its own Check has led on, nothing it has can be chosen, so its Checks aren't needed.
         let due = passage.options.iter().find_map(|option| {
             let check = option.check.as_ref().filter(|check| check.passive && values.can_attempt(check))?;
-            (!leads_on(passage, &visit) && is_met(option, conversation, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
+            (led_on(passage, &visit).is_none() && is_met(option, conversation, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
         });
         match due {
             Some(check) => visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false }),
@@ -351,15 +351,16 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
 pub enum Standing {
     /// Waits for a choice.
     Open,
-    /// The Passage's own Check succeeded and leads on, so its text is all there is to show. Nothing can
-    /// be chosen, and the game goes on with `proceed`.
+    /// Another Passage comes next without a choice, as this one has no Response Options or its own Check
+    /// succeeded and leads on. Its text is all there is to show, and the game goes on with `proceed`.
     Continue,
     /// Waits for the game to answer a Check. Nothing can be chosen until then.
     Waiting,
     /// Every Response Option is unavailable. The Conversation is still paused, and what happens next
     /// is up to the game.
     Stuck,
-    /// What was chosen or how a Check went ended it, or the Passage has no Response Options.
+    /// What was chosen or how a Check went ended it, or the Passage has no Response Options and leads
+    /// nowhere.
     Ended,
     /// The Passage was deleted, or never existed.
     Missing,
@@ -428,7 +429,7 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
         let alternate = shown.and_then(|shown| alternate(shown, arrived_with));
         return Look { standing: Standing::Waiting, passage: shown, alternate, choices: vec![], asked: Some(asked) };
     }
-    if visit.arrived && leads_on(passage, visit) {
+    if visit.arrived && next(passage, visit).is_some() {
         return Look { standing: Standing::Continue, passage: Some(passage), alternate: alternate(passage, &visit.alternate), choices: vec![], asked: None };
     }
     let choices: Vec<Choice> = passage.options.iter().map(|option| choice(option, visit, conversation, game, values)).collect();
@@ -442,10 +443,16 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
     Look { standing, passage: Some(passage), alternate: alternate(passage, &visit.alternate), choices, asked: None }
 }
 
-/// Whether a Passage's own Check succeeded, and has a success target. That target wins over the
+/// The success target of a Passage's own Check, if that succeeded and has one. It wins over the
 /// Passage's Response Options, which are then never offered.
-fn leads_on(passage: &Passage, visit: &Visit) -> bool {
-    passage.check.as_ref().is_some_and(|check| check.success_target_id.is_some() && result_in(&visit.led_here, check) == Some(true))
+fn led_on<'a>(passage: &'a Passage, visit: &Visit) -> Option<&'a str> {
+    let check = passage.check.as_ref().filter(|check| result_in(&visit.led_here, check) == Some(true))?;
+    check.success_target_id.as_deref()
+}
+
+/// The Passage that comes after this one without a choice, if one does.
+fn next<'a>(passage: &'a Passage, visit: &Visit) -> Option<&'a str> {
+    led_on(passage, visit).or_else(|| passage.target_id.as_deref().filter(|_| passage.options.is_empty()))
 }
 
 /// None when it doesn't wait, and when the game can't be asked anymore because a writer deleted the
@@ -499,7 +506,7 @@ pub enum Refusal {
     Waiting,
     /// It isn't waiting for this Check, or no longer.
     Unasked,
-    /// Nothing is left to go on from. Only a Passage whose own Check succeeded has that.
+    /// No Passage comes next without a choice.
     NotContinuing,
 }
 
@@ -544,20 +551,20 @@ pub fn choose(
     Ok(take(mutations, signals, to, conversation, game, values))
 }
 
-/// Goes on from a Passage whose own Check succeeded, to its success target, once the game has shown
-/// its text. Nothing is changed for it, as its Check's outcome was applied when it was answered.
+/// Goes on to the Passage that comes next without a choice, once the game has shown the text of this
+/// one. Nothing is changed for it, as the outcome of its own Check was applied when that was answered.
 pub fn proceed(conversation: &Conversation, place: &Place, game: &Game, values: &Values) -> Result<Step, Refusal> {
-    let Look { standing, .. } = look(conversation, place, game, values);
+    let Look { standing, passage, .. } = look(conversation, place, game, values);
     if standing == Standing::Waiting {
         return Err(Refusal::Waiting);
     }
-    let Place::Passage(visit) = place else { return Err(Refusal::NotContinuing) };
-    if standing != Standing::Continue {
+    let (Standing::Continue, Some(passage), Place::Passage(visit)) = (standing, passage, place) else {
         return Err(Refusal::NotContinuing);
-    }
-    let target_id = conversation.passage(&visit.passage_id).and_then(|passage| passage.check.as_ref()?.success_target_id.clone());
-    let to = visit.leading_to(target_id.as_deref(), visit.led_here.clone());
-    Ok(Step { emitted: vec![], to })
+    };
+    // Only its own Check can have led on from here. What led to this Passage is over once it arrived,
+    // so that a Check that failed on the way here can be attempted again.
+    let led_on = led_on(passage, visit).and(passage.check.as_ref()).map(|check| CheckResult { check_id: check.id.clone(), succeeded: true });
+    Ok(Step { emitted: vec![], to: visit.leading_to(next(passage, visit), led_on.into_iter().collect()) })
 }
 
 /// Says how the Check went that the Conversation waits for.
