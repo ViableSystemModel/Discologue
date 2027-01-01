@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConditionExpr, PassageNode, ResponseOption } from "./schema";
-import { checkNames, copyContents, freeName, nameInCode, newCheck, relink } from "./checks";
+import { checkNames, copyContents, copyPassagesContents, freeName, nameInCode, newCheck, relink } from "./checks";
 
 const option = (text: string, change: Partial<ResponseOption> = {}): ResponseOption =>
   ({ id: "o", text, targetId: null, mutations: [], signals: [], ...change });
@@ -71,6 +71,18 @@ it("refers to the copied Checks in a copy where the original referred to its own
   expect(copy.options[1].condition).toBeUndefined();
   expect(copy.alternates).toEqual([{ id: expect.any(String), text: "Again?", condition: went(copiedOwn) }, { id: expect.any(String), text: "" }]);
   expect(copy.alternates!.map(({ id }) => id)).not.toContain("x");
+});
+
+it("copies several Passages so that what led between them leads between the copies", () => {
+  const at = (id: string, options: ResponseOption[]): PassageNode => ({ ...passage(options), id });
+  const gate = newCheck(at("a", []), option("Gate"), []);
+  const a = { ...at("a", [option("Next", { id: "x", targetId: "b" }), option("Out", { id: "y", targetId: "z" })]), check: gate };
+  const b = at("b", [option("Back", { id: "p", targetId: "a", condition: { kind: "check", checkId: gate.id, result: "failed" } })]);
+  const [copyA, copyB] = copyPassagesContents([a, b], new Map([["a", "A2"], ["b", "B2"]]), ["gate"]);
+  expect(copyA.options.map(({ targetId }) => targetId)).toEqual(["B2", "z"]);
+  expect(copyB.options[0]).toMatchObject({ targetId: "A2", condition: { checkId: copyA.check!.id } });
+  expect(copyA.check).toMatchObject({ name: "gate2" });
+  expect(copyA.check!.id).not.toBe(gate.id);
 });
 
 it("links either outcome", () => {

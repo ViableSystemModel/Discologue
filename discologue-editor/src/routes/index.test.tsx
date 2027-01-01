@@ -297,6 +297,43 @@ it("duplicates a Passage with a Check of its own", async () => {
   expect(original.check).toEqual(check("notice", { failureTargetId: "a" }));
 });
 
+it("copies the selected Passage with Ctrl+C, and pastes it with Ctrl+V as a new one", async () => {
+  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 400)] };
+  await load();
+  const withCtrl = (name: string) => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: name, code: `Key${name.toUpperCase()}`, ctrlKey: true, bubbles: true, cancelable: true }));
+    flush();
+  };
+  click("[data-node-id=a]");
+  withCtrl("c");
+  withCtrl("v");
+  expect(graph.nodes).toHaveLength(3);
+  expect(graph.nodes[2]).toMatchObject({ title: "a (copy)", options: [] });
+  withCtrl("v");
+  expect(new Set(graph.nodes.map(({ id }) => id)).size).toBe(4);
+  expect(graph.nodes.map(({ title }) => title)).toEqual(["a", "b", "a (copy)", "a (copy)"]);
+});
+
+it("cuts the selected Passage with Ctrl+X, and pastes it back as a copy", async () => {
+  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 400)] };
+  await load();
+  click("[data-node-id=b]");
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "x", code: "KeyX", ctrlKey: true, bubbles: true, cancelable: true }));
+  flush();
+  expect(graph.nodes.map(({ title }) => title)).toEqual(["a"]);
+  press("Paste the copied Passages");
+  expect(graph.nodes.map(({ title }) => title)).toEqual(["a", "b (copy)"]);
+});
+
+it("copies and pastes Passages with the buttons, for a phone without a keyboard", async () => {
+  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 400)] };
+  await load();
+  click("[data-node-id=a]");
+  press("Copy the selected Passages");
+  press("Paste the copied Passages");
+  expect(graph.nodes.map(({ title }) => title)).toEqual(["a", "b", "a (copy)"]);
+});
+
 it("keeps the title of a copy as short as the server wants it", async () => {
   graph = { ...graph, startNodeId: "a", nodes: [{ ...passage("a", 0), title: "🎲".repeat(200) }] };
   await load();

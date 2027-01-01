@@ -68,6 +68,9 @@ export const DEFAULT_BINDINGS: Bindings = {
   drawLink: ["Drag@dot", "TouchDrag@dot"],
   createHere: ["DoubleClick@background", "DoubleTap@background"],
   addPassage: [],
+  copyPassages: ["Mod+C"],
+  cutPassages: ["Mod+X"],
+  pastePassages: ["Mod+V"],
   deleteSelected: ["Delete", "Backspace"],
   autoLayout: [],
 

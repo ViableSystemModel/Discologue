@@ -10,6 +10,8 @@ import {
 } from "solid-js";
 import {
   Check as CheckMark,
+  ClipboardPaste,
+  Copy,
   Database,
   Dices,
   EyeOff,
@@ -21,6 +23,7 @@ import {
   Minus,
   Plus,
   Radio,
+  Scissors,
   Unlink,
   X,
 } from "@lucide/solid";
@@ -953,6 +956,35 @@ export function GraphCanvas(props: GraphCanvasProps) {
         >
           <LayoutGrid class="h-3.5 w-3.5" />
           Layout
+        </button>
+        <button
+          type="button"
+          disabled={selected().size === 0}
+          class="flex h-8 w-8 items-center justify-center rounded-[2px] text-bone-200 transition hover:bg-ink-750 hover:text-bone-100 disabled:opacity-35"
+          title={withHint("Copy the selected Passages", "copyPassages")}
+          aria-label="Copy the selected Passages"
+          onClick={() => props.onAction("copyPassages")}
+        >
+          <Copy class="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={selected().size === 0}
+          class="flex h-8 w-8 items-center justify-center rounded-[2px] text-bone-200 transition hover:bg-ink-750 hover:text-bone-100 disabled:opacity-35"
+          title={withHint("Cut the selected Passages", "cutPassages")}
+          aria-label="Cut the selected Passages"
+          onClick={() => props.onAction("cutPassages")}
+        >
+          <Scissors class="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          class="flex h-8 w-8 items-center justify-center rounded-[2px] text-bone-200 transition hover:bg-ink-750 hover:text-bone-100"
+          title={withHint("Paste the copied Passages", "pastePassages")}
+          aria-label="Paste the copied Passages"
+          onClick={() => props.onAction("pastePassages")}
+        >
+          <ClipboardPaste class="h-3.5 w-3.5" />
         </button>
         <div class="mx-1 h-4 w-px bg-bone-300/20" />
         <button

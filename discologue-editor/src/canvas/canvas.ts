@@ -294,6 +294,7 @@ export function createCanvas(on: CanvasHandlers) {
       if (!may && (drag?.kind === "cards" || drag?.kind === "link")) putBack();
     },
     select: (id: string | null) => select(id === null ? [] : [id]),
+    selectAll: (ids: ReadonlyArray<string>) => select([...ids]),
     /** Glides just far enough to show a Passage. */
     reveal: (id: string) => {
       const card = cards.find((each) => each.id === id);

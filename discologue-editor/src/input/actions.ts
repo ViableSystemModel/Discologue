@@ -35,6 +35,9 @@ export const ACTIONS = {
   drawLink: { label: "Link a Response Option", takes: "drag", on: "dot" },
   createHere: { label: "Add a Passage here", takes: "press", on: "background" },
   addPassage: { label: "Add a Passage", takes: "press", button: true },
+  copyPassages: { label: "Copy the selected Passages", takes: "press", button: true },
+  cutPassages: { label: "Cut the selected Passages", takes: "press", button: true },
+  pastePassages: { label: "Paste the copied Passages", takes: "press", button: true },
   deleteSelected: { label: "Delete what's selected", takes: "press", button: true },
   autoLayout: { label: "Arrange Passages left to right", takes: "press", button: true },
 

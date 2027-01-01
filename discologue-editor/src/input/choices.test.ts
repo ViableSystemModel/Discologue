@@ -44,6 +44,10 @@ describe("what an action can't have", () => {
     expect(refusal("undo", "Mod+W", true)).toMatch("Cmd+W");
     expect(refusal("focusCard", "Mod+Tab@card")).toMatch("for itself");
     expect(refusal("undo", "Mod+C")).toBe("“Ctrl+C” is needed for editing text.");
+    expect(refusal("copyPassages", "Mod+C")).toBeUndefined();
+    expect(refusal("copyPassages", "Mod+X")).toBe("“Ctrl+X” is needed for editing text.");
+    expect(refusal("cutPassages", "Mod+X")).toBeUndefined();
+    expect(refusal("cutPassages", "Mod+C")).toBe("“Ctrl+C” is needed for editing text.");
     expect(refusal("deleteSelected", "Mod+Backspace")).toMatch("editing text");
     expect(refusal("undo", "Mod+Shift+ArrowLeft")).toMatch("“Ctrl+Shift+Left arrow”");
     expect(refusal("undo", "Mod+Alt+C")).toBeUndefined();

@@ -45,7 +45,7 @@ import { type OpenPlaytest, createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard, report } from "~/errors/errors";
 import type { Playtest } from "~/playtest/playtest";
 import { type EmittedSignal, type Look, type Playthrough, BEGINNING } from "~/playtest/rules";
-import { checkNames, copyContents, relink } from "~/domain/checks";
+import { checkNames, copyContents, copyPassagesContents, relink } from "~/domain/checks";
 import { GraphCanvas } from "~/components/GraphCanvas";
 import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
@@ -83,6 +83,12 @@ const PANEL_NAMES: Record<SidebarTab, string> = { inspector: "Passage inspector"
 type ThemePreference = "system" | "light" | "dark";
 /** Document.tsx reads it too, before anything is drawn. */
 const THEME_KEY = "discologue-theme";
+
+/**
+ * The Passages last copied, and the Conversation they came from. Kept for as long as the page is open, and only
+ * pasted back into that Conversation, as what they lead to and what leads to them lives there.
+ */
+let copiedPassages: { conversationId: bigint; passages: ReadonlyArray<PassageNode> } | undefined;
 
 export default function Home() {
   const { account, profile, freshToken } = useAccount();
@@ -337,6 +343,9 @@ export default function Home() {
       // The arrows go from one tab to the next.
       if (e.key.startsWith("Arrow") && target?.closest("[role=tablist]")) return;
       const held = heldKeys(e);
+      // Copying, cutting and pasting in a text field are about the text, and so is copying or cutting text that's selected elsewhere.
+      const copyingText = /^[cx]$/i.test(e.key) && window.getSelection()?.toString();
+      if (held.mod && /^[cvx]$/i.test(e.key) && (target?.closest("input, textarea, select, [contenteditable]") || copyingText)) return;
       if (target?.closest("input, textarea, select, [contenteditable]")) {
         // Everything else is typing. Forms that are only saved when the person says so also undo by
         // themselves until then.
@@ -425,6 +434,7 @@ export default function Home() {
   };
 
   const COPY = " (copy)";
+  const copyTitle = (title: string) => `${[...title].slice(0, MAX_LABEL_LENGTH - COPY.length).join("")}${COPY}`;
   const handleDuplicateNode = (nodeId: string) => {
     const original = graph().nodes.find((n) => n.id === nodeId);
     if (!original || !canEdit()) return;
@@ -432,12 +442,53 @@ export default function Home() {
     const copy: PassageNode = {
       ...structuredClone(original),
       id,
-      title: `${[...original.title].slice(0, MAX_LABEL_LENGTH - COPY.length).join("")}${COPY}`,
+      title: copyTitle(original.title),
       position: { x: original.position.x + 48, y: original.position.y + 48 },
       ...copyContents(original, id, checkNames(graph().nodes)),
     };
     changeNodes((nodes) => [...nodes, copy]);
     select(copy.id);
+  };
+
+  const handleCopyNodes = (nodeIds: ReadonlyArray<string>, said = "Copied") => {
+    const ids = new Set(nodeIds);
+    const passages = graph().nodes.filter((node) => ids.has(node.id));
+    const conversationId = opened()?.info.conversationId;
+    if (passages.length === 0 || conversationId === undefined) return;
+    copiedPassages = { conversationId, passages: structuredClone(passages) };
+    showNote(passages.length === 1 ? `${said} a Passage.` : `${said} ${passages.length} Passages.`);
+  };
+
+  /** Copies, then deletes, which keeps the Entry Point and the start as deleting does. */
+  const handleCutNodes = (nodeIds: ReadonlyArray<string>) => {
+    if (!canEdit()) return;
+    handleCopyNodes(nodeIds, "Cut");
+    handleDeleteNodes(nodeIds);
+  };
+
+  /** Copies go where the group's top left lands in free room, and keep their arrangement. */
+  const handlePasteNodes = () => {
+    const copied = copiedPassages;
+    const conversationId = opened()?.info.conversationId;
+    if (!canEdit() || !copied || conversationId === undefined) return;
+    if (copied.conversationId !== conversationId) {
+      showNote("Passages copied from another Conversation can’t be pasted here.");
+      return;
+    }
+    const { passages } = copied;
+    const copyIds = new Map(passages.map((node) => [node.id, newStoredId()]));
+    const contents = copyPassagesContents(passages, copyIds, checkNames(graph().nodes));
+    const [left, top] = [Math.min(...passages.map((node) => node.position.x)), Math.min(...passages.map((node) => node.position.y))];
+    const room = canvas.makeRoom();
+    const pasted: PassageNode[] = passages.map((original, i) => ({
+      ...structuredClone(original),
+      id: copyIds.get(original.id)!,
+      title: copyTitle(original.title),
+      position: { x: room.x + original.position.x - left, y: room.y + original.position.y - top },
+      ...contents[i],
+    }));
+    changeNodes((nodes) => [...nodes, ...pasted]);
+    canvas.selectAll(pasted.map((node) => node.id));
   };
 
   const handleDeleteNodes = (nodeIds: ReadonlyArray<string>) => {
@@ -484,6 +535,9 @@ export default function Home() {
     redo: () => session?.redo(),
     cancel: () => { if (!input.cancel()) setExportOpen(false); },
     addPassage: () => { if (canEdit()) handleCreateNodeAt(canvas.makeRoom()); },
+    copyPassages: () => handleCopyNodes(selection()),
+    cutPassages: () => handleCutNodes(selection()),
+    pastePassages: () => handlePasteNodes(),
     deleteSelected: () => handleDeleteNodes(selection()),
     autoLayout: () => { if (canEdit()) handleAutoLayout(); },
     togglePlaytest: () => {

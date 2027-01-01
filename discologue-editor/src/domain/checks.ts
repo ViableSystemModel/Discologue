@@ -57,15 +57,20 @@ export function newCheck(passage: PassageNode, option: ResponseOption | undefine
 }
 
 /**
- * The Check, the Alternates and the Response Options for a copy of their Passage, with ids of their own, and
- * names too. What led back to the Passage leads back to the copy, and what referred to one of its own
- * Checks refers to the copied one.
+ * The Checks, the Alternates and the Response Options for copies of several Passages, with ids of their own, and
+ * names too. What led from one of them to another leads to its copy, and what referred to one of their Checks
+ * refers to the copied one. What led anywhere else still does. `copyIds` holds the id of each copy, by the original's.
  */
-export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Pick<PassageNode, "check" | "alternates" | "options"> {
+export function copyPassagesContents(
+  passages: ReadonlyArray<PassageNode>,
+  copyIds: ReadonlyMap<string, string>,
+  taken: ReadonlyArray<string>,
+): Array<Pick<PassageNode, "check" | "alternates" | "options">> {
   const names = [...taken];
-  /** The ids of the copies, by those of the originals. */
+  /** The ids of the copies of Checks, by those of the originals. */
   const copies = new Map<string, string>();
-  const copied = <Id extends string | null | undefined>(targetId: Id) => (targetId === passage.id ? copyId : targetId);
+  const copied = <Id extends string | null | undefined>(targetId: Id) =>
+    typeof targetId === "string" ? (copyIds.get(targetId) ?? targetId) : targetId;
   const copyCheck = (check: Check | undefined): Check | undefined => {
     if (!check) return undefined;
     const [id, name] = [newStoredId(), freeName(check.name, names)];
@@ -73,12 +78,15 @@ export function copyContents(passage: PassageNode, copyId: string, taken: Readon
     copies.set(check.id, id);
     return { ...check, id, name, failureTargetId: copied(check.failureTargetId) };
   };
-  const { check, alternates, options } =
-    structuredClone({ check: passage.check, alternates: passage.alternates, options: passage.options });
-  const copy = {
-    check: copyCheck(check),
-    options: options.map((option) => ({ ...option, id: newStoredId(), targetId: copied(option.targetId), check: copyCheck(option.check) })),
-  };
+  const drafts = passages.map((passage) => {
+    const { check, alternates, options } =
+      structuredClone({ check: passage.check, alternates: passage.alternates, options: passage.options });
+    return {
+      check: copyCheck(check),
+      alternates,
+      options: options.map((option) => ({ ...option, id: newStoredId(), targetId: copied(option.targetId), check: copyCheck(option.check) })),
+    };
+  });
 
   // Once every copy has its id.
   const inMutation = (mutation: StateMutation): StateMutation =>
@@ -90,16 +98,21 @@ export function copyContents(passage: PassageNode, copyId: string, taken: Readon
   const inOutcome = <Kind extends Outcome>(outcome: Kind): Kind => ({ ...outcome, mutations: outcome.mutations.map(inMutation) });
   const inCheck = (check: Check | undefined) =>
     check && { ...check, success: inOutcome(check.success), failure: inOutcome(check.failure) };
-  return {
-    check: inCheck(copy.check),
+  return drafts.map(({ check, alternates, options }) => ({
+    check: inCheck(check),
     alternates: alternates?.map((alternate) =>
       ({ ...alternate, id: newStoredId(), condition: alternate.condition && inRule(alternate.condition) })),
-    options: copy.options.map((option) => ({
+    options: options.map((option) => ({
       ...inOutcome(option),
       condition: option.condition && inRule(option.condition),
       check: inCheck(option.check),
     })),
-  };
+  }));
+}
+
+/** The Check, the Alternates and the Response Options for a copy of one Passage. See copyPassagesContents. */
+export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Pick<PassageNode, "check" | "alternates" | "options"> {
+  return copyPassagesContents([passage], new Map([[passage.id, copyId]]), taken)[0];
 }
 
 /** What someone can lead to another Passage on the canvas. Without a Response Option, it's the Passage's own Check. */
