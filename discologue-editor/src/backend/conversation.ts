@@ -5,9 +5,9 @@ import type { Content } from "../editing/content";
 import { type EditingSession, type EditingStatus, Interrupted, Refused, createEditingSession } from "../editing/session";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import { DbConnection } from "../spacetime_bindings";
-import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
+import type { MyConversation, Node as StoredNode, NodeText, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
 import {
-  readAlternate, readCheck, readOpening, readOption, readPassage, readStateVariable, readTextUpdates, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
+  readNode, readOption, readStateVariable, readTextUpdates, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
 } from "./dialogue";
 import { lostForGood, neverConnected, RECONNECT, reportConnection } from "./connection";
 import { sendProfile, type Profile } from "./profile";
@@ -18,8 +18,8 @@ export type ConversationInfo = MyConversation;
 
 /** A field someone can be in, and what they have selected there if it's text. */
 export type Place = {
-  /** The Conversation itself is for how it begins. */
-  subject: "passage" | "voice" | "stateVariable" | "conversation";
+  /** The Conversation itself is for where it starts. */
+  subject: "node" | "voice" | "stateVariable" | "conversation";
   id: string;
   field: string;
   anchor?: number;
@@ -74,7 +74,7 @@ export type ConversationHandlers = {
   error: (message: string) => void;
 };
 
-export type ConversationSession = Pick<EditingSession, "change" | "restorePassage" | "undo" | "redo"> & {
+export type ConversationSession = Pick<EditingSession, "change" | "restoreNode" | "undo" | "redo"> & {
   /** Shows others where the person is. Without a place, they're hidden. */
   setPlace: (place: Place | undefined) => void;
   // These fail with a message for the person when the server refuses.
@@ -129,13 +129,12 @@ export function openConversation(
   on: ConversationHandlers,
 ): ConversationSession {
   const { conversationId } = target;
-  /** Passages whose texts we've subscribed to, and whether they have arrived. */
+  /** Nodes whose texts we've subscribed to, and whether they have arrived. */
   const loadedTexts = new Map<string, boolean>();
   let editing: EditingSession | undefined;
   let phase: ConversationState["phase"] = "loading";
   let info: ConversationInfo | undefined;
   let definitions: Definitions = { voices: [], stateVariables: [] };
-  let subtitle = "";
 
   let profile = target.profile;
   let connected = false;
@@ -158,7 +157,7 @@ export function openConversation(
   const tell = () => {
     if (closed) return;
     if (phase !== "open" || !editing || !info) return on.changed({ phase: phase === "shut" ? "shut" : "loading" });
-    on.changed({ phase, info, graph: conversationGraph(info, subtitle, definitions, editing.scene()), ...editing.status() });
+    on.changed({ phase, info, graph: conversationGraph(info, definitions, editing.scene()), ...editing.status() });
   };
 
   /** Rows by the object the SDK keeps them as, which stays the same for as long as they do. */
@@ -178,9 +177,10 @@ export function openConversation(
       return;
     }
 
-    // Deleted Passages too, so that restoring one brings its whole text back.
-    const passages = [...connection.db.conversationPassages.iter()];
-    const unread = passages.map((passage) => String(passage.passageId)).filter((id) => !loadedTexts.has(id));
+    // Deleted Nodes too, so that restoring one brings its whole text back.
+    const nodes = [...connection.db.conversationNodes.iter()];
+    const hasText = ({ content }: StoredNode) => content.tag === "Passage" || content.tag === "Options";
+    const unread = nodes.filter(hasText).map(({ nodeId }) => String(nodeId)).filter((id) => !loadedTexts.has(id));
     if (unread.length > 0) {
       for (const id of unread) loadedTexts.set(id, false);
       connection
@@ -190,40 +190,34 @@ export function openConversation(
           scheduleSync();
         }))
         .onError(guard((ctx) => {
-          on.error(`Could not load passage text: ${ctx.event?.message ?? "unknown error"}`);
+          on.error(`Could not load the text: ${ctx.event?.message ?? "unknown error"}`);
           report(ctx.event);
         }))
-        .subscribe(unread.map((id) => `SELECT * FROM passage_text(${id})`));
+        .subscribe(unread.map((id) => `SELECT * FROM node_text(${id})`));
     }
-    // Showing a Passage before its text would let someone type over what they can't see. One that
+    // Showing a Node before its text would let someone type over what they can't see. One that
     // the person made themselves is theirs to type in right away.
-    const ready = passages.filter(({ passageId }) =>
-      loadedTexts.get(String(passageId)) || editing?.knowsPassage(String(passageId)));
-    if (phase !== "open" && ready.length < passages.length) return;
+    const ready = nodes.filter((node) =>
+      !hasText(node) || loadedTexts.get(String(node.nodeId)) || editing?.knowsTextOf(String(node.nodeId)));
+    if (phase !== "open" && ready.length < nodes.length) return;
 
     if (current.access.tag !== info?.access.tag || current.gameAccess.tag !== info.gameAccess.tag) lastPlace = "";
     info = current;
-    subtitle = `Conversation ${current.conversationId}`;
     const nextDefinitions = readDefinitions();
     if (JSON.stringify(nextDefinitions) !== JSON.stringify(definitions)) definitions = nextDefinitions;
     const content: Content = {
       name: current.name,
-      entryPoint: String(current.entryPoint),
-      openings: readRow(current, (row) => row.openings.map(readOpening)),
+      start: current.start === undefined ? null : String(current.start),
       startPosition: current.startPosition,
-      passages: new Map(ready.map((row) => [String(row.passageId), readRow(row, readPassage)])),
-      options: new Map([...connection.db.conversationPassageOptions.iter()]
-        .map((row) => [String(row.passageOptionId), readRow(row, readOption)])),
-      alternates: new Map([...connection.db.conversationPassageAlternates.iter()]
-        .map((row) => [String(row.passageAlternateId), readRow(row, readAlternate)])),
-      checks: new Map([...connection.db.conversationChecks.iter()]
-        .map((row) => [String(row.checkId), readRow(row, readCheck)])),
+      nodes: new Map(ready.map((row) => [String(row.nodeId), readRow(row, readNode)])),
+      options: new Map([...connection.db.conversationResponseOptions.iter()]
+        .map((row) => [String(row.responseOptionId), readRow(row, readOption)])),
     };
     if (editing) {
       editing.receive(content);
     } else {
       editing = startEditing(content);
-      receiveTexts(connection.db.passageText.iter());
+      receiveTexts(connection.db.nodeText.iter());
     }
     editing.setMayWrite(current.access.tag === "Write");
     if (phase === "open") return; // The editing session says when to look again.
@@ -231,7 +225,7 @@ export function openConversation(
     tell();
   };
 
-  const receiveTexts = (rows: Iterable<PassageText>) => {
+  const receiveTexts = (rows: Iterable<NodeText>) => {
     for (const { of, id, update } of readTextUpdates(rows)) editing?.receiveText(of, id, update);
   };
 
@@ -246,7 +240,7 @@ export function openConversation(
       // The rows are here by now, but may not have been passed on yet. It's saved, even if this fails.
       Effect.tap(() => Effect.sync(() => { if (syncing && !closed) guard(sync)(); })),
     ),
-    texts: () => readTextUpdates(connection.db.passageText.iter()),
+    texts: () => readTextUpdates(connection.db.nodeText.iter()),
   }, {
     changed: tell,
     note: (message) => { if (!closed) on.note(message); },
@@ -309,10 +303,8 @@ export function openConversation(
         }))
         .subscribe([
           `SELECT * FROM open_conversation(${conversationId})`,
-          `SELECT * FROM conversation_passages(${conversationId})`,
-          `SELECT * FROM conversation_passage_options(${conversationId})`,
-          `SELECT * FROM conversation_passage_alternates(${conversationId})`,
-          `SELECT * FROM conversation_checks(${conversationId})`,
+          `SELECT * FROM conversation_nodes(${conversationId})`,
+          `SELECT * FROM conversation_response_options(${conversationId})`,
           `SELECT * FROM conversation_editors(${conversationId})`,
           `SELECT * FROM conversation_voices(${conversationId})`,
           `SELECT * FROM conversation_state_variables(${conversationId})`,
@@ -337,10 +329,8 @@ export function openConversation(
   const watch = (conn: DbConnection) => {
     for (const view of [
       conn.db.openConversation,
-      conn.db.conversationPassages,
-      conn.db.conversationPassageOptions,
-      conn.db.conversationPassageAlternates,
-      conn.db.conversationChecks,
+      conn.db.conversationNodes,
+      conn.db.conversationResponseOptions,
       conn.db.conversationEditors,
       conn.db.conversationVoices,
       conn.db.conversationStateVariables,
@@ -351,8 +341,8 @@ export function openConversation(
     conn.db.conversationPresence.onInsert(emitPresence);
     conn.db.conversationPresence.onDelete(emitPresence);
     // One message can bring many, which the SDK announces one at a time.
-    let arrived: PassageText[] = [];
-    conn.db.passageText.onInsert(guard((_ctx, row: PassageText) => {
+    let arrived: NodeText[] = [];
+    conn.db.nodeText.onInsert(guard((_ctx, row: NodeText) => {
       // Without a session yet, it reads them all when it starts.
       if (!editing || arrived.push(row) > 1) return;
       queueMicrotask(guard(() => {
@@ -392,7 +382,7 @@ export function openConversation(
 
   return {
     change: (update) => editing?.change(update),
-    restorePassage: (passageId) => editing?.restorePassage(passageId),
+    restoreNode: (nodeId) => editing?.restoreNode(nodeId),
     undo: () => editing?.undo(),
     redo: () => editing?.redo(),
     setPlace: (next) => {
@@ -483,8 +473,8 @@ function remembering() {
   };
 }
 
-const conversationGraph = (info: ConversationInfo, subtitle: string, definitions: Definitions, scene: Scene): ConversationGraph =>
-  ({ ...EMPTY_GRAPH, ...definitions, ...scene, id: String(info.conversationId), identifier: info.identifier, subtitle });
+const conversationGraph = (info: ConversationInfo, definitions: Definitions, scene: Scene): ConversationGraph =>
+  ({ ...EMPTY_GRAPH, ...definitions, ...scene, id: String(info.conversationId), identifier: info.identifier });
 
 function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVariableOwner {
   switch (variable.scope) {
@@ -496,8 +486,8 @@ function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVa
   }
 }
 
-const SUBJECTS = { passage: "Passage", voice: "Voice", stateVariable: "StateVariable", conversation: "Conversation" } as const;
-const SUBJECTS_READ = { Passage: "passage", Voice: "voice", StateVariable: "stateVariable", Conversation: "conversation" } as const;
+const SUBJECTS = { node: "Node", voice: "Voice", stateVariable: "StateVariable", conversation: "Conversation" } as const;
+const SUBJECTS_READ = { Node: "node", Voice: "voice", StateVariable: "stateVariable", Conversation: "conversation" } as const;
 
 const storePlace = (place: Place): StoredPlace => ({
   subject: { tag: SUBJECTS[place.subject], value: BigInt(place.id) },

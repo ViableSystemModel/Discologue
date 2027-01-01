@@ -99,8 +99,8 @@ export function linkCurve(start: Position, end: Position): { path: string; mid: 
 }
 
 /**
- * The line of a link that leads back to its own Passage, around the top of it. Each further one of
- * the same Passage, by `lane`, goes around the others.
+ * The line of a link that leads back to its own Node, around the top of it. Each further one of
+ * the same Node, by `lane`, goes around the others.
  */
 export function linkLoop(start: Position, end: Position, top: number, lane: number): { path: string; mid: Position } {
   const [right, left, above] = [start.x + 48 + lane * 16, end.x - 32 - lane * 16, top - 24 - lane * 16];

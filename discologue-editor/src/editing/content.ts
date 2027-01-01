@@ -1,52 +1,34 @@
 import {
-  type Alternate, type ConditionExpr, type DamagedText, type Opening, type PassageNode, type Position, type ResponseOption, type Scene, type Signal, type Check, type StateMutation,
-  checksOf,
+  type BranchNode, type Case, type CheckNode, type ConditionExpr, type DamagedText, type DeletedNode, type EffectNode, type ExitNode, type GraphNode, type Kind,
+  type PassageNode, type PortalNode, type Position, type ResponseOption, type Scene, type SequenceNode, type StackItem, type StackNode, type StateMutation, type Target,
+  type Turn,
 } from "../domain/schema";
+import { NEXT, outletsOf } from "../domain/nodes";
 
-/**
- * A Conversation as the server keeps it, one record per Passage, Response Option,
- * Alternate and Check, without texts.
- */
+/** A Conversation as the server keeps it, one record per Node and Response Option, without texts. */
 export type Content = {
   readonly name: string;
-  readonly entryPoint: string;
-  readonly openings: ReadonlyArray<Opening>;
-  readonly startPosition?: Position;
-  readonly passages: ReadonlyMap<string, PassageRecord>;
+  readonly start: Target;
+  readonly startPosition: Position;
+  readonly nodes: ReadonlyMap<string, NodeRecord>;
   readonly options: ReadonlyMap<string, OptionRecord>;
-  readonly alternates: ReadonlyMap<string, AlternateRecord>;
-  readonly checks: ReadonlyMap<string, CheckRecord>;
 };
 
-export type PassageFields = {
-  readonly title: string;
-  readonly voiceId: string | null;
-  readonly position: Position;
-  /** What comes next without Response Options. */
-  readonly targetId?: string | null;
-};
+/** What a Node has of its own. What it leads to may be deleted, or be in a Stack by now. */
+export type NodeContent =
+  | Own<PassageNode, "text">
+  | { readonly kind: "options" }
+  | Own<CheckNode>
+  | Own<BranchNode>
+  | Own<SequenceNode>
+  | Own<EffectNode>
+  | Own<StackNode, "items">
+  | Own<PortalNode>
+  | Own<ExitNode>;
+type Own<Of extends GraphNode, Elsewhere extends string = never> = Omit<Of, "id" | "name" | "position" | Elsewhere>;
 
-export type OptionFields = {
-  /** Where it comes among the Passage's others, lowest first. */
-  readonly place: number;
-  readonly targetId: string | null;
-  readonly toneTag?: string;
-  readonly condition?: ConditionExpr;
-  readonly hideWhenUnmet?: boolean;
-  readonly mutations: ReadonlyArray<StateMutation>;
-  readonly signals: ReadonlyArray<Signal>;
-};
-
-/** The place is as with Response Options. */
-export type AlternateFields = Pick<OptionFields, "place" | "condition">;
-
-/** Success leads where the Response Option does, or shows the Passage. */
-export type CheckFields = Pick<Check, "name" | "passive" | "onceOnly" | "voiceId" | "difficulty" | "failureTargetId" | "successTargetId"> & {
-  readonly successMutations: ReadonlyArray<StateMutation>;
-  readonly successSignals: ReadonlyArray<Signal>;
-  readonly failureMutations: ReadonlyArray<StateMutation>;
-  readonly failureSignals: ReadonlyArray<Signal>;
-};
+/** Where a Node is in a Stack, lowest first. */
+export type StackPlace = { readonly stackId: string; readonly place: number };
 
 type Kept = {
   readonly deleted: boolean;
@@ -54,23 +36,27 @@ type Kept = {
   readonly changedBy?: string;
 };
 
-export type PassageRecord = PassageFields & Kept & {
-  /** Orders Passages in lists. */
+export type NodeRecord = NodeContent & Kept & {
+  readonly name?: string;
+  readonly position: Position;
+  /** What it leads to itself means nothing while it's in a Stack. */
+  readonly within?: StackPlace;
+  /** Orders Nodes in lists. */
   readonly createdAt: number;
 };
 
-export type OptionRecord = OptionFields & Kept & { readonly passageId: string };
-
-export type AlternateRecord = AlternateFields & Kept & { readonly passageId: string };
-
-/** What a Check is on. It has one that isn't deleted at most. */
-export type CheckOwner = { readonly of: "passage" | "option"; readonly id: string };
-
-export type CheckRecord = CheckFields & Kept & {
-  readonly owner: CheckOwner;
-  /** The one that took its place, when that's why it's deleted. */
-  readonly replacedBy?: string;
+export type OptionFields = Omit<ResponseOption, "id" | "text"> & {
+  /** Where it comes among the others, lowest first. */
+  readonly place: number;
 };
+export type OptionRecord = OptionFields & Kept & { readonly nodeId: string };
+
+/** Everything about a Node that can be set, whichever kind it takes. */
+export type NodeFields =
+  & Pick<NodeRecord, "name" | "position" | "within">
+  & Pick<CheckNode, "voiceId" | "code" | "difficulty" | "onceOnly">
+  & Pick<BranchNode, "cases"> & Pick<SequenceNode, "turns" | "after">
+  & Pick<EffectNode, "mutations" | "signals"> & Pick<PortalNode, "exit">;
 
 type Setting<Of extends string, Fields> = {
   [Field in keyof Fields]-?: { of: Of; id: string; field: Field; value: Fields[Field] };
@@ -78,54 +64,59 @@ type Setting<Of extends string, Fields> = {
 
 /** One change. Sets something to a value whatever it was before, as on the server. */
 export type Edit =
-  | { of: "conversation"; field: "name" | "entryPoint"; value: string }
-  | { of: "conversation"; field: "openings"; value: ReadonlyArray<Opening> }
-  | { of: "conversation"; field: "startPosition"; value: Position | undefined }
-  | { of: "passage"; id: string; field: "created"; value: true }
-  /** In this Passage. */
+  | { of: "conversation"; field: "name"; value: string }
+  | { of: "conversation"; field: "start"; value: Target }
+  | { of: "conversation"; field: "startPosition"; value: Position }
+  /** Without anything that someone could fill in. */
+  | { of: "node"; id: string; field: "created"; value: NodeContent }
+  /** In these Options. */
   | { of: "option"; id: string; field: "created"; value: string }
-  | { of: "alternate"; id: string; field: "created"; value: string }
-  | { of: "check"; id: string; field: "created"; value: CheckOwner }
-  | { of: "passage"; id: string; field: "deleted"; value: boolean }
+  | { of: "node"; id: string; field: "deleted"; value: boolean }
   | { of: "option"; id: string; field: "deleted"; value: boolean }
-  | { of: "alternate"; id: string; field: "deleted"; value: boolean }
-  /** Creating or restoring one deletes any other on the same thing. */
-  | { of: "check"; id: string; field: "deleted"; value: boolean }
-  | Setting<"passage", PassageFields>
-  | Setting<"option", OptionFields>
-  | Setting<"alternate", AlternateFields>
-  | Setting<"check", CheckFields>;
+  /** Where the outlet that goes by this key leads. Those of Options are their Response Options'. */
+  | { of: "node"; id: string; field: "link"; key: string; value: Target }
+  | Setting<"node", NodeFields>
+  | Setting<"option", OptionFields>;
 
 /** What someone can make, and delete again. */
-export type Part = "passage" | "option" | "alternate" | "check";
+export type Part = "node" | "option";
 
 /** What an Edit is about, whatever it sets it to. */
-export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
+export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"]; key?: string };
 
-const PASSAGE_FIELDS = ["title", "voiceId", "position", "targetId"] as const;
-const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "hideWhenUnmet", "mutations", "signals"] as const;
-const CHECK_FIELDS = [
-  "name", "passive", "onceOnly", "voiceId", "difficulty", "failureTargetId", "successTargetId",
-  "successMutations", "successSignals", "failureMutations", "failureSignals",
-] as const;
-
-/** What can lead to Passages or refer to Checks. */
-const OPTION_LINKS: ReadonlySet<string> = new Set<keyof OptionFields>(["targetId", "condition", "mutations"]);
-const CHECK_LINKS: ReadonlySet<string> = new Set<keyof CheckFields>(["failureTargetId", "successTargetId", "successMutations", "failureMutations"]);
-
-export const EMPTY_PASSAGE: PassageFields = {
-  title: "", voiceId: null, position: { x: 0, y: 0 }, targetId: undefined,
+/** What each kind can have set, apart from its outlets. */
+const FIELDS: Record<Kind, ReadonlyArray<keyof NodeFields>> = {
+  passage: ["voiceId"],
+  options: [],
+  check: ["code", "voiceId", "difficulty", "onceOnly"],
+  branch: ["cases"],
+  sequence: ["turns", "after"],
+  effect: ["mutations", "signals"],
+  stack: [],
+  portal: ["exit"],
+  exit: [],
 };
-export const EMPTY_OPTION: OptionFields = {
-  place: 0, targetId: null, toneTag: undefined, condition: undefined, hideWhenUnmet: undefined,
-  mutations: [], signals: [],
-};
-/** Where failure leads is still to be chosen on a Passage. */
-const emptyCheck = (on: CheckOwner["of"]): CheckFields => ({
-  name: "", voiceId: null, difficulty: 0,
-  ...(on === "passage" ? { passive: true } : { failureTargetId: null }),
-  successMutations: [], successSignals: [], failureMutations: [], failureSignals: [],
-});
+const OPTION_FIELDS = ["next", "toneTag", "condition", "hideWhenUnmet"] as const;
+/** What can lead to Nodes or refer to them. */
+const LINKS: ReadonlySet<string> = new Set<keyof NodeFields | keyof OptionFields>(["within", "cases", "turns", "mutations", "exit", "next", "condition"]);
+
+const EMPTY_OPTION: OptionFields = { place: 0, next: null, toneTag: undefined, condition: undefined, hideWhenUnmet: undefined };
+
+/** A new one as the server makes it. What can only be set then is there already. */
+function bare(node: GraphNode): NodeContent {
+  const { kind } = node;
+  switch (kind) {
+    case "passage": return { kind, voiceId: null, next: null };
+    case "options": return { kind };
+    case "check": return { kind, code: node.code, voiceId: null, difficulty: 0, success: null, failure: null };
+    case "branch": return { kind, cases: [], otherwise: null };
+    case "sequence": return { kind, turns: [], after: node.after };
+    case "effect": return { kind, mutations: [], signals: [], next: null };
+    case "stack": return { kind, next: null };
+    case "portal": return { kind, exit: node.exit };
+    case "exit": return { kind, color: node.color, next: null };
+  }
+}
 
 /** Whether two values say the same. Something undefined is the same as something missing. */
 export function same(a: unknown, b: unknown): boolean {
@@ -136,286 +127,285 @@ export function same(a: unknown, b: unknown): boolean {
   return [...new Set([...Object.keys(left), ...Object.keys(right)])].every((key) => same(left[key], right[key]));
 }
 
+/** The cases or turns of a Node, if it has any. */
+const waysOf = (record: NodeRecord) =>
+  record.kind === "branch" ? { field: "cases", ways: record.cases } as const
+  : record.kind === "sequence" ? { field: "turns", ways: record.turns } as const
+  : undefined;
+
+function withLink(record: NodeRecord, key: string, target: Target): NodeRecord {
+  const own = waysOf(record);
+  if (own?.ways.some(({ id }) => id === key)) {
+    return { ...record, [own.field]: own.ways.map((way) => (way.id === key ? { ...way, next: target } : way)) } as NodeRecord;
+  }
+  return key in record ? { ...record, [key]: target } : record;
+}
+
 export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Content {
   if (edits.length === 0) return content;
   let conversation = content;
-  const passages = new Map(content.passages);
+  const nodes = new Map(content.nodes);
   const options = new Map(content.options);
-  const alternates = new Map(content.alternates);
-  const checks = new Map(content.checks);
-  /** One Check at most stays on a Passage or Response Option, as on the server. */
-  const makeWay = (id: string, owner: CheckOwner) => {
-    for (const [other, check] of checks) {
-      if (other !== id && same(check.owner, owner) && !check.deleted) checks.set(other, { ...check, deleted: true, replacedBy: id });
-    }
-  };
   for (const edit of edits) {
     if (edit.of === "conversation") {
       conversation = { ...conversation, [edit.field]: edit.value };
-    } else if (edit.field === "created") {
-      if (edit.of === "passage") {
-        if (!passages.has(edit.id)) {
-          passages.set(edit.id, { ...EMPTY_PASSAGE, deleted: false, createdAt: Number.MAX_SAFE_INTEGER });
-        }
-      } else if (edit.of === "option") {
-        if (!options.has(edit.id)) options.set(edit.id, { ...EMPTY_OPTION, deleted: false, passageId: edit.value });
-      } else if (edit.of === "alternate") {
-        if (!alternates.has(edit.id)) alternates.set(edit.id, { place: 0, deleted: false, passageId: edit.value });
-      } else if (!checks.has(edit.id)) {
-        makeWay(edit.id, edit.value);
-        checks.set(edit.id, { ...emptyCheck(edit.value.of), deleted: false, owner: edit.value });
+    } else if (edit.of === "node") {
+      const record = nodes.get(edit.id);
+      if (edit.field === "created") {
+        if (!record) nodes.set(edit.id, { ...edit.value, position: { x: 0, y: 0 }, deleted: false, createdAt: Number.MAX_SAFE_INTEGER });
+      } else if (record) {
+        nodes.set(edit.id, edit.field === "link" ? withLink(record, edit.key, edit.value) : { ...record, [edit.field]: edit.value } as NodeRecord);
       }
     } else {
-      if (edit.of === "check" && edit.field === "deleted" && !edit.value) {
-        const check = checks.get(edit.id);
-        if (!check) continue;
-        makeWay(edit.id, check.owner);
-        checks.set(edit.id, { ...check, deleted: false, replacedBy: undefined });
-        continue;
-      }
-      const records: Map<string, Partial<Kept>> = { passage: passages, option: options, alternate: alternates, check: checks }[edit.of];
-      const record = records.get(edit.id);
-      if (!record) continue;
-      records.set(edit.id, { ...record, [edit.field]: edit.value });
+      const record = options.get(edit.id);
+      if (edit.field === "created") {
+        if (!record) options.set(edit.id, { ...EMPTY_OPTION, deleted: false, nodeId: edit.value });
+      } else if (record) options.set(edit.id, { ...record, [edit.field]: edit.value });
     }
   }
-  return { ...conversation, passages, options, alternates, checks };
+  return { ...conversation, nodes, options };
 }
 
-export const recordsOf = (content: Content, of: Part): ReadonlyMap<string, PassageRecord | OptionRecord | AlternateRecord | CheckRecord> =>
-  ({ passage: content.passages, option: content.options, alternate: content.alternates, check: content.checks })[of];
+export const recordsOf = (content: Content, of: Part): ReadonlyMap<string, NodeRecord | OptionRecord> =>
+  (of === "node" ? content.nodes : content.options);
 
 /** What a cell holds, or undefined when what it's in isn't there. */
-export function readCell(content: Content, cell: Cell): unknown {
-  if (cell.of === "conversation") return content[cell.field as "name" | "entryPoint" | "openings" | "startPosition"];
-  const record = recordsOf(content, cell.of).get(cell.id!);
-  return record?.[cell.field as keyof typeof record];
+export function readCell(content: Content, { of, id, field, key }: Cell): unknown {
+  if (of === "conversation") return content[field as "name" | "start" | "startPosition"];
+  const record = recordsOf(content, of).get(id!);
+  if (!record) return undefined;
+  if (field !== "link") return record[field as keyof typeof record];
+  const way = waysOf(record as NodeRecord)?.ways.find((each) => each.id === key);
+  return way ? way.next : record[key as keyof typeof record];
 }
 
-export const sameCell = (a: Cell, b: Cell) => a.of === b.of && a.id === b.id && a.field === b.field;
+export const sameCell = (a: Cell, b: Cell) => a.of === b.of && a.id === b.id && a.field === b.field && a.key === b.key;
 
-/** Those of a Passage's Response Options or Alternates, in order. */
-export function partsOf<Of extends OptionRecord | AlternateRecord>(records: ReadonlyMap<string, Of>, passageId: string): (Of & { id: string })[] {
-  return [...records]
-    .filter(([, record]) => record.passageId === passageId && !record.deleted)
-    .map(([id, record]) => ({ id, ...record }))
-    .sort((a, b) => a.place - b.place || compareIds(a.id, b.id));
+/** Whether it's there and not deleted, also by way of its Stack. */
+export function isLive(content: Content, id: string): boolean {
+  const record = content.nodes.get(id);
+  if (!record || record.deleted) return false;
+  if (!record.within) return true;
+  const stack = content.nodes.get(record.within.stackId);
+  return stack !== undefined && !stack.deleted;
 }
 
-/** All of them by their Passage, in order. */
-function byPassage<Of extends OptionRecord | AlternateRecord>(records: ReadonlyMap<string, Of>): (passageId: string) => [id: string, record: Of][] {
+/** Those of the same Options, in order. */
+export const optionsIn = (content: Content, nodeId: string): [id: string, option: OptionRecord][] =>
+  [...content.options].filter(([, option]) => option.nodeId === nodeId && !option.deleted)
+    .sort(([a, one], [b, other]) => one.place - other.place || compareIds(a, b));
+
+/** What's in a Stack, in order. */
+export const itemsIn = (content: Content, stackId: string): [id: string, item: NodeRecord][] =>
+  [...content.nodes].filter(([, node]) => node.within?.stackId === stackId && !node.deleted)
+    .sort(([a, one], [b, other]) => one.within!.place - other.within!.place || compareIds(a, b));
+
+/** All of them by what they're in, in order. */
+function grouped<Of>(records: ReadonlyMap<string, Of>, homeOf: (record: Of) => string | undefined, placeOf: (record: Of) => number): (homeId: string) => [id: string, record: Of][] {
   const found = new Map<string, [string, Of][]>();
   for (const entry of records) {
-    const [, record] = entry;
-    if (record.deleted) continue;
-    const siblings = found.get(record.passageId);
+    const home = homeOf(entry[1]);
+    if (home === undefined) continue;
+    const siblings = found.get(home);
     if (siblings) siblings.push(entry);
-    else found.set(record.passageId, [entry]);
+    else found.set(home, [entry]);
   }
-  for (const siblings of found.values()) siblings.sort(([a, one], [b, other]) => one.place - other.place || compareIds(a, b));
-  return (passageId) => found.get(passageId) ?? [];
+  for (const siblings of found.values()) siblings.sort(([a, one], [b, other]) => placeOf(one) - placeOf(other) || compareIds(a, b));
+  return (homeId) => found.get(homeId) ?? [];
 }
-
-const ownerKey = ({ of, id }: CheckOwner) => `${of} ${id}`;
-
-/** Gives the Check of a Passage or Response Option, if it has one that isn't deleted. */
-export function findChecks(content: Content): (of: CheckOwner["of"], id: string) => [id: string, check: CheckRecord] | undefined {
-  const checks = new Map([...content.checks].filter(([, check]) => !check.deleted).map((entry) => [ownerKey(entry[1].owner), entry]));
-  return (of, id) => checks.get(ownerKey({ of, id }));
-}
-
-const fieldsOf = ({ success, failure, ...check }: Check): CheckFields => ({
-  name: check.name,
-  passive: check.passive || undefined,
-  onceOnly: check.onceOnly || undefined,
-  voiceId: check.voiceId,
-  difficulty: check.difficulty,
-  failureTargetId: check.failureTargetId,
-  successTargetId: check.successTargetId,
-  successMutations: success.mutations.map(tidyMutation),
-  successSignals: success.signals,
-  failureMutations: failure.mutations.map(tidyMutation),
-  failureSignals: failure.signals,
-});
-
-const readCheck = (id: string, check: CheckRecord): Check => ({
-  id,
-  name: check.name,
-  passive: check.passive,
-  onceOnly: check.onceOnly,
-  voiceId: check.voiceId,
-  difficulty: check.difficulty,
-  success: { mutations: check.successMutations, signals: check.successSignals },
-  failure: { mutations: check.failureMutations, signals: check.failureSignals },
-  failureTargetId: check.failureTargetId,
-  successTargetId: check.successTargetId,
-});
 
 const compareIds = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Shows a Conversation as Passages with their Response Options in them. Passages that haven't
- * changed since last time come out as the very same objects.
+ * Shows a Conversation as Nodes with their texts, Response Options and Stacks in them. What they lead to is
+ * always there: a link to something deleted ends the Conversation, and one into a Stack leads to all of it.
+ * Nodes that haven't changed since last time come out as the very same objects.
  */
 export function createSceneReader() {
-  let last = new Map<string, { from: unknown[]; node: PassageNode }>();
+  let last = new Map<string, { from: unknown[]; node: GraphNode }>();
 
   return (content: Content, textOf: (of: DamagedText["of"], id: string) => string, nameOf: (userId: string) => string | undefined): Omit<Scene, "damagedTexts"> => {
-    const [optionsIn, alternatesIn] = [byPassage(content.options), byPassage(content.alternates)];
-    const checkOn = findChecks(content);
+    const optionsOf = grouped(content.options, (option) => (option.deleted ? undefined : option.nodeId), ({ place }) => place);
+    const itemsOf = grouped(content.nodes, (node) => (node.deleted ? undefined : node.within?.stackId), ({ within }) => within!.place);
     const next: typeof last = new Map();
-    const byAge = [...content.passages].sort(([a, one], [b, other]) => one.createdAt - other.createdAt || compareIds(a, b));
-    const nodes = byAge.filter(([, passage]) => !passage.deleted).map(([id, passage]) => {
-      const [own, alternates] = [optionsIn(id), alternatesIn(id)];
-      const text = textOf("passage", id);
-      const ownCheck = checkOn("passage", id);
-      const from: unknown[] = [passage, text, ownCheck?.[1]];
-      for (const [optionId, option] of own) from.push(option, textOf("option", optionId), checkOn("option", optionId)?.[1]);
-      // So that the two lists can't be taken for each other.
-      from.push(own.length);
-      for (const [alternateId, alternate] of alternates) from.push(alternate, textOf("alternate", alternateId));
+    const to = (target: Target): Target => (target === null || !isLive(content, target) ? null : content.nodes.get(target)!.within?.stackId ?? target);
+
+    const draw = (id: string, record: NodeRecord): GraphNode => {
+      const common = { id, name: record.name, position: record.position };
+      switch (record.kind) {
+        case "passage": return { ...common, kind: record.kind, voiceId: record.voiceId, text: textOf("passage", id), next: to(record.next) };
+        case "options": return {
+          ...common,
+          kind: record.kind,
+          options: optionsOf(id).map(([optionId, { toneTag, condition, hideWhenUnmet, next }]): ResponseOption =>
+            ({ id: optionId, text: textOf("option", optionId), toneTag, condition, hideWhenUnmet, next: to(next) })),
+        };
+        case "check": {
+          const { kind, code, voiceId, difficulty, onceOnly, success, failure } = record;
+          return { ...common, kind, code, voiceId, difficulty, onceOnly, success: to(success), failure: to(failure) };
+        }
+        case "branch": return {
+          ...common, kind: record.kind, cases: record.cases.map((each) => ({ ...each, next: to(each.next) })), otherwise: to(record.otherwise),
+        };
+        case "sequence": return { ...common, kind: record.kind, turns: record.turns.map((turn) => ({ ...turn, next: to(turn.next) })), after: record.after };
+        case "effect": return { ...common, kind: record.kind, mutations: record.mutations, signals: record.signals, next: to(record.next) };
+        case "stack": return { ...common, kind: record.kind, items: itemsOf(id).flatMap(([itemId, item]) => asItem(draw(itemId, item))), next: to(record.next) };
+        case "portal": return { ...common, kind: record.kind, exit: record.exit };
+        case "exit": return { ...common, kind: record.kind, color: record.color, next: to(record.next) };
+      }
+    };
+    /** Everything that's drawn of it. */
+    const madeFrom = (id: string, record: NodeRecord): unknown[] => {
+      switch (record.kind) {
+        case "passage": return [record, textOf("passage", id), to(record.next)];
+        case "options": return [record, ...optionsOf(id).flatMap(([optionId, option]) => [option, textOf("option", optionId), to(option.next)])];
+        case "check": return [record, to(record.success), to(record.failure)];
+        case "branch": return [record, ...record.cases.map((each) => to(each.next)), to(record.otherwise)];
+        case "sequence": return [record, ...record.turns.map((turn) => to(turn.next))];
+        case "stack": return [record, to(record.next), ...itemsOf(id).flatMap(([itemId, item]) => madeFrom(itemId, item))];
+        case "portal": return [record];
+        case "effect": case "exit": return [record, to(record.next)];
+      }
+    };
+    const read = (id: string, record: NodeRecord): GraphNode => {
+      const from = madeFrom(id, record);
       const known = last.get(id);
       const unchanged = known?.from.length === from.length && known.from.every((each, i) => each === from[i]);
-      const node: PassageNode = unchanged ? known.node : {
-        id,
-        title: passage.title,
-        voiceId: passage.voiceId,
-        text,
-        alternates: alternates.length === 0 ? undefined : alternates.map(([alternateId, { condition }]): Alternate =>
-          ({ id: alternateId, text: textOf("alternate", alternateId), condition })),
-        position: passage.position,
-        check: ownCheck && readCheck(...ownCheck),
-        targetId: passage.targetId ?? undefined,
-        options: own.map(([optionId, option]): ResponseOption => {
-          const check = checkOn("option", optionId);
-          return {
-            id: optionId,
-            text: textOf("option", optionId),
-            targetId: option.targetId,
-            condition: option.condition,
-            hideWhenUnmet: option.hideWhenUnmet,
-            mutations: option.mutations,
-            signals: option.signals,
-            toneTag: option.toneTag,
-            check: check && readCheck(...check),
-          };
-        }),
-      };
+      const node = unchanged ? known.node : draw(id, record);
       next.set(id, { from, node });
       return node;
-    });
-    last = next;
-    const shown = new Set(checksOf(nodes).map(({ id }) => id));
-    return {
-      title: content.name,
-      startNodeId: content.entryPoint,
-      openings: content.openings,
-      startPosition: content.startPosition,
-      nodes,
-      deletedPassages: byAge.filter(([, passage]) => passage.deleted).map(([id, passage]) => ({
-        id, title: passage.title, deletedBy: passage.changedBy === undefined ? undefined : nameOf(passage.changedBy),
-      })),
-      deletedChecks: [...content.checks].filter(([id]) => !shown.has(id)).map(([id, { name }]) => ({ id, name })),
     };
+
+    const byAge = [...content.nodes].sort(([a, one], [b, other]) => one.createdAt - other.createdAt || compareIds(a, b));
+    const nodes = byAge.filter(([, { deleted, within }]) => !deleted && !within).map(([id, record]) => read(id, record));
+    const deletedNodes = byAge.filter(([, { deleted, within }]) => deleted && (!within || isLive(content, within.stackId))).map(([id, record]): DeletedNode =>
+      ({ node: read(id, record), deletedBy: record.changedBy === undefined ? undefined : nameOf(record.changedBy) }));
+    last = next;
+    return { title: content.name, start: to(content.start), startPosition: content.startPosition, nodes, deletedNodes };
   };
 }
 
-export type TextEdit = { of: DamagedText["of"]; id: string; passageId: string; text: string };
+function asItem({ position: _, ...node }: GraphNode): StackItem[] {
+  if (node.kind !== "passage" && node.kind !== "effect") return [];
+  const { next: __, ...item } = node;
+  return [item];
+}
 
-/** What turns one Scene into the other. The texts of what's new come along. */
+export type TextEdit = { of: DamagedText["of"]; id: string; text: string };
+
+/** One Node by itself, as the server has it. What's in a Stack has no position and no outlet of its own. */
+type Loose = { readonly node: GraphNode | StackItem; readonly stackId?: string };
+const loose = (nodes: ReadonlyArray<GraphNode>): Map<string, Loose> => new Map(nodes.flatMap((node): [string, Loose][] =>
+  [[node.id, { node }], ...(node.kind === "stack" ? node.items.map((item): [string, Loose] => [item.id, { node: item, stackId: node.id }]) : [])]));
+
+/**
+ * What turns one Scene into the other. The texts of what's new come along. Links to what goes away aren't
+ * touched, so that they're there again when someone restores it.
+ */
 export function editsBetween(content: Content, before: Scene, after: Scene): { edits: Edit[]; texts: TextEdit[] } {
   if (before === after) return { edits: [], texts: [] };
+  const [known, kept] = [loose(before.nodes), loose(after.nodes)];
+  /** Exits first, as a portal can't be made without one. */
+  const [exits, created]: [Edit[], Edit[]] = [[], []];
   const edits: Edit[] = [];
-  /** What leads to a Passage or refers to a Check, for once every new one exists. */
+  /** What leads or refers to a Node, for once every new one exists. */
   const links: Edit[] = [];
+  const deleted: Edit[] = [];
   const texts: TextEdit[] = [];
-  const known = new Map(before.nodes.map((node) => [node.id, node]));
-  const kept = new Set(after.nodes.map((node) => node.id));
-  const compareChecks = (owner: CheckOwner, old: Check | undefined, check: Check | undefined) => {
-    if (old && check?.id !== old.id) edits.push({ of: "check", id: old.id, field: "deleted", value: true });
-    if (!check || check === old) return;
-    const isNew = check.id !== old?.id;
-    if (isNew) edits.push({ of: "check", id: check.id, field: "created", value: owner });
-    const [next, previous] = [fieldsOf(check), isNew ? emptyCheck(owner.of) : fieldsOf(old!)];
-    for (const field of CHECK_FIELDS) {
-      if (same(next[field], previous[field])) continue;
-      (CHECK_LINKS.has(field) ? links : edits).push({ of: "check", id: check.id, field, value: next[field] } as Edit);
+
+  const isGone = (target: Target) => target !== null && known.has(target) && !kept.has(target);
+  const isSameLink = (next: Target, old: Target) => next === old || (next === null && isGone(old));
+  const set = (edit: Edit) => void (LINKS.has(edit.field) ? links : edits).push(edit);
+
+  /** Cases or turns. When only what they lead to differs, each of those is a change of its own. */
+  const compareWays = <Way extends Case | Turn>(id: string, field: "cases" | "turns", next: ReadonlyArray<Way>, old: ReadonlyArray<Way>) => {
+    const outline = (ways: ReadonlyArray<Way>) => ways.map((way) => ({ ...way, next: undefined }));
+    if (same(outline(next), outline(old))) {
+      next.forEach((way, index) => {
+        if (!isSameLink(way.next, old[index].next)) links.push({ of: "node", id, field: "link", key: way.id, value: way.next });
+      });
+      return;
     }
+    const stored = (way: Way): Target => {
+      const was = old.find((each) => each.id === way.id);
+      return was && isSameLink(way.next, was.next) ? (readCell(content, { of: "node", id, field: "link", key: way.id }) as Target | undefined) ?? null : way.next;
+    };
+    set({ of: "node", id, field, value: next.map((way) => ({ ...way, next: stored(way) })) } as Edit);
   };
 
-  for (const node of after.nodes) {
-    const was = known.get(node.id);
-    if (was === node) continue;
-    if (!was) edits.push({ of: "passage", id: node.id, field: "created", value: true });
-    const old: PassageFields = was ?? EMPTY_PASSAGE;
-    for (const field of PASSAGE_FIELDS) {
-      if (same(node[field], old[field])) continue;
-      (field === "targetId" ? links : edits).push({ of: "passage", id: node.id, field, value: node[field] } as Edit);
-    }
-    if (node.text !== (was?.text ?? "")) texts.push({ of: "passage", id: node.id, passageId: node.id, text: node.text });
-    compareChecks({ of: "passage", id: node.id }, was?.check, node.check);
-
-    const oldOptions = new Map(was?.options.map((option) => [option.id, option]));
-    const places = placesFor(
-      node.options.map((option) => option.id),
-      (id) => (oldOptions.has(id) ? content.options.get(id)?.place : undefined),
-    );
-    for (const option of node.options) {
-      const oldOption = oldOptions.get(option.id);
-      oldOptions.delete(option.id);
-      if (!oldOption) edits.push({ of: "option", id: option.id, field: "created", value: node.id });
-      const place = places.get(option.id);
-      if (place !== undefined) edits.push({ of: "option", id: option.id, field: "place", value: place });
-      if (option === oldOption) continue;
-      const next = { ...option, mutations: option.mutations.map(tidyMutation) };
-      const previous = oldOption ?? EMPTY_OPTION;
+  const compareOptions = (nodeId: string, next: ReadonlyArray<ResponseOption>, old: ReadonlyArray<ResponseOption>) => {
+    const gone = new Map(old.map((option) => [option.id, option]));
+    const places = placesFor(next.map(({ id }) => id), (id) => (gone.has(id) ? content.options.get(id)?.place : undefined));
+    for (const option of next) {
+      const { id, text } = option;
+      const was = gone.get(id);
+      gone.delete(id);
+      if (!was) created.push({ of: "option", id, field: "created", value: nodeId });
+      const place = places.get(id);
+      if (place !== undefined) edits.push({ of: "option", id, field: "place", value: place });
+      if (option === was) continue;
       for (const field of OPTION_FIELDS) {
-        if (field === "place" || same(next[field], previous[field])) continue;
-        (OPTION_LINKS.has(field) ? links : edits).push({ of: "option", id: option.id, field, value: next[field] } as Edit);
+        const [now, then] = [option[field], (was ?? EMPTY_OPTION)[field]];
+        if (field === "next" ? !isSameLink(now as Target, then as Target) : !same(now, then)) set({ of: "option", id, field, value: now } as Edit);
       }
-      compareChecks({ of: "option", id: option.id }, oldOption?.check, option.check);
-      if (option.text !== (oldOption?.text ?? "")) {
-        texts.push({ of: "option", id: option.id, passageId: node.id, text: option.text });
+      if (text !== (was?.text ?? "")) texts.push({ of: "option", id, text });
+    }
+    for (const id of gone.keys()) deleted.push({ of: "option", id, field: "deleted", value: true });
+  };
+
+  /** Where each is in its Stack, when that's different now. */
+  const places = new Map(after.nodes.flatMap((stack) => {
+    if (stack.kind !== "stack" || known.get(stack.id)?.node === stack) return [];
+    const placeOf = (id: string) => (known.get(id)?.stackId === stack.id ? content.nodes.get(id)?.within?.place : undefined);
+    return [...placesFor(stack.items.map(({ id }) => id), placeOf)].map(([id, place]) => [id, { stackId: stack.id, place }] as const);
+  }));
+
+  for (const [id, { node, stackId }] of kept) {
+    const was = known.get(id);
+    const within = places.get(id);
+    if (within) links.push({ of: "node", id, field: "within", value: within });
+    else if (stackId === undefined && was?.stackId !== undefined) links.push({ of: "node", id, field: "within", value: undefined });
+    if (was?.node === node) continue;
+
+    // Something in a Stack has no position and no outlet, which are then left as they are.
+    const full = { position: undefined, next: undefined, ...node } as GraphNode;
+    if (!was) (node.kind === "exit" ? exits : created).push({ of: "node", id, field: "created", value: bare(full) });
+    const old = (was?.node ?? { id, position: { x: 0, y: 0 }, ...bare(full), text: "", options: [], items: [] }) as GraphNode;
+    const valueOf = (each: GraphNode, field: keyof NodeFields) => tidy(field, each[field as keyof GraphNode]);
+
+    if (!same(node.name || undefined, old.name || undefined)) set({ of: "node", id, field: "name", value: node.name });
+    if (full.position && !same(full.position, old.position)) set({ of: "node", id, field: "position", value: full.position });
+    for (const field of FIELDS[node.kind]) {
+      if (field === "cases" && full.kind === "branch" && old.kind === "branch") compareWays(id, field, full.cases, old.cases);
+      else if (field === "turns" && full.kind === "sequence" && old.kind === "sequence") compareWays(id, field, full.turns, old.turns);
+      else if (!same(valueOf(full, field), valueOf(old, field))) set({ of: "node", id, field, value: valueOf(full, field) } as Edit);
+    }
+    const ways = new Set(full.kind === "branch" ? full.cases.map((each) => each.id) : []);
+    if (full.kind === "options" && old.kind === "options") compareOptions(id, full.options, old.options);
+    else if (full.kind !== "sequence") {
+      const before = new Map(outletsOf(old).map(({ key, target }) => [key, target]));
+      for (const { key, target } of outletsOf(full)) {
+        if (target === undefined || ways.has(key) || (before.get(key) !== undefined && isSameLink(target, before.get(key)!))) continue;
+        links.push({ of: "node", id, field: "link", key, value: target });
       }
     }
-    for (const id of oldOptions.keys()) edits.push({ of: "option", id, field: "deleted", value: true });
-
-    if (node.alternates === was?.alternates) continue;
-    const oldAlternates = new Map(was?.alternates?.map((alternate) => [alternate.id, alternate]));
-    const alternates = node.alternates ?? [];
-    const order = placesFor(
-      alternates.map(({ id }) => id),
-      (id) => (oldAlternates.has(id) ? content.alternates.get(id)?.place : undefined),
-    );
-    for (const { id, text, condition } of alternates) {
-      const old = oldAlternates.get(id);
-      oldAlternates.delete(id);
-      if (!old) edits.push({ of: "alternate", id, field: "created", value: node.id });
-      const place = order.get(id);
-      if (place !== undefined) edits.push({ of: "alternate", id, field: "place", value: place });
-      if (!same(condition, old?.condition)) links.push({ of: "alternate", id, field: "condition", value: condition });
-      if (text !== (old?.text ?? "")) texts.push({ of: "alternate", id, passageId: node.id, text });
-    }
-    for (const id of oldAlternates.keys()) edits.push({ of: "alternate", id, field: "deleted", value: true });
-  }
-  edits.push(...links);
-  if (!same(after.openings ?? [], before.openings ?? [])) {
-    edits.push({ of: "conversation", field: "openings", value: after.openings ?? [] });
-  }
-  if (!same(after.startPosition, before.startPosition)) {
-    edits.push({ of: "conversation", field: "startPosition", value: after.startPosition });
+    if (full.kind === "passage" && full.text !== (old as PassageNode).text) texts.push({ of: "passage", id, text: full.text });
   }
 
+  if (!same(after.startPosition, before.startPosition)) edits.push({ of: "conversation", field: "startPosition", value: after.startPosition });
   if (after.title !== before.title) edits.push({ of: "conversation", field: "name", value: after.title });
-  // Before anything is deleted, as the Entry Point can't be.
-  if (after.startNodeId !== before.startNodeId) {
-    edits.push({ of: "conversation", field: "entryPoint", value: after.startNodeId });
+  if (!isSameLink(after.start, before.start)) links.push({ of: "conversation", field: "start", value: after.start });
+  for (const [id, { stackId }] of known) {
+    // What's still in a Stack goes and comes back with it.
+    if (!kept.has(id) && (stackId === undefined || kept.has(stackId))) deleted.push({ of: "node", id, field: "deleted", value: true });
   }
-  for (const { id } of before.nodes) if (!kept.has(id)) edits.push({ of: "passage", id, field: "deleted", value: true });
-  return { edits, texts };
+  return { edits: [...exits, ...created, ...edits, ...links, ...deleted], texts };
 }
 
 /** As it comes back from the server, so that it can be compared with that. */
+const tidy = (field: keyof NodeFields, value: unknown): unknown =>
+  field === "mutations" ? (value as ReadonlyArray<StateMutation>).map(tidyMutation) : field === "onceOnly" ? value || undefined : value;
+
 function tidyMutation(mutation: StateMutation): StateMutation {
   switch (mutation.op) {
     case "set": case "lock": case "unlock": return mutation;

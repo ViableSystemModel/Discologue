@@ -3,8 +3,9 @@ import { createRouter } from "@solidjs/router";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type ConversationGraph, type PassageNode, type ResponseOption, type Check, START_ID } from "~/domain/schema";
+import { type ConversationGraph, type GraphNode, type NodeOf, START_ID } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
+import { check, effect, itemsOf, option, options, passage, sequence } from "~/domain/testing";
 import Editor from "./index";
 
 // Its thousands of files take seconds to load, and no icon is drawn here.
@@ -21,11 +22,11 @@ let tell = () => {};
 /** Whether something isn't saved yet, and what comes of waiting for it. */
 let unsaved: Promise<"saved" | "refused" | "unsaved"> | undefined;
 vi.mock("~/backend/conversation", () => ({
-  openConversation: (_of: unknown, on: { changed: (opened: unknown) => void }) => {
+  openConversation: ({ conversationId }: { conversationId: bigint }, on: { changed: (opened: unknown) => void }) => {
     const access = { tag: "Write" };
     tell = () => on.changed({
       phase: "open", graph, canEdit: true, saving: "saved", canUndo: false, canRedo: false, unsaved: !!unsaved,
-      info: { conversationId: 1n, gameId: 1n, teamId: 1n, name: "Harbor", access, gameAccess: access },
+      info: { conversationId, gameId: 1n, teamId: 1n, name: "Harbor", access, gameAccess: access },
     });
     queueMicrotask(tell);
     return {
@@ -76,10 +77,24 @@ const drag = (on: string, from: number, to: number) => {
   flush();
 };
 const click = (on: string) => drag(on, 80, 80);
-const passages = () => graph.nodes.length;
-const passage = (id: string, x: number, options: ResponseOption[] = []): PassageNode =>
-  ({ id, title: id, voiceId: null, text: "", position: { x, y: 0 }, options });
-const nothing = { mutations: [], signals: [] };
+const count = () => graph.nodes.length;
+/** Where each Node is on the canvas, from left to right. */
+const at = (x: number) => ({ position: { x, y: 0 } });
+const inRow = (...nodes: GraphNode[]) => nodes.map((node, index) => ({ ...node, ...at(index * 600) }));
+/** Of the page, for where a Node of `inRow` is. The view begins at 56 pixels from the left, at 56%. */
+const over = (index: number) => 56 + 0.56 * (index * 600 + 100);
+const node = <K extends GraphNode["kind"]>(id: string, _kind?: K) => graph.nodes.find((each) => each.id === id) as NodeOf<K>;
+/** Something in the menu of what can be added. */
+const pick = (label: string) => {
+  [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((each) => each.textContent!.startsWith(label))!.click();
+  flush();
+};
+const withCtrl = (name: string) => {
+  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: name, code: `Key${name.toUpperCase()}`, ctrlKey: true, bubbles: true, cancelable: true }));
+  flush();
+};
+/** What the panels say. */
+const panel = () => find("[role=tabpanel]").textContent!;
 
 beforeEach(() => {
   graph = { ...EMPTY_GRAPH, title: "Harbor" };
@@ -98,332 +113,274 @@ afterEach(() => {
 it("does what someone chose at once and after a reload, once for every time they press it", async () => {
   await load();
   press("Keys, clicks and gestures");
-  press("Add a way to do Add a Passage");
+  press("Add a way to do Add a Node");
   key("j", { on: find("[role=application]") });
   release("j", document.activeElement!);
   press("Use it");
   press("Close keys, clicks and gestures");
 
-  const before = passages();
   key("j");
   key("j", { repeat: true });
-  expect(passages()).toBe(before + 1);
+  pick("Passage");
+  expect(count()).toBe(1);
   release("j");
 
   await load();
   key("j");
-  expect(passages()).toBe(before + 2);
+  pick("Options");
+  expect(graph.nodes.map(({ kind }) => kind)).toEqual(["passage", "options"]);
+  // The first one is where it starts.
+  expect(graph.start).toBe(graph.nodes[0].id);
 });
 
 it("loads and works where the browser's storage is blocked", async () => {
   vi.spyOn(globalThis, "localStorage", "get").mockImplementation(() => { throw new Error("Access is denied."); });
   await load();
-  const before = passages();
   press("Theme: system. Activate to switch theme.");
   press("Theme: light. Activate to switch theme.");
   expect(document.documentElement.classList.contains("dark")).toBe(true);
   press("Keys, clicks and gestures");
   press("Remove F from Fit everything in view");
   expect(find("[role=dialog]").textContent).toContain("doesn’t keep settings");
-  expect(passages()).toBe(before);
 });
 
 it("leaves the arrows to the tabs of the side panel", async () => {
-  localStorage.setItem("discologue-input", JSON.stringify({ addPassage: ["ArrowRight"] }));
+  localStorage.setItem("discologue-input", JSON.stringify({ addNode: ["ArrowRight"] }));
   await load();
-  const before = passages();
+  const isAdding = () => document.querySelector("[role=menu]") !== null;
   key("ArrowRight", { on: find("[role=tablist] [role=tab]") });
-  expect(passages()).toBe(before);
+  expect(isAdding()).toBe(false);
   key("ArrowRight");
-  expect(passages()).toBe(before + 1);
+  expect(isAdding()).toBe(true);
+  key("Escape");
+  expect([isAdding(), count()]).toEqual([false, 0]);
 });
 
-it("links the outcome whose dot was pulled", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  const check = { id: "c", name: "try", voiceId: null, difficulty: 1, success: nothing, failure: nothing, failureTargetId: null };
-  graph = {
-    ...graph, startNodeId: "a",
-    nodes: [passage("a", 0, [{ id: "o", text: "Go", targetId: null, ...nothing, check }]), passage("b", 600), passage("c", 1200)],
-  };
-  await load();
-  const pull = (dot: string, x: number) => drag(`[data-node-id=a] ${dot}`, 290, x);
-  const leads = () => { const [option] = graph.nodes[0].options; return [option.targetId, option.check!.failureTargetId]; };
-  // The view begins at 56 pixels from the left, at 56%.
-  pull("[data-dot][data-failure]", 56 + 0.56 * 700);
-  expect(leads()).toEqual([null, "b"]);
-  pull("[data-dot]:not([data-failure])", 56 + 0.56 * 1300);
-  expect(leads()).toEqual(["c", "b"]);
-  pull("[data-dot][data-failure]", 56 + 0.56 * 100);
-  expect(leads()).toEqual(["c", "a"]);
+describe("on the canvas", () => {
+  beforeEach(() => { vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200); });
+  const pull = (id: string, dot: string, x: number) => drag(`[data-node-id="${id}"] [data-dot="${dot}"]`, 290, x);
+
+  it("links the outlet whose dot was pulled, and the start", async () => {
+    graph = { ...graph, start: "k", nodes: inRow(check("k"), passage("b"), passage("c")) };
+    await load();
+    pull("k", "failure", over(1));
+    expect(node("k", "check")).toMatchObject({ success: null, failure: "b" });
+    pull("k", "success", over(2));
+    expect(node("k", "check")).toMatchObject({ success: "c", failure: "b" });
+    pull("k", "failure", over(0));
+    expect(node("k", "check")).toMatchObject({ success: "c", failure: "k" });
+    pull(START_ID, "next", over(1));
+    expect(graph.start).toBe("b");
+    press("Detach link: Success");
+    expect(node("k", "check")).toMatchObject({ success: null, failure: "k" });
+  });
+
+  it("adds what comes next where a link is let go of, in between what it led to", async () => {
+    graph = { ...graph, start: "a", voices: [reasoning], nodes: inRow(passage("a", "b", { voiceId: "v" }), passage("b")) };
+    await load();
+    pull("a", "next", over(1) - 0.56 * 180);
+    pick("Check");
+    const { next } = node("a", "passage");
+    expect(node(next!, "check")).toMatchObject({ success: "b", failure: "b" });
+    expect(find("[role=tablist]").textContent).toContain("Check");
+    withCtrl("z");
+  });
+
+  it("stacks what follows each other, takes it apart, and cuts it in two", async () => {
+    graph = { ...graph, start: "a", nodes: inRow(passage("a", "b"), effect("b", "c"), passage("c", "o"), options("o", option("1", "a"))) };
+    await load();
+    click("[data-node-id=b]");
+    key("s");
+    const [stack] = graph.nodes.filter(({ kind }) => kind === "stack");
+    expect(itemsOf(stack)).toEqual(["a", "b", "c"]);
+    expect([graph.start, node("o", "options").options[0].next]).toEqual([stack.id, stack.id]);
+    press("Cut above Effect 2");
+    expect(graph.nodes.map((each) => itemsOf(each) ?? each.id)).toEqual(expect.arrayContaining(["a", ["b", "c"], "o"]));
+    click(`[data-node-id="${graph.nodes.find(({ kind }) => kind === "stack")!.id}"]`);
+    press("Take the Stack apart");
+    expect(graph.nodes.map(({ kind }) => kind).sort()).toEqual(["effect", "options", "passage", "passage"]);
+    press("State");
+    click("[data-node-id=o]");
+    key("s");
+    expect(document.body.textContent).toContain("Only Passages and Effects that lead straight to each other can be stacked.");
+  });
+
+  it("has a link go through portals, and turns them back into one", async () => {
+    graph = { ...graph, start: "a", nodes: inRow(passage("a", "b"), passage("b")) };
+    await load();
+    click("[data-node-id=a]");
+    key("p");
+    expect(graph.nodes.map(({ kind }) => kind).sort()).toEqual(["exit", "passage", "passage", "portal"]);
+    press("Turn it back into a link");
+    expect([count(), node("a", "passage").next]).toEqual([2, "b"]);
+  });
+
+  it("moves the start, and keeps it when everything is deleted", async () => {
+    graph = { ...graph, start: "a", startPosition: { x: -400, y: 0 }, nodes: inRow(passage("a"), passage("b")) };
+    await load();
+    drag(`[data-node-id=${START_ID}]`, 10, 66);
+    expect(graph.startPosition).toEqual({ x: -300, y: 0 });
+    key("Delete");
+    expect(document.body.textContent).toContain("The start of a Conversation can’t be deleted.");
+    click("[data-node-id=a]");
+    key("Delete");
+    expect([graph.start, graph.nodes.map(({ id }) => id)]).toEqual([null, ["b"]]);
+  });
 });
 
-it("links a Passage to the next without a Response Option, and plays on from one to the other", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  graph = { ...graph, startNodeId: "a", nodes: [
-    { ...passage("a", 0), text: "It’s quiet." }, { ...passage("b", 600), text: "For now.", targetId: "c" }, { ...passage("c", 1200), text: "Listen." },
-  ] };
-  await load();
-  drag("[data-node-id=a] [data-dot=next]", 290, 56 + 0.56 * 700);
-  expect(graph.nodes[0].targetId).toBe("b");
-
-  const at = () => document.querySelector(".node-playtest-active")?.getAttribute("data-node-id");
-  const isLit = (id: string) => find(`[data-node-id=${id}] [data-option=next]`).classList.contains("bg-brass-500/14");
-  press("Playtest");
-  await appears("Continue");
-  const way = button("Continue");
-  press("Continue");
-  expect([at(), isLit("a"), isLit("b")]).toEqual(["b", true, false]);
-  // The same button, so that the keyboard's place on the page stays there.
-  expect(button("Continue")).toBe(way);
-  press("Continue");
-  expect([at(), isLit("a"), isLit("b")]).toEqual(["c", false, true]);
-  expect(button("Continue")).toBeUndefined();
-  const tape = find("[role=tabpanel]").textContent!;
-  for (const line of ["It’s quiet.", "For now.", "Listen.", "End of conversation"]) expect(tape).toContain(line);
-});
-
-it("picks the Passage that comes next in the inspector, unless there are Response Options", async () => {
-  const option = { id: "o", text: "Go", targetId: null, ...nothing };
-  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 600), { ...passage("c", 1200, [option]), targetId: "a" }] };
-  await load();
-  const next = () => document.querySelector<HTMLSelectElement>("[aria-label='Passage that comes next']");
-  click("[data-node-id=a]");
-  next()!.value = "b";
-  next()!.dispatchEvent(new Event("change", { bubbles: true }));
-  flush();
-  expect(graph.nodes[0].targetId).toBe("b");
-  next()!.value = "end";
-  next()!.dispatchEvent(new Event("change", { bubbles: true }));
-  flush();
-  expect(graph.nodes[0].targetId).toBeUndefined();
-  stop();
-
-  graph = { ...graph, startNodeId: "c" };
-  await load();
-  click("[data-node-id=c]");
-  expect(button("Add Option")).toBeDefined();
-  expect(next()).toBeNull();
-});
-
-const met = { id: "1", name: "met", type: "boolean" as const, scope: "global" as const, defaultValue: false };
 const choose = (label: string, value: string) => {
-  const select = find(`[aria-label="${label}"]`) as HTMLSelectElement;
+  const select = find(`select[aria-label="${label}"]`) as HTMLSelectElement;
   select.value = value;
   select.dispatchEvent(new Event("change", { bubbles: true }));
   flush();
 };
-
-it("sets up how a Conversation begins, in the panel of its start", async () => {
-  graph = { ...graph, startNodeId: "a", stateVariables: [met], nodes: [passage("a", 0), passage("b", 600), passage("c", 1200)] };
-  await load();
-  click(`[data-node-id=${START_ID}]`);
-  expect(find("[role=tablist]").textContent).toContain("Start");
-  press("Add Opening");
-  press("Add Opening");
-  expect(graph.openings).toMatchObject([{ targetId: null }, { targetId: null }]);
-  expect(find("[aria-label='Opening 1']").textContent).toContain("never begins with it without a Condition");
-
-  press("+ if");
-  choose("Passage that Opening 1 leads to", "b");
-  choose("Passage that Opening 2 leads to", "c");
-  expect(graph.openings).toMatchObject([{ condition: { rules: [{ variableId: "1" }] }, targetId: "b" }, { targetId: "c" }]);
-  press("Move Opening 2 up");
-  expect(graph.openings!.map(({ targetId }) => targetId)).toEqual(["c", "b"]);
-  choose("Entry Point", "b");
-  expect(graph.startNodeId).toBe("b");
-  press("Remove Opening 1");
-  press("Remove Opening 1");
-  expect(graph.openings).toBeUndefined();
-});
-
-it("links from the start, moves it, and keeps it when it's deleted with others", async () => {
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
-  graph = {
-    ...graph, startNodeId: "a", openings: [{ id: "first", targetId: null }],
-    nodes: [passage("a", 0), passage("b", 600), passage("c", 1200)],
-  };
-  await load();
-  // The view begins at 56 pixels from the left, at 56%.
-  drag("[data-dot=first]", 10, 56 + 0.56 * 700);
-  expect(graph.openings).toMatchObject([{ targetId: "b" }]);
-  // Nothing can lead to the start itself.
-  drag("[data-dot=first]", 10, 56 - 0.56 * 300);
-  expect(graph.openings).toMatchObject([{ targetId: "b" }]);
-  press("Detach link: Opening 1");
-  expect(graph.openings).toMatchObject([{ targetId: null }]);
-
-  // It stays where it is when the Entry Point is another one or moves, and moves by itself.
-  expect(graph.startPosition).toBeUndefined();
-  drag("[data-dot=otherwise]", 10, 56 + 0.56 * 1300);
-  expect([graph.startNodeId, graph.startPosition]).toEqual(["c", { x: -460, y: 0 }]);
-  drag(`[data-node-id=${START_ID}]`, 10, 66);
-  expect(graph.startPosition).toEqual({ x: -360, y: 0 });
-  expect(graph.nodes[2].position).toEqual({ x: 1200, y: 0 });
-
-  key("Delete");
-  expect(document.body.textContent).toContain("The start of a Conversation can’t be deleted.");
-  expect(passages()).toBe(3);
-});
-
-it("writes Alternates of a Passage's text, in the order they're tried", async () => {
-  graph = { ...graph, startNodeId: "a", stateVariables: [met], nodes: [passage("a", 0)] };
-  await load();
-  const write = (label: string, text: string) => {
-    const field = find(`[aria-label="${label}"]`) as HTMLTextAreaElement;
-    field.value = text;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
-    flush();
-  };
-  press("Add Alternate");
-  expect(find("[aria-label=Alternates]").textContent).toContain("Players never see it without a Condition.");
-  press("+ if");
-  write("Text of Alternate 1", "You again.");
-  press("Add Alternate");
-  write("Text of Alternate 2", "It's you.");
-  expect(graph.nodes[0].alternates).toMatchObject([{ text: "You again.", condition: { rules: [{ variableId: "1" }] } }, { text: "It's you." }]);
-  press("Move Alternate 2 up");
-  expect(graph.nodes[0].alternates!.map(({ text }) => text)).toEqual(["It's you.", "You again."]);
-  press("Remove Alternate 1");
-  press("Remove Alternate 1");
-  expect(graph.nodes[0].alternates).toBeUndefined();
-});
-
+const write = (label: string, text: string) => {
+  const field = find(`[aria-label="${label}"]`) as HTMLTextAreaElement;
+  field.value = text;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  flush();
+};
 const reasoning = { id: "v", name: "Reasoning", identifier: "reasoning", color: "#5cb0d6" };
-const check = (id: string, change: Partial<Check> = {}): Check =>
-  ({ id, name: id, passive: true, voiceId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null, ...change });
 
-it("asks once whether an unavailable Response Option is hidden, and forgets it with the last reason", async () => {
+it("picks where things lead in the panel, also for the start", async () => {
+  graph = { ...graph, nodes: inRow(passage("a"), options("o", option("1"), option("2"))) };
+  await load();
+  // It's open from the beginning.
+  choose("Start", "a");
+  expect(graph.start).toBe("a");
+  click("[data-node-id=a]");
+  choose("Next", "o");
+  expect(node("a", "passage").next).toBe("o");
+  choose("Next", "");
+  expect(node("a", "passage").next).toBe(null);
+  click("[data-node-id=o]");
+  choose("Where option 2 leads", "a");
+  expect(node("o", "options").options.map(({ next }) => next)).toEqual([null, "a"]);
+});
+
+it("writes a whole run of lines without leaving the panel", async () => {
+  graph = { ...graph, start: "a", voices: [reasoning], nodes: inRow(passage("a", null, { voiceId: "v" })) };
+  await load();
+  click("[data-node-id=a]");
+  write("Passage text", "It’s quiet.");
+  find("[title^='Put a Passage under it']").click();
+  flush();
+  write("Text of Passage 2", "For now.");
+  find("[title^='Put an Effect under it']").click();
+  flush();
+  const [stack] = graph.nodes as NodeOf<"stack">[];
+  expect(stack.items).toMatchObject([{ id: "a", text: "It’s quiet.", voiceId: "v" }, { text: "For now.", voiceId: "v" }, { kind: "effect" }]);
+  expect(graph.start).toBe(stack.id);
+  press("Move Passage 2 up");
+  expect((graph.nodes[0] as NodeOf<"stack">).items[1].id).toBe("a");
+});
+
+it("asks whether an unavailable Response Option is hidden once it can be, and forgets it with the last reason", async () => {
   graph = {
-    ...graph, startNodeId: "a", nodes: [passage("a", 0, [{ id: "o", text: "Go", targetId: null, ...nothing }])],
+    ...graph, start: "o", nodes: inRow(options("o", option("1")), check("k")),
     stateVariables: [{ id: "1", name: "trust", type: "number", scope: "global", defaultValue: 0 }],
   };
   await load();
-  const option = () => graph.nodes[0].options[0];
+  click("[data-node-id=o]");
+  const first = () => node("o", "options").options[0];
   const asked = () => document.querySelectorAll("[aria-label='While it’s unavailable']").length;
-  /** The first is for the Passage's own. */
-  const addCheck = () => { [...document.querySelectorAll("button")].filter((each) => each.textContent?.trim() === "+ check").at(-1)!.click(); flush(); };
   expect(asked()).toBe(0);
-
-  // Active or Passive, it's the same choice.
-  addCheck();
-  expect(asked()).toBe(1);
-  press("Passive");
-  press("Hidden");
-  press("Active");
-  expect(asked()).toBe(1);
+  press("+ only if…");
   press("+ if");
   expect(asked()).toBe(1);
-  press("Remove Check");
-  expect(option()).toMatchObject({ hideWhenUnmet: true, check: undefined });
-  addCheck();
+  press("Hidden");
+  choose("Where option 1 leads", "k");
   press("clear");
-  expect(option()).toMatchObject({ hideWhenUnmet: true, condition: undefined });
-
-  press("Remove Check");
-  expect(asked()).toBe(0);
-  press("+ if");
-  expect(option().hideWhenUnmet).toBeUndefined();
-  press("Hidden");
+  // The Check behind it can still make it unavailable.
+  expect([asked(), first().hideWhenUnmet, first().condition]).toEqual([1, true, undefined]);
   press("Locked");
-  expect(option().hideWhenUnmet).toBeUndefined();
-  press("Hidden");
-  press("clear");
-  addCheck();
-  expect(option().hideWhenUnmet).toBeUndefined();
+  expect(first().hideWhenUnmet).toBeUndefined();
+  choose("Where option 1 leads", "");
+  expect(asked()).toBe(0);
 });
 
-it("duplicates a Passage with a Check of its own", async () => {
-  graph = {
-    ...graph, startNodeId: "a", voices: [reasoning],
-    nodes: [{ ...passage("a", 0, [{ id: "o", text: "Go", targetId: "a", ...nothing, check: check("ask") }]), check: check("notice", { failureTargetId: "a" }) }],
-  };
+it("duplicates a Node, with a Check code of its own", async () => {
+  graph = { ...graph, start: "k", nodes: inRow(check("k", "k", null, { code: "sway" })) };
   await load();
-  press("Duplicate passage");
+  click("[data-node-id=k]");
+  press("Duplicate");
   const [original, copy] = graph.nodes;
-  expect(copy).toMatchObject({ title: "a (copy)", check: { name: "notice2", failureTargetId: copy.id }, options: [{ targetId: copy.id, check: { name: "ask2" } }] });
-  expect(copy.check!.id).not.toBe(original.check!.id);
-  expect(original.check).toEqual(check("notice", { failureTargetId: "a" }));
+  expect(copy).toMatchObject({ code: "sway2", success: copy.id });
+  expect(original).toMatchObject({ code: "sway", success: "k" });
 });
 
-it("copies the selected Passage with Ctrl+C, and pastes it with Ctrl+V as a new one", async () => {
-  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 400)] };
+it("copies, cuts and pastes with the keyboard, or the buttons on a phone", async () => {
+  graph = { ...graph, start: "a", nodes: inRow(passage("a", "b"), passage("b")) };
   await load();
-  const withCtrl = (name: string) => {
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: name, code: `Key${name.toUpperCase()}`, ctrlKey: true, bubbles: true, cancelable: true }));
-    flush();
-  };
+  const texts = () => graph.nodes.map((each) => (each.kind === "passage" ? each.text : each.kind));
   click("[data-node-id=a]");
   withCtrl("c");
   withCtrl("v");
-  expect(graph.nodes).toHaveLength(3);
-  expect(graph.nodes[2]).toMatchObject({ title: "a (copy)", options: [] });
   withCtrl("v");
+  expect(texts()).toEqual(["a", "b", "a", "a"]);
   expect(new Set(graph.nodes.map(({ id }) => id)).size).toBe(4);
-  expect(graph.nodes.map(({ title }) => title)).toEqual(["a", "b", "a (copy)", "a (copy)"]);
-});
+  // What's pasted leads to what the original did.
+  expect(graph.nodes[2]).toMatchObject({ next: "b" });
 
-it("cuts the selected Passage with Ctrl+X, and pastes it back as a copy", async () => {
-  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 400)] };
-  await load();
   click("[data-node-id=b]");
-  document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "x", code: "KeyX", ctrlKey: true, bubbles: true, cancelable: true }));
-  flush();
-  expect(graph.nodes.map(({ title }) => title)).toEqual(["a"]);
-  press("Paste the copied Passages");
-  expect(graph.nodes.map(({ title }) => title)).toEqual(["a", "b (copy)"]);
+  withCtrl("x");
+  expect(texts()).toEqual(["a", "a", "a"]);
+  press("Paste");
+  expect(texts()).toEqual(["a", "a", "a", "b"]);
+  click("[data-node-id=a]");
+  press("Copy");
+  press("Paste");
+  expect(count()).toBe(5);
 });
 
-it("copies and pastes Passages with the buttons, for a phone without a keyboard", async () => {
-  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0), passage("b", 400)] };
+it("doesn't paste into another Conversation", async () => {
+  graph = { ...graph, start: "a", nodes: inRow(passage("a")) };
   await load();
   click("[data-node-id=a]");
-  press("Copy the selected Passages");
-  press("Paste the copied Passages");
-  expect(graph.nodes.map(({ title }) => title)).toEqual(["a", "b", "a (copy)"]);
-});
-
-it("keeps the title of a copy as short as the server wants it", async () => {
-  graph = { ...graph, startNodeId: "a", nodes: [{ ...passage("a", 0), title: "🎲".repeat(200) }] };
+  withCtrl("c");
+  history.replaceState(null, "", "/?conversationId=2");
+  graph = { ...graph, nodes: [] };
   await load();
-  press("Duplicate passage");
-  expect(graph.nodes[1].title).toBe(`${"🎲".repeat(193)} (copy)`);
+  withCtrl("v");
+  expect(count()).toBe(0);
+  expect(document.body.textContent).toContain("copied from another Conversation can’t be pasted here");
 });
 
-it("shows on the canvas where the playtest is, and what led there", async () => {
+it("plays on the canvas, and shows what led there", async () => {
   // Each click is long after the one before.
   let now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
   graph = {
-    ...graph, startNodeId: "a", voices: [reasoning],
-    nodes: [
-      passage("a", 0, [{ id: "go", text: "Go", targetId: "b", ...nothing }, { id: "see", text: "See", targetId: null, ...nothing, check: check("see") }]),
-      { ...passage("b", 600), check: check("enter", { failureTargetId: "c" }) },
-      { ...passage("c", 1200), check: check("fall") },
-    ],
+    ...graph, start: "a", voices: [reasoning],
+    nodes: inRow(
+      passage("a", "b", { text: "It’s quiet." }), passage("b", "o", { text: "For now." }), options("o", option("1", "k", { text: "Listen" })),
+      check("k", "s", null, { voiceId: "v" }), sequence("s", "c", "e"), passage("c", "o", { text: "A bell." }), { ...effect("e"), signals: [{ id: "s", name: "bell", fields: [] }] },
+    ),
   };
   await load();
   const at = () => [...document.querySelectorAll(".node-playtest-active")].map((each) => each.getAttribute("data-node-id"));
-  /** Of a Response Option, or a Passage's own Check. */
-  const isLit = (nodeId: string, optionId = "") => {
-    const row = find(`[data-node-id=${nodeId}] [data-option="${optionId}"]`);
-    return (optionId ? row : row.parentElement!).classList.contains("bg-brass-500/14");
-  };
-  const lit = () => [["a", "go"], ["a", "see"], ["b"], ["c"]].filter(([node, option]) => isLit(node, option)).map((each) => each.join());
+  const followed = () => [...document.querySelectorAll(".spline-flow")].map((each) => {
+    const line = each.parentElement!.querySelector("[data-line]")!;
+    return `${line.getAttribute("data-line")} ${line.getAttribute("data-key")}`;
+  });
+  const answer = (text: string) => { [...document.querySelectorAll<HTMLElement>("[data-testid=playtest-now] button")].find((each) => each.textContent!.includes(text))!.click(); flush(); };
 
   press("Playtest");
-  await appears("Success");
-  // It comes before the Passage.
-  expect([at(), lit()]).toEqual([["a"], []]);
+  await appears("Continue");
+  expect(panel()).toContain("It’s quiet.");
+  press("Continue");
+  expect([at(), followed()]).toEqual([["o"], ["a next", "b next"]]);
+  answer("Listen");
+  expect([at(), followed()]).toEqual([["k"], ["o 1"]]);
   press("Success");
-  expect([at(), lit()]).toEqual([["a"], []]);
-  [...document.querySelectorAll<HTMLElement>("[data-testid=playtest-now] button")].find((each) => each.textContent!.includes("Go"))!.click();
-  flush();
-  expect([at(), lit()]).toEqual([["b"], ["a,go"]]);
-  press("Failure");
-  expect([at(), lit()]).toEqual([["c"], ["b"]]);
-  // It only shows the Passage that failure led to already.
+  expect([at(), followed()]).toEqual([["o"], ["k success", "s s1", "c next"]]);
+  answer("Listen");
   press("Success");
-  expect([at(), lit()]).toEqual([["c"], ["b"]]);
+  expect(at()).toEqual([]);
+  expect(panel()).toContain("End of conversation");
+  expect(document.body.textContent).toContain("godot signal · bell");
+  press("Back");
+  expect(at()).toEqual(["k"]);
 });
 
 it("goes on without the playtest when that can't be loaded, and can try again", async () => {
@@ -432,9 +389,9 @@ it("goes on without the playtest when that can't be loaded, and can try again", 
   press("Playtest");
   await appears("Try again");
   expect(find("[role=tabpanel]").textContent).toContain("The playtest couldn’t be loaded.");
-  const before = passages();
-  press("Passage");
-  expect(passages()).toBe(before + 1);
+  press("Add");
+  pick("Passage");
+  expect(count()).toBe(1);
 
   vi.mocked(fetch).mockRestore();
   press("Playtest");
@@ -443,8 +400,8 @@ it("goes on without the playtest when that can't be loaded, and can try again", 
 });
 
 it("goes on when the playtest can't play the Conversation, and plays it once it can", async () => {
-  const go = (op: string) => passage("a", 0, [{ id: "o", text: "Go", targetId: "a", signals: [], mutations: [{ id: "m", variableId: "1", op: op as "set", value: 1 }] }]);
-  graph = { ...graph, startNodeId: "a", nodes: [go("set")] };
+  const go = (op: string) => effect("a", null, { id: "m", variableId: "1", op: op as "set", value: 1 });
+  graph = { ...graph, start: "a", nodes: [go("set")] };
   await load();
   press("Playtest");
   await appears("Restart");
@@ -456,16 +413,16 @@ it("goes on when the playtest can't play the Conversation, and plays it once it 
   become("from a newer version");
   expect(find("[role=tabpanel]").textContent).toContain("can’t be played as it is now");
   expect(find("[role=tabpanel]").textContent).not.toContain("Loading");
-  const before = passages();
-  press("Passage");
-  expect(passages()).toBe(before + 1);
+  press("Add");
+  pick("Passage");
+  expect(count()).toBe(2);
   press("Playtest");
   become("set");
   expect(button("Restart")).toBeDefined();
 });
 
 it("doesn't start in a Conversation that someone opened while the playtest was loading", async () => {
-  graph = { ...graph, startNodeId: "a", nodes: [passage("a", 0)] };
+  graph = { ...graph, start: "a", nodes: [passage("a")] };
   await load();
   const { fetch } = globalThis;
   let arrive = () => {};
@@ -477,9 +434,9 @@ it("doesn't start in a Conversation that someone opened while the playtest was l
     find("[data-node-id=a]").dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse", button: 0, clientX: 80, clientY: 160 }));
   }
   flush();
-  find("[title='Playtest starting from this passage']").click();
+  find("[title='Playtest from here']").click();
   flush();
-  graph = { ...graph, startNodeId: "x", nodes: [{ ...passage("x", 0), text: "Elsewhere" }] };
+  graph = { ...graph, start: "x", nodes: [passage("x", null, { text: "Elsewhere" })] };
   history.pushState(null, "", "/?conversationId=2");
   dispatchEvent(new PopStateEvent("popstate"));
   await vi.waitFor(() => {

@@ -57,6 +57,8 @@ pub enum NodeChange {
     /// Puts a Passage or Effect in a Stack, moves it in there, or takes it out.
     Within(Option<StackPlace>),
     Link(NodeLink),
+    /// Where a portal goes on.
+    Exit(u64),
     /// Of a Passage or Check.
     Voice(Option<u64>),
     /// A Yjs update to the text of a Passage.
@@ -280,6 +282,11 @@ impl Editing<'_> {
             NodeChange::Link(NodeLink { outlet, target }) => {
                 self.check_target(target);
                 set_outlet(content, outlet, target)?;
+            }
+            NodeChange::Exit(to) => {
+                self.mention(to, Role::Exit);
+                let NodeContent::Portal(PortalNode { exit_id }) = content else { return Err(wrong_kind()) };
+                *exit_id = to;
             }
             NodeChange::Voice(voice) => {
                 self.check_voice(voice)?;

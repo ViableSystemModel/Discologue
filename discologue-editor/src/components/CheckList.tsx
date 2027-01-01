@@ -1,7 +1,7 @@
 import { For, Show } from "solid-js";
 import { Lock, LockOpen } from "@lucide/solid";
 import { type ConversationGraph, CHECK_OUTCOME_LABELS, checksOf, outcomeOf, voiceOf } from "~/domain/schema";
-import type { State } from "~/playtest/rules";
+import type { State } from "~/playtest/module";
 
 interface CheckListProps {
   graph: Pick<ConversationGraph, "nodes" | "voices">;
@@ -21,14 +21,14 @@ export function CheckList(props: CheckListProps) {
           return (
             <li class="flex items-center gap-2 px-3 py-2">
               <div class="min-w-0 flex-1">
-                <p class="truncate font-mono text-sm text-bone-100" title={check().name}>{check().name}</p>
+                <p class="truncate font-mono text-sm text-bone-100" title={check().code}>{check().code}</p>
                 <p class="truncate text-sm text-bone-400">
                   {[voiceOf(check(), props.graph.voices)?.name, CHECK_OUTCOME_LABELS[outcomeOf(result())], check().onceOnly && (result() === undefined ? "Once Only" : "Used up")].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <button
                 type="button"
-                aria-label={`Check Lock of ${check().name}`}
+                aria-label={`Check Lock of ${check().code}`}
                 aria-pressed={isLocked() ? "true" : "false"}
                 title={isLocked() ? "Unlock it, so that it can be attempted" : "Lock it, so that it can't be attempted"}
                 class={`inline-flex w-28 shrink-0 items-center justify-center gap-1.5 rounded-[2px] border px-2 py-1 font-mono text-sm transition max-[720px]:min-h-10 ${

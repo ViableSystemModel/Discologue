@@ -34,6 +34,7 @@ beforeEach(() => {
   const hear = (what: string) => (...args: unknown[]) => void heard.push([what, ...args]);
   canvas = createCanvas({
     changed: () => {}, opened: hear("opened"), linked: hear("linked"), wanted: hear("wanted"),
+    fits: (id, into) => into === "c" && id !== "c", putInto: hear("putInto"), droppedLink: hear("droppedLink"),
     moved: (positions) => heard.push(["moved", Object.fromEntries(positions)]),
   });
   canvas.setMayEdit(true);
@@ -74,7 +75,7 @@ describe("the view", () => {
     const waiting = view();
     canvas.show([card("a", 9000, 0)]);
     expect(view()).not.toEqual(waiting);
-    // One small Passage isn't blown up.
+    // One small Node isn't blown up.
     expect(view().zoom).toBe(1);
   });
 
@@ -105,7 +106,7 @@ describe("the view", () => {
     expect(view()).toMatchObject({ x: x + 25, y: y + 20 });
   });
 
-  it("glides only to a Passage, and not along with the pointer", () => {
+  it("glides only to a Node, and not along with the pointer", () => {
     act("focusCard", { on: onCard("b") });
     expect(canvas.state().smooth).toBe(true);
     expect(screen(600 + NODE_WIDTH / 2, 100)).toEqual(at(500, 400));
@@ -113,7 +114,7 @@ describe("the view", () => {
     expect(canvas.state().smooth).toBe(false);
   });
 
-  it("shows a Passage without moving more than it has to", () => {
+  it("shows a Node without moving more than it has to", () => {
     canvas.resize({ width: 500, height: 400 });
     act("zoomIn");
     canvas.reveal("a");
@@ -164,19 +165,17 @@ describe("selecting", () => {
     expect(selection()).toEqual(["b"]);
   });
 
-  it("selects a link with the Passage it comes from", () => {
-    act("selectLine", { on: { on: "line", cardId: "a", optionId: "o" } });
-    expect(canvas.state()).toMatchObject({ selection: ["a"], line: { cardId: "a", optionId: "o", failure: false } });
-    act("selectLine", { on: { on: "line", cardId: "a", optionId: "o", failure: true } });
-    expect(canvas.state().line).toEqual({ cardId: "a", optionId: "o", failure: true });
-    act("selectLine", { on: { on: "line", cardId: "a", failure: true } });
-    expect(canvas.state().line).toEqual({ cardId: "a", optionId: undefined, failure: true });
+  it("selects a link with the Node it comes from", () => {
+    act("selectLine", { on: { on: "line", cardId: "a", key: "success" } });
+    expect(canvas.state()).toMatchObject({ selection: ["a"], line: { cardId: "a", key: "success" } });
+    act("selectLine", { on: { on: "line", cardId: "a", key: "failure" } });
+    expect(canvas.state().line).toEqual({ cardId: "a", key: "failure" });
     act("selectCard", { on: onCard("a") });
     expect(canvas.state().line).toBeUndefined();
   });
 });
 
-describe("moving Passages", () => {
+describe("moving Nodes", () => {
   it("moves all that are selected, or else the one that's grabbed", () => {
     act("selectCard", { on: onCard("b") });
     act("toggleCard", { on: onCard("c") });
@@ -222,6 +221,19 @@ describe("moving Passages", () => {
     expect(heard).toEqual([["opened", "b"]]);
   });
 
+  it("puts a single one into another that takes it, and moves several", () => {
+    begin("moveCards", onCard("a"), at(0, 0), screen(700, 450));
+    expect(drag()).toMatchObject({ kind: "cards", onto: { cardId: "c", y: 50 } });
+    finish("moveCards", screen(700, 450));
+    expect(heard).toEqual([["opened", "a"], ["putInto", "a", { cardId: "c", y: 50 }]].slice(heard[0][0] === "opened" ? 0 : 1));
+    heard = [];
+    canvas.selectAll(["a", "b"]);
+    begin("moveCards", onCard("a"), at(0, 0), screen(700, 450));
+    expect(drag()).toMatchObject({ kind: "cards", onto: undefined });
+    finish("moveCards", screen(700, 450));
+    expect(heard.map(([what]) => what)).toEqual(["moved"]);
+  });
+
   it("moves the view for someone who can only look", () => {
     canvas.setMayEdit(false);
     const { x } = view();
@@ -236,36 +248,36 @@ describe("moving Passages", () => {
 it("leads no links to the start, but to what's under it", () => {
   const start = { ...card("start", 0, 0), width: 300, takesNoLinks: true };
   canvas.show([start, card("under", 100, 0), card("b", 1000, 0)]);
-  const dot: Target = { on: "dot", cardId: "b", optionId: "o" };
+  const dot: Target = { on: "dot", cardId: "b", key: "o" };
   for (const [point, target] of [[screen(50, 100), undefined], [screen(200, 100), "under"]] as const) {
     begin("drawLink", dot, screen(1000 + NODE_WIDTH, 100), point);
     expect(drag()).toMatchObject({ kind: "link", target });
     finish("drawLink", point, "cancel");
   }
-  // It's narrower than a Passage.
+  // It's narrower than a Node.
   begin("selectBox", background, screen(320, 250), screen(310, 150));
   expect(selection()).toEqual(["under"]);
 });
 
-it("links to the Passage under the pointer, also to the one it's on, but not to nothing", () => {
+it("links to the Node under the pointer, also to the one it's on, but not to nothing", () => {
   const cases = [
     [screen(700, 500), "c"], [screen(200, 100), "a"], [screen(10, 10), "a"], [screen(500, 300), undefined],
-    // Barely pulled, the pointer is still on the Passage that the dot sticks out of.
+    // Barely pulled, the pointer is still on the Node that the dot sticks out of.
     [screen(NODE_WIDTH - 15, 100), undefined],
   ] as const;
-  // The last is a Passage's own Check.
-  const ends = [{ optionId: "o", failure: false }, { optionId: "o", failure: true }, { optionId: undefined, failure: true }];
-  for (const end of ends) for (const [point, target] of cases) {
-    const dot: Target = { on: "dot", cardId: "a", ...end };
+  for (const [index, [point, target]] of cases.entries()) {
+    const end = { cardId: "a", key: "o" };
     heard = [];
-    begin("drawLink", dot, screen(NODE_WIDTH, 100), point);
+    begin("drawLink", { on: "dot", ...end }, screen(NODE_WIDTH, 100), point);
     expect(drag()).toMatchObject({ kind: "link", target });
     finish("drawLink", point);
-    expect(heard).toEqual(target ? [["linked", { cardId: "a", ...end }, target]] : []);
+    // Over nothing, others decide what comes of it. Barely pulling it does nothing.
+    const isSlip = index === cases.length - 1;
+    expect(heard.map((each) => each.slice(0, 2))).toEqual(isSlip ? [] : [[target ? "linked" : "droppedLink", end]]);
   }
 });
 
-describe("a new Passage", () => {
+describe("a new Node", () => {
   const size = { width: NODE_WIDTH, height: 260 };
   const rects = everything.map(({ position, height }) => ({ ...position, width: NODE_WIDTH, height: height! }));
 

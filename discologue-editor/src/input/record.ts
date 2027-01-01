@@ -31,7 +31,7 @@ export function createRecorder(action: Action, heard: (input: string) => void): 
       scrolled = Date.now();
       if (!more) hands.scroll(...moment);
     },
-    /** Some actions need a Passage to have the focus. The rest don't mind what has it. */
+    /** Some actions need a Node to have the focus. The rest don't mind what has it. */
     keyDown: (name: string, held: Held) =>
       hands.keyDown(name, held, takesKeys(action) && on ? { on } : undefined),
   };

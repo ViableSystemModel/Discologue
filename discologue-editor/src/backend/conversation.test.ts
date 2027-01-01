@@ -2,7 +2,7 @@ import { Cause, Logger } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as Y from "yjs";
 import { alsoLogTo } from "../errors/errors";
-import type { PassageText } from "../spacetime_bindings/types";
+import type { NodeText } from "../spacetime_bindings/types";
 import { type ConversationState, openConversation } from "./conversation";
 
 /** A connection that holds what a test puts in it, and announces it the way the SDK does. */
@@ -29,10 +29,9 @@ const fake = vi.hoisted(() => {
   };
   const connect = () => {
     const db = {
-      openConversation: table(), conversationPassages: table(), conversationPassageOptions: table(), conversationPassageAlternates: table(),
-      conversationChecks: table(),
+      openConversation: table(), conversationNodes: table(), conversationResponseOptions: table(),
       conversationEditors: table(), conversationVoices: table(), conversationStateVariables: table(),
-      conversationPresence: table(), passageText: table(),
+      conversationPresence: table(), nodeText: table(),
     };
     let applied = () => {};
     const connection = {
@@ -55,7 +54,7 @@ const fake = vi.hoisted(() => {
             const done = applied;
             queueMicrotask(() => {
               done();
-              if (queries[0].includes("passage_text")) db.passageText.insert(...connection.texts.splice(0));
+              if (queries[0].includes("node_text")) db.nodeText.insert(...connection.texts.splice(0));
             });
           },
         };
@@ -98,11 +97,11 @@ vi.mock("yjs", async (original) => {
 const made = { by: 1n, at: { microsSinceUnixEpoch: 0n } };
 
 /** Someone typing a word, one letter at a time, with each update as the server would store it. */
-function typing(word: string, firstId: bigint, passageOptionId?: bigint, passageId = 1n, passageAlternateId?: bigint) {
+function typing(word: string, firstId: bigint, nodeId = 1n, responseOptionId?: bigint) {
   const doc = new Y.Doc();
-  const rows: PassageText[] = [];
+  const rows: NodeText[] = [];
   doc.on("update", (update: Uint8Array) =>
-    rows.push({ updateId: firstId + BigInt(rows.length), passageId, passageOptionId, passageAlternateId, update }));
+    rows.push({ updateId: firstId + BigInt(rows.length), nodeId, responseOptionId, update }));
   for (const letter of word) doc.getText("text").insert(rows.length, letter);
   return rows;
 }
@@ -110,13 +109,14 @@ function typing(word: string, firstId: bigint, passageOptionId?: bigint, passage
 /** Not the order they were made in. */
 const shuffled = <T>(rows: T[]) => [...rows.filter((_, i) => i % 2), ...rows.filter((_, i) => i % 2 === 0).reverse()];
 
-const passageRow = (passageId: bigint) =>
-  ({ passageId, title: "", positionX: 0, positionY: 0, created: made });
+const passageRow = (nodeId: bigint) =>
+  ({ nodeId, name: "", position: { x: 0, y: 0 }, content: { tag: "Passage", value: { voiceId: undefined, next: undefined } }, created: made });
+const optionsRow = (nodeId: bigint) => ({ ...passageRow(nodeId), content: { tag: "Options" } });
 
 /** Which row each update applied since the last look came from, in the order they were applied. */
-const appliedOf = (rows: PassageText[]) =>
+const appliedOf = (rows: NodeText[]) =>
   fake.applied.splice(0).map((update) => rows.find((row) => row.update === update)!.updateId);
-const inOrder = (rows: PassageText[]) => rows.map((row) => row.updateId).sort((a, b) => Number(a - b));
+const inOrder = (rows: NodeText[]) => rows.map((row) => row.updateId).sort((a, b) => Number(a - b));
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 let close: () => void;
@@ -142,49 +142,47 @@ it("applies each text's updates in the order they were made, however they're hel
   close = session.close;
   const texts = () => {
     if (state.phase !== "open") throw new Error(state.phase);
-    return state.graph.nodes.map((node) => [node.text, ...[...node.options, ...node.alternates ?? []].map(({ text }) => text)]);
+    return state.graph.nodes.map((node) => (node.kind === "passage" ? node.text : node.kind === "options" ? node.options.map(({ text }) => text) : node.kind));
   };
   const connection = fake.current;
-  const rows = [...typing("harbor", 1n), ...typing("wait", 7n, 11n), ...typing("sea", 21n, undefined, 1n, 12n)];
+  const rows = [...typing("harbor", 1n), ...typing("wait", 7n, 5n, 11n), ...typing("go", 21n, 5n, 12n)];
 
   connection.db.openConversation.rows.push({
-    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, openings: [], userId: 1n, gameId: 1n,
+    conversationId: 1n, name: "Dockside", identifier: "dockside", start: 1n, startPosition: { x: 0, y: 0 }, userId: 1n, gameId: 1n,
     access: { tag: "Write" }, gameAccess: { tag: "Write" },
   });
-  connection.db.conversationPassages.rows.push(passageRow(1n));
-  connection.db.conversationPassageOptions.rows.push(
-    { passageOptionId: 11n, passageId: 1n, place: 0, mutations: [], signals: [], created: made });
-  connection.db.conversationPassageAlternates.rows.push({ passageAlternateId: 12n, passageId: 1n, place: 0, created: made });
+  connection.db.conversationNodes.rows.push(passageRow(1n), optionsRow(5n));
+  connection.db.conversationResponseOptions.rows.push(...[11n, 12n].map((responseOptionId, place) => ({ responseOptionId, nodeId: 5n, place, created: made })));
   connection.texts = shuffled(rows);
   connection.connected(connection);
   await settle();
-  expect(texts()).toEqual([["harbor", "wait", "sea"]]);
+  expect(texts()).toEqual(["harbor", ["wait", "go"]]);
   expect(appliedOf(rows)).toEqual(inOrder(rows));
 
   // Refused, so it goes back to the rows it holds of that text, and only that one.
   connection.reducers.editConversation = async () => { throw new Error("No."); };
   // With a move, which is saved at once.
-  session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, text: "harbor!", position: { x: 1, y: 1 } })) }));
+  session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => (node.kind === "passage" ? { ...node, text: "harbor!", position: { x: 1, y: 1 } } : node)) }));
   await settle();
-  expect(texts()).toEqual([["harbor", "wait", "sea"]]);
-  expect(appliedOf(rows)).toEqual(inOrder(rows.filter((row) => row.passageOptionId === undefined && row.passageAlternateId === undefined)));
+  expect(texts()).toEqual(["harbor", ["wait", "go"]]);
+  expect(appliedOf(rows)).toEqual(inOrder(rows.filter((row) => row.responseOptionId === undefined)));
 
   // A Passage that shows up later brings all of its text at once.
-  const later = typing("fog", 11n, undefined, 2n);
+  const later = typing("fog", 31n, 9n);
   connection.texts = shuffled(later);
-  connection.db.conversationPassages.insert(passageRow(2n));
+  connection.db.conversationNodes.insert(passageRow(9n));
   await settle();
-  expect(texts()).toEqual([["harbor", "wait", "sea"], ["fog"]]);
+  expect(texts()).toEqual(["harbor", ["wait", "go"], "fog"]);
   expect(appliedOf(later)).toEqual(inOrder(later));
 
   // One that can't be read doesn't stop those that come after it.
   errors = [];
-  connection.db.passageText.insert({ ...later[0], updateId: 14n, update: new Uint8Array([255]) });
+  connection.db.nodeText.insert({ ...later[0], updateId: 34n, update: new Uint8Array([255]) });
   await settle();
   expect(errors).toHaveLength(1);
-  connection.db.passageText.insert(...typing("rain", 15n, undefined, 2n));
+  connection.db.nodeText.insert(...typing("rain", 35n, 9n));
   await settle();
-  expect(texts()[1][0]).toContain("rain");
+  expect(texts()[2]).toContain("rain");
 });
 
 it("reports what goes wrong in saving, but not what's refused or lost", async () => {
@@ -196,10 +194,10 @@ it("reports what goes wrong in saving, but not what's refused or lost", async ()
   close = session.close;
   const connection = fake.current;
   connection.db.openConversation.rows.push({
-    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, openings: [], userId: 1n, gameId: 1n,
+    conversationId: 1n, name: "Dockside", identifier: "dockside", start: 1n, startPosition: { x: 0, y: 0 }, userId: 1n, gameId: 1n,
     access: { tag: "Write" }, gameAccess: { tag: "Write" },
   });
-  connection.db.conversationPassages.rows.push(passageRow(1n));
+  connection.db.conversationNodes.rows.push(passageRow(1n));
   connection.connected(connection);
   await settle();
   const change = async (to: { voiceId?: string; position?: { x: number; y: number } }) => {
@@ -224,7 +222,7 @@ it("reports what goes wrong in saving, but not what's refused or lost", async ()
   // It's saved, so the person isn't told otherwise.
   const broken = new Error("Can't be read.");
   connection.reducers.editConversation = async () => {
-    connection.db.conversationPassages.insert(passageRow(2n));
+    connection.db.conversationNodes.insert(passageRow(2n));
     vi.spyOn(connection.db.openConversation, "iter").mockImplementationOnce(() => { throw broken; });
   };
   await change({ position: { x: 3, y: 3 } });
@@ -235,7 +233,7 @@ it("reports what goes wrong in saving, but not what's refused or lost", async ()
 
 describe("letting go of a Conversation", () => {
   const conversationRow = {
-    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, openings: [], userId: 1n, gameId: 1n,
+    conversationId: 1n, name: "Dockside", identifier: "dockside", start: 1n, startPosition: { x: 0, y: 0 }, userId: 1n, gameId: 1n,
     access: { tag: "Write" }, gameAccess: { tag: "Write" },
   };
   const sdkError = (name: string) => Object.assign(new Error("No."), { name });
@@ -257,15 +255,15 @@ describe("letting go of a Conversation", () => {
     const disconnect = vi.spyOn(connection, "disconnect")
       .mockImplementation(() => answers.forEach(({ reject }) => reject(sdkError("UnknownCallResultError"))));
     connection.db.openConversation.rows.push(conversationRow);
-    connection.db.conversationPassages.rows.push(passageRow(1n));
+    connection.db.conversationNodes.rows.push(passageRow(1n));
     connection.connected(connection);
     await moment();
     expect(page.phase).toBe("open");
-    const set = (to: { title?: string; position?: { x: number; y: number } }) =>
+    const set = (to: { name?: string; position?: { x: number; y: number } }) =>
       session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, ...to })) }));
     return {
       page, session, connection, answers, save, disconnect,
-      type: (title: string) => set({ title }),
+      type: (name: string) => set({ name }),
       move: (x: number) => set({ position: { x, y: 0 } }),
     };
   };

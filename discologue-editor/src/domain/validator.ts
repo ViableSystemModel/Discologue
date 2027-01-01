@@ -1,20 +1,8 @@
 import { Context, Effect, Layer } from "effect";
+import { type OnCanvas, KINDS, isStop, labelOf, nodeIn, outletsOf, unfolded } from "./nodes";
 import {
-  type ConditionExpr,
-  type ConversationGraph,
-  type GraphDiagnostic,
-  type PassageNode,
-  type ResponseOption,
-  DAMAGED_TEXT_HINT,
-  START_ID,
-  beginningsOf,
-  buildReferences,
-  effectsOf,
-  getAllowedMutationOps,
-  goesOn,
-  isValueValid,
-  targetsOf,
-  validateCondition,
+  type ConditionExpr, type ConversationGraph, type EffectNode, type GraphDiagnostic, type References,
+  DAMAGED_TEXT_HINT, START_ID, buildReferences, getAllowedMutationOps, isValueValid, validateCondition,
 } from "./schema";
 
 /** Finds what someone should fix in a Conversation. */
@@ -26,318 +14,147 @@ export class GraphValidator extends Context.Service<GraphValidator, {
   }));
 }
 
-function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> {
-  const diagnostics: GraphDiagnostic[] = [];
-  const nodeIds = new Set(graph.nodes.map((n) => n.id));
-  const deletedPassages = new Map(graph.deletedPassages.map((passage) => [passage.id, passage]));
-  const voices = new Map(graph.voices.map((voice) => [voice.id, voice]));
-  const known = buildReferences(graph);
+/** Most of what could go wrong can't be drawn in the first place. */
+function findProblems(written: ConversationGraph): ReadonlyArray<GraphDiagnostic> {
+  const { graph, entry, home } = unfolded(written);
+  const found: GraphDiagnostic[] = [];
+  const known = buildReferences(written);
+  const voices = new Map(written.voices.map((voice) => [voice.id, voice]));
+  const isDamaged = (of: "passage" | "option", id: string) => written.damagedTexts.some((each) => each.of === of && each.id === id);
+  const say = (severity: GraphDiagnostic["severity"], nodeId: string, key: string, message: string, about?: GraphDiagnostic["about"]) =>
+    found.push({ id: `${nodeId}-${key}`, severity, nodeId: nodeId === START_ID ? START_ID : home(nodeId), message, about });
 
-  if (!nodeIds.has(graph.startNodeId)) {
-    diagnostics.push({
-      id: "missing-start",
-      severity: "error",
-      message: `Entry Point passage "${graph.startNodeId}" does not exist.`,
-    });
-  }
-
-  const checkCondition = (condition: ConditionExpr, key: string, at: Pick<GraphDiagnostic, "nodeId" | "optionId">, where: string) => {
-    validateCondition(condition, known).forEach(({ message, variableId }, idx) => {
-      diagnostics.push({
-        ...at,
-        id: `cond-${key}-${idx}`,
-        severity: "error",
-        about: variableId === undefined ? undefined : { of: "stateVariable", id: variableId },
-        message: `${where}: ${message}`,
-      });
-    });
-  };
-
-  for (const [index, { id, condition, targetId }] of (graph.openings ?? []).entries()) {
-    const at = { nodeId: START_ID, optionId: id };
-    const which = `Opening ${index + 1}`;
-    if (condition) checkCondition(condition, `opening-${id}`, at, `In ${which}`);
-    else {
-      diagnostics.push({
-        ...at, id: `opening-condition-${id}`, severity: "warning", message: `${which} has no Condition, so the Conversation never begins with it.`,
-      });
-    }
-    if (targetId === null) {
-      diagnostics.push({
-        ...at, id: `opening-target-${id}`, severity: "warning", message: `${which} leads nowhere, so the Conversation never begins with it.`,
-      });
-    } else if (!nodeIds.has(targetId)) {
-      const deleted = deletedPassages.get(targetId);
-      diagnostics.push({
-        ...at,
-        id: `dangling-opening-${id}`,
-        severity: "error",
-        message: `${which} leads to ${deleted ? `the deleted Passage "${deleted.title}"` : "a Passage that doesn't exist"}.`,
-      });
-    }
-  }
-
-  // Reachability BFS from wherever it can begin
-  const reachable = new Set<string>();
-  const queue: string[] = [];
-  for (const id of beginningsOf(graph)) {
-    if (!nodeIds.has(id) || reachable.has(id)) continue;
-    reachable.add(id);
-    queue.push(id);
-  }
-
-  const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
-  while (queue.length > 0) {
-    const currentId = queue.shift()!;
-    const node = nodeMap.get(currentId);
-    if (!node) continue;
-    for (const targetId of targetsOf(node)) {
-      if (nodeIds.has(targetId) && !reachable.has(targetId)) {
-        reachable.add(targetId);
-        queue.push(targetId);
-      }
-    }
-  }
-
-  for (const loop of failureLoops(nodeMap)) {
-    const [first] = loop;
-    const titles = loop.map(({ title }) => `"${title}"`);
-    diagnostics.push({
-      id: `loop-${first.id}`,
-      severity: "warning",
-      nodeId: first.id,
-      message: loop.length === 1
-        ? `Failing the Check "${first.check!.name}" leads back to ${titles[0]}, which ends the Conversation.`
-        : `Failing the Checks of ${titles.slice(0, -1).join(", ")} and ${titles.at(-1)} leads round in a loop. When all of them fail, the Conversation ends.`,
-    });
-  }
+  const first = nodeIn(graph, graph.start);
+  if (!first) say("error", START_ID, "start", "The start leads nowhere, so there’s nothing to play.");
+  const reached = reachedFrom(first, graph.nodes);
 
   for (const node of graph.nodes) {
-    const voice = node.voiceId === null ? undefined : voices.get(node.voiceId);
-    if (!voice || voice.deleted) {
-      diagnostics.push({
-        id: `voice-${node.id}`,
-        severity: "warning",
-        nodeId: node.id,
-        about: voice && { of: "voice", id: voice.id },
-        message: voice
-          ? `Passage "${node.title}" uses the deleted Voice "${voice.name}".`
-          : node.voiceId === null
-            ? `Passage "${node.title}" has no Voice.`
-            : `Passage "${node.title}" uses a Voice that doesn't exist.`,
-      });
+    const what = `${KINDS[node.kind].label} “${labelOf(node)}”`;
+    const tell = (severity: GraphDiagnostic["severity"], key: string, message: string, about?: GraphDiagnostic["about"]) =>
+      say(severity, node.id, key, `${what} ${message}`, about);
+    const condition = (rule: ConditionExpr, key: string, where: string) =>
+      validateCondition(rule, known).forEach(({ message, variableId }, index) =>
+        say("error", node.id, `${key}-${index}`, `In ${where}${what}: ${message}`, variableId === undefined ? undefined : { of: "stateVariable", id: variableId }));
+
+    // Nothing else in a Stack can be reached either, and one is enough to say so.
+    const stack = nodeIn(written, home(node.id));
+    if (first && !reached.has(node.id) && (stack?.kind !== "stack" || stack.items[0].id === node.id)) tell("info", "unreached", "can’t be reached from the start.");
+
+    if (node.kind === "passage" || node.kind === "check") {
+      const voice = node.voiceId === null ? undefined : voices.get(node.voiceId);
+      if (voice?.deleted) tell("warning", "voice", `uses the deleted Voice “${voice.name}”.`, { of: "voice", id: voice.id });
+      else if (node.voiceId !== null && !voice) tell("warning", "voice", "uses a Voice that doesn’t exist.");
+      else if (node.kind === "passage" && !voice) tell("warning", "voice", "has no Voice.");
     }
-
-    if (!reachable.has(node.id) && graph.nodes.length > 1) {
-      diagnostics.push({
-        id: `unreachable-${node.id}`,
-        severity: "info",
-        nodeId: node.id,
-        message: `"${node.title}" is unreachable from the start.`,
-      });
-    }
-
-    for (const [index, { id, condition }] of (node.alternates ?? []).entries()) {
-      const at = { nodeId: node.id };
-      if (graph.damagedTexts.some((damaged) => damaged.of === "alternate" && damaged.id === id)) {
-        diagnostics.push({
-          ...at,
-          id: `damaged-alternate-${id}`,
-          severity: "error",
-          message: `Part of the text of Alternate ${index + 1} of "${node.title}" ${DAMAGED_TEXT_HINT}`,
-        });
-      }
-      if (condition) checkCondition(condition, `alternate-${id}`, at, `In Alternate ${index + 1} of "${node.title}"`);
-      else {
-        diagnostics.push({
-          ...at,
-          id: `alternate-condition-${id}`,
-          severity: "warning",
-          message: `Alternate ${index + 1} of "${node.title}" has no Condition, so players never see it.`,
-        });
-      }
-    }
-
-    const own: Partial<ResponseOption> & Pick<PassageNode, "check"> = { check: node.check };
-    for (const opt of [own, ...node.options]) {
-      const { check } = opt;
-      const isOwn = opt === own;
-      const at = { nodeId: node.id, optionId: opt.id };
-      /** What the ids of its problems begin with. */
-      const key = opt.id ?? node.id;
-      const what = isOwn ? "Check" : "Option";
-      if (graph.damagedTexts.some(({ of, id }) => id === key && of === (isOwn ? "passage" : "option"))) {
-        diagnostics.push({
-          ...at,
-          id: `damaged-${key}`,
-          severity: "error",
-          message: `Part of the text of ${isOwn ? "" : "a Response Option in "}"${node.title}" ${DAMAGED_TEXT_HINT}`,
-        });
-      }
-      const leadsOnFailure = check && (isOwn || !check.passive);
-      const links = [
-        isOwn
-          ? { targetId: goesOn(node) ? node.targetId : undefined, from: "Going on", which: "-next" }
-          : { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
-        ...(leadsOnFailure ? [{ targetId: check.failureTargetId, from: `Failing the Check "${check.name}"`, which: "-failure" }] : []),
-        ...(isOwn && check?.successTargetId != null ? [{ targetId: check.successTargetId, from: `Passing the Check "${check.name}"`, which: "-success" }] : []),
-      ];
-      for (const { targetId, from, which } of links) {
-        if (targetId == null || nodeIds.has(targetId)) continue;
-        diagnostics.push({
-          ...at,
-          id: `dangling-${node.id}-${key}${which}`,
-          severity: "error",
-          message: `${from} ${which === "-next" ? "from" : "in"} "${node.title}" leads to ${
-            deletedPassages.has(targetId)
-              ? `the deleted Passage "${deletedPassages.get(targetId)!.title}"`
-              : "a Passage that doesn't exist"
-          }.`,
-        });
-      }
-
-      if (check && isOwn && check.successTargetId != null && node.options.length > 0) {
-        diagnostics.push({
-          ...at,
-          id: `success-options-${node.id}`,
-          severity: "warning",
-          message: `Passing the Check "${check.name}" of "${node.title}" leads on, so its ${node.options.length} Response Option${
-            node.options.length === 1 ? "" : "s"
-          } can never be chosen.`,
-        });
-      }
-
-      if (check && isOwn && check.failureTargetId === undefined) {
-        diagnostics.push({
-          ...at,
-          id: `failure-${node.id}`,
-          severity: "warning",
-          message: `Nobody has chosen where failing the Check "${check.name}" of "${node.title}" leads. Until then, it ends the Conversation.`,
-        });
-      }
-
-      const checkVoice = check?.voiceId ? voices.get(check.voiceId) : undefined;
-      if (check?.voiceId && (!checkVoice || checkVoice.deleted)) {
-        diagnostics.push({
-          ...at,
-          id: `check-voice-${key}`,
-          severity: "warning",
-          about: { of: "voice", id: check.voiceId },
-          message: `Check "${check.name}" in "${node.title}" uses ${checkVoice ? `the deleted Voice "${checkVoice.name}"` : "a Voice that doesn't exist"}.`,
-        });
-      }
-
-      if (check?.passive && check.onceOnly) {
-        diagnostics.push({
-          ...at,
-          id: `once-${key}`,
-          severity: "warning",
-          message: `Check "${check.name}" in "${node.title}" is Passive and Once Only, so players may use up its only attempt without knowing. After that, ${
-            isOwn ? "they never see that Passage again" : "its option is unavailable from the next visit on"
-          }, even if it succeeded.`,
-        });
-      }
-
-      if (opt.condition) checkCondition(opt.condition, key, at, `In "${node.title}"`);
-
-      for (const mutation of effectsOf(opt).flatMap(({ mutations }) => mutations)) {
-        if ("checkId" in mutation) {
-          const target = known.checks.get(mutation.checkId);
-          if (target && !target.deleted) continue;
-          diagnostics.push({
-            ...at,
-            id: `undef-check-${key}-${mutation.id}`,
-            severity: "error",
-            message: target
-              ? `State Mutation in "${node.title}" uses the deleted Check "${target.name}".`
-              : `State Mutation in "${node.title}" uses a Check that doesn't exist.`,
-          });
-          continue;
+    switch (node.kind) {
+      case "passage":
+        if (isDamaged("passage", node.id)) tell("error", "damaged", DAMAGED_TEXT_HINT);
+        break;
+      case "options":
+        if (node.options.length === 0) tell("error", "empty", "has nothing to choose, so players get stuck there.");
+        else if (node.options.every((option) => option.condition)) {
+          tell("info", "stuck", "has a Condition on every Response Option. When none is met, players get stuck there.");
         }
-        if (mutation.variableId === null) {
-          diagnostics.push({
-            ...at,
-            id: `empty-kv-${key}-${mutation.id}`,
-            severity: "warning",
-            message: `${what} in "${node.title}" has a State Mutation without a State Variable.`,
-          });
-          continue;
-        }
-        const variable = known.variables.get(mutation.variableId);
-        const about = { of: "stateVariable", id: mutation.variableId } as const;
-        if (!variable || variable.deleted) {
-          diagnostics.push({
-            ...at,
-            id: `undef-kv-${key}-${mutation.id}`,
-            severity: "error",
-            about,
-            message: variable
-              ? `State Mutation in "${node.title}" uses the deleted State Variable "${variable.label}".`
-              : `State Mutation in "${node.title}" uses a State Variable that doesn't exist.`,
-          });
-          continue;
-        }
-        if (!getAllowedMutationOps(variable.type).includes(mutation.op)) {
-          diagnostics.push({
-            ...at,
-            id: `badop-kv-${key}-${mutation.id}`,
-            severity: "error",
-            about,
-            message: `Operator "${mutation.op}" is invalid for ${variable.type} variable "${variable.label}".`,
-          });
-        } else if (mutation.op !== "toggle" && !isValueValid(mutation.value, variable)) {
-          diagnostics.push({
-            ...at,
-            id: `badval-kv-${key}-${mutation.id}`,
-            severity: "error",
-            about,
-            message: `Value ${JSON.stringify(mutation.value)} does not match ${variable.type} variable "${variable.label}".`,
-          });
-        }
-      }
-
-      for (const sig of effectsOf(opt).flatMap(({ signals }) => signals)) {
-        if (!sig.name.trim()) {
-          diagnostics.push({
-            ...at,
-            id: `empty-sig-${key}-${sig.id}`,
-            severity: "warning",
-            message: `${what} in "${node.title}" emits a Signal Hook with an empty name.`,
-          });
-        }
-        const names = sig.fields.map((field) => field.name.trim());
-        if (names.includes("") || new Set(names).size < names.length) {
-          diagnostics.push({
-            ...at,
-            id: `field-sig-${key}-${sig.id}`,
-            severity: "warning",
-            message: `Each field of the Signal "${sig.name}" in "${node.title}" needs a name of its own.`,
-          });
-        }
-      }
+        node.options.forEach((option, index) => {
+          if (isDamaged("option", option.id)) say("error", node.id, `damaged-${option.id}`, `Response Option ${index + 1} in ${what} ${DAMAGED_TEXT_HINT}`);
+          if (option.condition) condition(option.condition, option.id, `Response Option ${index + 1} of `);
+        });
+        break;
+      case "branch":
+        node.cases.forEach((each, index) => {
+          if (each.condition) condition(each.condition, each.id, `case ${index + 1} of `);
+          else tell("warning", each.id, `never goes the way of case ${index + 1}, which has no Condition.`);
+        });
+        break;
+      case "sequence":
+        if (node.turns.length === 0) tell("error", "empty", "has no turns, so the Conversation ends there.");
+        break;
+      case "effect":
+        for (const { key, severity, message, about } of problemsOfEffect(node, known)) tell(severity, key, message, about);
+        break;
     }
   }
 
-  return diagnostics;
+  for (const node of written.nodes) {
+    if (node.kind === "exit") {
+      if (entry(node.id) === null) say("warning", node.id, "nowhere", "A portal leads nowhere, so the Conversation ends there. Link its exit to something.");
+      if (!written.nodes.some((other) => other.kind === "portal" && other.exit === node.id)) say("info", node.id, "unused", `No portal leads to the exit “${labelOf(node, written)}”.`);
+    }
+    if (node.kind === "portal") {
+      if (!nodeIn(written, node.exit)) say("warning", node.id, "nowhere", "A portal has no exit anymore, so the Conversation ends there.");
+      if (written.start !== node.id && !written.nodes.some((other) => outletsOf(other).some(({ target }) => target === node.id))) {
+        say("info", node.id, "unused", `Nothing leads into the portal “${labelOf(node, written)}”.`);
+      }
+    }
+    if (node.kind === "stack" && node.items.length === 0) say("info", node.id, "empty", `Stack “${labelOf(node)}” has nothing in it, so the Conversation goes straight on.`);
+  }
+
+  for (const loop of endlessLoops(graph.nodes)) {
+    say("warning", loop[0].id, "loop", `${loop.map((node) => `“${labelOf(node)}”`).join(" → ")} can go round without reaching a Passage or Options. The Conversation ends when it does.`);
+  }
+  return found;
 }
 
-/**
- * Those in which each Passage has a Check of its own, and failure leads from one to the next
- * until it's back at the first.
- */
-function failureLoops(nodes: ReadonlyMap<string, PassageNode>): PassageNode[][] {
-  const loops: PassageNode[][] = [];
-  const seen = new Set<string>();
-  for (const start of nodes.values()) {
-    const way: PassageNode[] = [];
-    let node: PassageNode | undefined = start;
-    while (node?.check && !seen.has(node.id)) {
-      seen.add(node.id);
-      way.push(node);
-      node = nodes.get(node.check.failureTargetId ?? "");
+/** Each message goes on after what the Effect is called. */
+function problemsOfEffect({ mutations, signals }: EffectNode, known: References): Array<Pick<GraphDiagnostic, "severity" | "message" | "about"> & { key: string }> {
+  const ofMutations = mutations.flatMap((mutation): ReturnType<typeof problemsOfEffect> => {
+    const key = mutation.id;
+    if ("checkId" in mutation) {
+      const check = known.checks.get(mutation.checkId);
+      if (check && !check.deleted) return [];
+      return [{ key, severity: "error", message: `changes the Check Lock of ${check ? `the deleted Check “${check.name}”` : "a Check that doesn’t exist"}.` }];
     }
-    const from = node ? way.indexOf(node) : -1;
-    if (from >= 0) loops.push(way.slice(from));
+    if (mutation.variableId === null) return [{ key, severity: "warning", message: "has a State Mutation without a State Variable." }];
+    const variable = known.variables.get(mutation.variableId);
+    if (!variable) return [{ key, severity: "error", message: "changes a State Variable that doesn’t exist." }];
+    const about = { of: "stateVariable", id: variable.id } as const;
+    if (variable.deleted) return [{ key, severity: "error", about, message: `changes the deleted State Variable “${variable.label}”.` }];
+    if (!getAllowedMutationOps(variable.type).includes(mutation.op)) {
+      return [{ key, severity: "error", about, message: `can’t ${mutation.op} “${variable.label}”, which is ${variable.type}.` }];
+    }
+    if (mutation.op === "toggle" || isValueValid(mutation.value, variable)) return [];
+    return [{ key, severity: "error", about, message: `can’t set “${variable.label}” to ${JSON.stringify(mutation.value)}.` }];
+  });
+  const ofSignals = signals.flatMap(({ id, name, fields }): ReturnType<typeof problemsOfEffect> => {
+    const names = fields.map((field) => field.name.trim());
+    return [
+      ...(name.trim() ? [] : [{ key: id, severity: "warning" as const, message: "has a Signal without a name." }]),
+      ...(names.includes("") || new Set(names).size < names.length
+        ? [{ key: `${id}-fields`, severity: "warning" as const, message: `has a Signal “${name}” with fields that need a name of their own.` }] : []),
+    ];
+  });
+  return [...ofMutations, ...ofSignals];
+}
+
+function reachedFrom(first: OnCanvas | undefined, nodes: ReadonlyArray<OnCanvas>): Set<string> {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const reached = new Set<string>();
+  const waiting = first ? [first] : [];
+  for (let node = waiting.pop(); node; node = waiting.pop()) {
+    if (reached.has(node.id)) continue;
+    reached.add(node.id);
+    for (const { target } of outletsOf(node)) {
+      const next = byId.get(target ?? "");
+      if (next) waiting.push(next);
+    }
   }
+  return reached;
+}
+
+/** Ways round that never stop for the player. */
+function endlessLoops(nodes: ReadonlyArray<OnCanvas>): OnCanvas[][] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const loops: OnCanvas[][] = [];
+  const done = new Set<string>();
+  const walk = (node: OnCanvas, way: OnCanvas[]) => {
+    if (way.includes(node)) return void loops.push(way.slice(way.indexOf(node)));
+    if (done.has(node.id) || isStop(node)) return;
+    for (const target of new Set(outletsOf(node).map((outlet) => outlet.target))) {
+      const next = byId.get(target ?? "");
+      if (next) walk(next, [...way, node]);
+    }
+    done.add(node.id);
+  };
+  for (const node of nodes) walk(node, []);
   return loops;
 }

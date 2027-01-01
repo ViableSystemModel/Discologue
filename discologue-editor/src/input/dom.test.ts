@@ -28,33 +28,27 @@ it("passes on what pointers do, also when the browser takes one over, until it's
   expect(heard).toHaveLength(6);
 });
 
-it("tells the dots and lines of a Check's outcomes apart", () => {
+it("knows which outlet a dot or a link belongs to", () => {
   document.body.innerHTML = `
-    <div data-node-id="a"><button id="won" data-dot="o"></button><button id="lost" data-dot="o" data-failure=""></button></div>
-    <svg><path id="won-line" data-line="a" data-option="o" /><path id="lost-line" data-line="a" data-option="o" data-failure="" /></svg>`;
+    <div data-node-id="a"><button id="won" data-dot="success"></button><button id="lost" data-dot="failure"></button></div>
+    <svg><path id="won-line" data-line="a" data-key="success" /><path id="lost-line" data-line="a" data-key="failure" /></svg>`;
   const at = (id: string) => targetOf(document.getElementById(id));
-  expect(at("won")).toEqual({ on: "dot", cardId: "a", optionId: "o", failure: false });
-  expect(at("lost")).toEqual({ on: "dot", cardId: "a", optionId: "o", failure: true });
-  expect(at("won-line")).toEqual({ on: "line", cardId: "a", optionId: "o", failure: false });
-  expect(at("lost-line")).toEqual({ on: "line", cardId: "a", optionId: "o", failure: true });
-
-  // A Passage's own Check has no Response Option.
-  document.body.innerHTML = `
-    <div data-node-id="a"><button id="lost" data-dot="" data-failure=""></button></div><svg><path id="lost-line" data-line="a" data-failure="" /></svg>`;
-  expect(at("lost")).toEqual({ on: "dot", cardId: "a", optionId: undefined, failure: true });
-  expect(at("lost-line")).toEqual({ on: "line", cardId: "a", optionId: undefined, failure: true });
+  expect(at("won")).toEqual({ on: "dot", cardId: "a", key: "success" });
+  expect(at("lost")).toEqual({ on: "dot", cardId: "a", key: "failure" });
+  expect(at("won-line")).toEqual({ on: "line", cardId: "a", key: "success" });
+  expect(at("lost-line")).toEqual({ on: "line", cardId: "a", key: "failure" });
 });
 
-it("finds the closest dot to a finger, unless another Passage is under it", () => {
+it("finds the closest dot to a finger, unless another Node is under it", () => {
   document.body.innerHTML = `
-    <div data-node-id="a"><i data-dot="o"></i><i data-dot="o" data-failure=""></i></div><div data-node-id="b"></div>`;
+    <div data-node-id="a"><i data-dot="won"></i><i data-dot="lost"></i></div><div data-node-id="b"></div>`;
   // As small as on a phone that shows all of a Conversation.
   document.querySelectorAll("[data-dot]").forEach((dot, i) => {
     dot.getBoundingClientRect = () => new DOMRect(98, 98 + i * 13, 4, 4);
   });
-  const near = (clientX: number, clientY: number, on: Target = { on: "background" }) => dotNear(document.body, on, { clientX, clientY })?.failure;
-  expect([near(110, 104), near(92, 109), near(100, 130)]).toEqual([false, true, true]);
+  const near = (clientX: number, clientY: number, on: Target = { on: "background" }) => dotNear(document.body, on, { clientX, clientY })?.key;
+  expect([near(110, 104), near(92, 109), near(100, 130)]).toEqual(["won", "lost", "lost"]);
   expect([near(100, 70), near(140, 100)]).toEqual([undefined, undefined]);
-  expect(near(100, 100, { on: "card", cardId: "a" })).toBe(false);
+  expect(near(100, 100, { on: "card", cardId: "a" })).toBe("won");
   expect(near(100, 100, { on: "card", cardId: "b" })).toBeUndefined();
 });

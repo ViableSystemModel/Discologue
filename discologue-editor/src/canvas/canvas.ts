@@ -1,5 +1,4 @@
 import type { Position } from "../domain/schema";
-import type { LinkSource } from "../domain/checks";
 import { NODE_WIDTH } from "../domain/layout";
 import type { Action } from "../input/actions";
 import type { Performed } from "../input/input";
@@ -7,12 +6,12 @@ import {
   type Rect, type Size, type View, around, centre, centreOn, fit, freeSpot, overlaps, reveal, toWorld, zoomTo,
 } from "./view";
 
-/** A Passage on the canvas, or the start. The height is known once it has been drawn. */
+/** A Node on the canvas, or the start. The height is known once it has been drawn. */
 export type Card = {
   id: string;
   position: Position;
   height?: number;
-  /** As wide as a Passage when it's missing. */
+  /** `NODE_WIDTH` when it's missing. */
   width?: number;
   /** When links can only leave from it. */
   takesNoLinks?: boolean;
@@ -21,21 +20,21 @@ export type Card = {
 /** What a card would be put into if it's let go now, and how far from the top of it. */
 export type Onto = { cardId: string; y: number };
 
-/** Where a link comes from. */
-export type LinkEnd = LinkSource & { cardId: string };
+/** Where a link comes from: a card, and which of its outlets. */
+export type LinkEnd = { cardId: string; key: string };
 
 export type CanvasState = {
   view: View;
   /** Whether the view should glide to where it is now, and not jump. */
   smooth: boolean;
   selection: ReadonlyArray<string>;
-  /** On a touch screen, whether tapping Passages adds them to the selection. */
+  /** On a touch screen, whether tapping Nodes adds them to the selection. */
   picking: boolean;
   /** The link that's selected. */
   line?: LinkEnd;
   drag?:
     | { kind: "view" }
-    /** Where the Passages are shown until they're let go. */
+    /** Where the Nodes are shown until they're let go. */
     | { kind: "cards"; positions: ReadonlyMap<string, Position>; onto?: Onto }
     | { kind: "box"; box: Rect }
     | { kind: "link"; end: LinkEnd; to: Position; target?: string };
@@ -43,16 +42,16 @@ export type CanvasState = {
 
 export type CanvasHandlers = {
   changed: (state: CanvasState) => void;
-  /** Someone picked out one Passage, to work on it. */
+  /** Someone picked out one Node, to work on it. */
   opened: (cardId: string) => void;
   moved: (positions: ReadonlyMap<string, Position>) => void;
-  /** Whether a card can be put into another. Without this, none can. */
-  fits?: (cardId: string, ontoId: string) => boolean;
-  putInto?: (cardId: string, onto: Onto) => void;
+  /** Whether a card can be put into another. */
+  fits: (cardId: string, ontoId: string) => boolean;
+  putInto: (cardId: string, onto: Onto) => void;
   linked: (end: LinkEnd, targetId: string) => void;
-  /** Someone let go of a link over nothing. Without this, that only cancels it. */
-  droppedLink?: (end: LinkEnd, position: Position) => void;
-  /** Someone wants a new Passage right here. */
+  /** Someone let go of a link over nothing. */
+  droppedLink: (end: LinkEnd, position: Position) => void;
+  /** Someone wants a new Node right here. */
   wanted: (position: Position) => void;
 };
 
@@ -64,11 +63,11 @@ type CanvasAction = Extract<
   | "moveCards" | "drawLink" | "createHere"
 >;
 
-/** For Passages that haven't been drawn yet. */
+/** For Nodes that haven't been drawn yet. */
 const USUAL_HEIGHT = 260;
-/** How far a link has to be pulled before it can lead back to its own Passage, which the dot touches. */
+/** How far a link has to be pulled before it can lead back to its own Node, which the dot touches. */
 const OWN_CARD_DISTANCE = 32;
-/** Between a new Passage and the ones around it. */
+/** Between a new Node and the ones around it. */
 const GAP = 40;
 const ZOOM_STEP = 1.25;
 const START: CanvasState = { view: { x: 56, y: 120, zoom: 0.56 }, smooth: false, selection: [], picking: false };
@@ -112,7 +111,7 @@ export function createCanvas(on: CanvasHandlers) {
   /** What a single card that's dragged would be put into. */
   const ontoAt = (at: Position, dragged: ReadonlyMap<string, Position>): Onto | undefined => {
     const [cardId] = dragged.keys();
-    if (!on.fits || dragged.size !== 1) return undefined;
+    if (dragged.size !== 1) return undefined;
     const point = { ...world(at), width: 0, height: 0 };
     const card = cards.findLast((each) => each.id !== cardId && overlaps(rectOf(each), point));
     return card && on.fits(cardId, card.id) ? { cardId: card.id, y: point.y - card.position.y } : undefined;
@@ -176,10 +175,10 @@ export function createCanvas(on: CanvasHandlers) {
     const isSlip = drag?.kind === "link" && Math.hypot(drag.at.x - drag.from.x, drag.at.y - drag.from.y) < OWN_CARD_DISTANCE;
     drag = undefined;
     set({ drag: undefined });
-    if (shown?.kind === "cards" && shown.onto) on.putInto?.([...shown.positions.keys()][0], shown.onto);
+    if (shown?.kind === "cards" && shown.onto) on.putInto([...shown.positions.keys()][0], shown.onto);
     else if (shown?.kind === "cards") on.moved(shown.positions);
     if (shown?.kind === "link" && shown.target) on.linked(shown.end, shown.target);
-    else if (shown?.kind === "link" && !isSlip) on.droppedLink?.(shown.end, shown.to);
+    else if (shown?.kind === "link" && !isSlip) on.droppedLink(shown.end, shown.to);
   };
 
   /** Everything goes back to how it was, except the view. */
@@ -219,7 +218,7 @@ export function createCanvas(on: CanvasHandlers) {
   const toggle = (id: string) =>
     select(state.selection.includes(id) ? state.selection.filter((each) => each !== id) : [...state.selection, id]);
 
-  /** Runs with the Passage that an action is about, if there is one. */
+  /** Runs with the Node that an action is about, if there is one. */
   const withCard = (act: (id: string, moment: Performed) => void) => (moment: Performed) => {
     const { cardId } = moment.on;
     if (cardId !== undefined && known(cardId)) act(cardId, moment);
@@ -257,14 +256,12 @@ export function createCanvas(on: CanvasHandlers) {
       set({ picking: true });
       select(state.selection.length > 1 ? [...new Set([...state.selection, id])] : [id]);
     }),
-    // A Passage's own success is a dot too, which has no Response Option and no failure.
-    selectLine: withCard((cardId, { on: { on, optionId, failure = false } }) =>
-      open(cardId, (on === "line" || on === "dot") ? { cardId, optionId, failure } : undefined)),
+    selectLine: withCard((cardId, { on: { key } }) => open(cardId, key === undefined ? undefined : { cardId, key })),
     clearSelection: () => select([]),
     selectBox: dragging(dragBox(() => [])),
     addSelectBox: dragging(dragBox(() => state.selection)),
 
-    // Those who can only look around move the view, so that a Passage is never in the way.
+    // Those who can only look around move the view, so that a Node is never in the way.
     moveCards: dragging((moment) => {
       const { cardId } = moment.on;
       if (!mayEdit || cardId === undefined || !known(cardId)) return dragView(moment);
@@ -273,9 +270,9 @@ export function createCanvas(on: CanvasHandlers) {
       return { kind: "cards", at: moment.at, grabbed: world(moment.from), from };
     }),
     drawLink: dragging((moment) => {
-      const { on, cardId, optionId, failure = false } = moment.on;
-      if (!mayEdit || on !== "dot" || cardId === undefined) return dragView(moment);
-      return { kind: "link", at: moment.at, from: moment.from, end: { cardId, optionId, failure } };
+      const { on, cardId, key } = moment.on;
+      if (!mayEdit || on !== "dot" || cardId === undefined || key === undefined) return dragView(moment);
+      return { kind: "link", at: moment.at, from: moment.from, end: { cardId, key } };
     }),
     createHere: ({ at }) => {
       if (!mayEdit) return;
@@ -316,14 +313,14 @@ export function createCanvas(on: CanvasHandlers) {
     },
     select: (id: string | null) => select(id === null ? [] : [id]),
     selectAll: (ids: ReadonlyArray<string>) => select([...ids]),
-    /** Glides just far enough to show a Passage. */
+    /** Glides just far enough to show a Node. */
     reveal: (id: string) => {
       const card = cards.find((each) => each.id === id);
       if (card && hasSize()) setView(reveal(state.view, screen, rectOf(card)), true);
     },
-    /** How tall a Passage is drawn. */
+    /** How tall a Node is drawn. */
     heightOf: (id: string): number => cards.find((card) => card.id === id)?.height ?? USUAL_HEIGHT,
-    /** A free place for a new Passage, near the middle of the view. Moves the view if it's outside. */
+    /** A free place for a new Node, near the middle of the view. Moves the view if it's outside. */
     makeRoom: (): Position => {
       const point = hasSize() ? world(middle()) : { x: 0, y: 0 };
       const wanted = {

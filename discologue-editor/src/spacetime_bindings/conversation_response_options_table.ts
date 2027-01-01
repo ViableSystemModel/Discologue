@@ -11,16 +11,20 @@ import {
 } from "spacetimedb";
 import {
   UserEditEvent,
+  Condition,
 } from "./types";
 
 
 export default __t.row({
-  passageId: __t.u64().name("passage_id"),
-  conversationId: __t.u64().name("conversation_id"),
-  title: __t.string(),
-  voiceId: __t.option(__t.u64()).name("voice_id"),
-  positionX: __t.f64().name("position_x"),
-  positionY: __t.f64().name("position_y"),
+  responseOptionId: __t.u64().name("response_option_id"),
+  nodeId: __t.u64().name("node_id"),
+  place: __t.f64(),
+  get condition() {
+    return __t.option(Condition);
+  },
+  hideWhenUnmet: __t.bool().name("hide_when_unmet"),
+  toneTag: __t.option(__t.string()).name("tone_tag"),
+  next: __t.option(__t.u64()),
   get created() {
     return UserEditEvent;
   },
@@ -30,5 +34,4 @@ export default __t.row({
   get deleted() {
     return __t.option(UserEditEvent);
   },
-  targetPassageId: __t.option(__t.u64()).name("target_passage_id"),
 });

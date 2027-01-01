@@ -12,8 +12,7 @@ import {
 
 export default __t.row({
   updateId: __t.u64().name("update_id"),
-  passageId: __t.u64().name("passage_id"),
-  passageOptionId: __t.option(__t.u64()).name("passage_option_id"),
-  passageAlternateId: __t.option(__t.u64()).name("passage_alternate_id"),
+  nodeId: __t.u64().name("node_id"),
+  responseOptionId: __t.option(__t.u64()).name("response_option_id"),
   update: __t.byteArray(),
 });

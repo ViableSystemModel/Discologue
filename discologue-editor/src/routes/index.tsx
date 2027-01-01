@@ -27,34 +27,24 @@ import {
   Users,
   X,
 } from "@lucide/solid";
-import {
-  type ConversationGraph,
-  type Opening,
-  type PassageNode,
-  type Position,
-  type Scene,
-  MAX_LABEL_LENGTH,
-  OTHERWISE,
-  START_ID,
-  newStoredId,
-  usable,
-} from "~/domain/schema";
+import { type GraphNode, type Position, type Scene, type StackItem, type Target, MAX_LABEL_LENGTH, START_ID, usable } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
-import { computeAutoLayout, withStartInPlace } from "~/domain/layout";
+import { arrange, usualHeight } from "~/domain/layout";
+import { type Addable, type Source, KINDS, NEXT, addNode, copyNodes, link, nodeIn, outletsOf, removeNodes, unfolded, withPartners } from "~/domain/nodes";
+import { addPortal, alongPortals, closePortals, linkToPortal } from "~/domain/portals";
+import { cut, isStackable, runAround, stackMore, stackOnto, stackRuns, takeApart } from "~/domain/stacks";
 import { type OpenPlaytest, createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard, report } from "~/errors/errors";
 import type { Playtest } from "~/playtest/playtest";
-import { type EmittedSignal, type Look, type Playthrough, BEGINNING } from "~/playtest/rules";
-import { checkNames, copyContents, copyPassagesContents, relink } from "~/domain/checks";
-import { GraphCanvas } from "~/components/GraphCanvas";
-import { type CanvasState, type LinkEnd, createCanvas } from "~/canvas/canvas";
+import { type EmittedSignal, type Look, type Playthrough, beginning } from "~/playtest/rules";
+import { type Adding, GraphCanvas, itemsAbove, sourceOf } from "~/components/GraphCanvas";
+import { type CanvasState, createCanvas } from "~/canvas/canvas";
 import type { Action } from "~/input/actions";
 import { DEFAULT_BINDINGS, isMac, titled } from "~/input/bindings";
 import { type Choices, STORAGE_KEY, combine, keepChoices, readChoices } from "~/input/choices";
 import { heldKeys, keyName, targetOf } from "~/input/dom";
 import { createInput, type Performed } from "~/input/input";
 import { InspectorPanel } from "~/components/InspectorPanel";
-import { StartPanel } from "~/components/StartPanel";
 import { PlaytestPanel } from "~/components/PlaytestPanel";
 import { StateAndSignalsPanel } from "~/components/StateAndSignalsPanel";
 import { ExportModal } from "~/components/ExportModal";
@@ -78,17 +68,15 @@ import { recordRecentConversation } from "~/lib/recents";
 import { keepStored, readStored } from "~/lib/storage";
 
 type SidebarTab = "inspector" | "playtest" | "state";
-/** On the button that opens the panels on a phone. */
-const PANEL_NAMES: Record<SidebarTab, string> = { inspector: "Passage inspector", playtest: "Playtest", state: "State" };
 type ThemePreference = "system" | "light" | "dark";
 /** Document.tsx reads it too, before anything is drawn. */
 const THEME_KEY = "discologue-theme";
 
 /**
- * The Passages last copied, and the Conversation they came from. Kept for as long as the page is open, and only
- * pasted back into that Conversation, as what they lead to and what leads to them lives there.
+ * What was last copied, and the Conversation it came from. Kept for as long as the page is open, and only pasted
+ * back into that Conversation, as what it leads to lives there.
  */
-let copiedPassages: { conversationId: bigint; passages: ReadonlyArray<PassageNode> } | undefined;
+let copied: { conversationId: bigint; nodes: ReadonlyArray<GraphNode> } | undefined;
 
 export default function Home() {
   const { account, profile, freshToken } = useAccount();
@@ -112,21 +100,32 @@ export default function Home() {
       setActiveTab("inspector");
       setMobileInspectorOpen(true);
     },
-    moved: (positions) => handleMoveNodes(positions),
-    linked: (end, targetId) => handleLink(end, targetId),
-    wanted: (position) => handleCreateNodeAt(position),
+    moved: (positions) => handleMove(positions),
+    fits: (id, ontoId) => isStackable(nodeIn(graph(), id)) && isStackable(nodeIn(graph(), ontoId)),
+    putInto: (id, onto) => {
+      const index = itemsAbove(onto.cardId, onto.y);
+      changeAndSelect((scene) => { const { graph, id: stackId } = stackOnto(scene, id, onto.cardId, index); return { graph, ids: [stackId] }; });
+    },
+    linked: (end, targetId) => handleLink(sourceOf(end), targetId),
+    droppedLink: (end, position) => startAdding({ from: sourceOf(end), position: { x: Math.round(position.x), y: Math.round(position.y - 20) } }),
+    wanted: (position) => startAdding({ position }),
   });
   const [canvasState, setCanvasState] = createSignal<CanvasState>(canvas.state());
   const selection = createMemo(() => canvasState().selection);
-  /** What's open in the inspector: the selected Passage or the start, unless several are selected. */
+  /** What's open in the inspector: the selected Node or the start, unless several are selected. */
   const selectedNodeId = createMemo(() => (selection().length === 1 ? selection()[0] : null));
+  /** Where someone is choosing what to add. */
+  const [adding, setAdding] = createSignal<Adding>();
+  const startAdding = (at: Adding) => { if (canEdit()) setAdding(at); };
+  /** What's played, and where each of it is on the canvas. */
+  const plain = createMemo(() => unfolded(graph()));
   const [activeTab, setActiveTab] = createSignal<SidebarTab>("inspector");
   const [mobileInspectorOpen, setMobileInspectorOpen] = createSignal(false);
 
   /** Undefined until someone uses it, as its rules are only loaded then. */
   const [playtest, setPlaytest] = createSignal<OpenPlaytest>();
   const [playtestProblem, setPlaytestProblem] = createSignal("");
-  const [playthrough, setPlaythrough] = createSignal<Playthrough>(BEGINNING);
+  const [playthrough, setPlaythrough] = createSignal<Playthrough>(beginning(Date.now()));
   /** Follows changes to the Conversation, also by others. The rest of the editor works on if it fails. */
   const looked = createMemo((): { now?: Look; failed?: boolean } => {
     const [opened, play, script] = [playtest(), playthrough(), graph()];
@@ -138,11 +137,13 @@ export default function Home() {
     }
   });
   const playing = () => looked().now;
-  /** The last that led somewhere. */
-  const lastStep = createMemo(() => playthrough().path.findLast((beat) =>
-    beat.kind === "choice" || beat.kind === "proceed" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
-  /** The one that the playtest is at, or that a Check comes before. */
-  const playedPassage = () => playing()?.asked?.passage ?? playing()?.passage;
+  const trail = createMemo(() => (playing()?.trail ?? []).flatMap((source): Source[] => {
+    const home = source.nodeId && plain().home(source.nodeId);
+    if (!home || home === source.nodeId) return alongPortals(graph(), source);
+    // Within a Stack there are no links to follow.
+    const stack = nodeIn(graph(), home);
+    return stack?.kind === "stack" && stack.items.at(-1)?.id === source.nodeId ? alongPortals(graph(), { nodeId: home, key: NEXT }) : [];
+  }));
   /** The ones to show for a moment. */
   const [emitted, setEmitted] = createSignal<ReadonlyArray<EmittedSignal>>([]);
 
@@ -158,13 +159,13 @@ export default function Home() {
   const [problem, setProblem] = createSignal("");
   const [note, setNote] = createSignal("");
   const [presence, setPresence] = createSignal<ReadonlyArray<Presence>>([]);
-  const presenceByPassage = createMemo(() => {
-    const byPassage: Record<string, Presence[]> = {};
+  const presenceByNode = createMemo(() => {
+    const byNode: Record<string, Presence[]> = {};
     for (const each of presence()) {
-      const id = each.subject === "passage" ? each.id : each.subject === "conversation" ? START_ID : undefined;
-      if (id !== undefined) (byPassage[id] ??= []).push(each);
+      const id = each.subject === "node" ? plain().home(each.id) : each.subject === "conversation" ? START_ID : undefined;
+      if (id !== undefined) (byNode[id] ??= []).push(each);
     }
-    return byPassage;
+    return byNode;
   });
 
   let toastTimer: number | undefined;
@@ -228,8 +229,8 @@ export default function Home() {
 
   const showNothing = () => {
     canvas.reset();
-    untrack(playtest)?.play((playtest) => playtest.restart);
-    setPlaythrough(BEGINNING);
+    setAdding(undefined);
+    setPlaythrough(untrack(playtest)?.play((playtest) => playtest.restart) ?? beginning(Date.now()));
     setEmitted([]);
     setPresence([]);
     setExportOpen(false);
@@ -279,7 +280,7 @@ export default function Home() {
           if (next.phase !== "open") {
             showNothing();
           } else {
-            if (last.phase !== "open") select(next.graph.startNodeId);
+            if (last.phase !== "open") select(START_ID);
             if (last.phase !== "open" || last.info !== next.info) remember(next.info);
           }
           last = next;
@@ -338,8 +339,8 @@ export default function Home() {
     media.addEventListener("change", syncSystemTheme);
     const onKeyDown = guard((e: KeyboardEvent) => {
       const target = e.target instanceof HTMLElement ? e.target : undefined;
-      // Dialogs have their own keys.
-      if (target?.closest("[role=dialog]")) return;
+      // Dialogs and menus have their own keys.
+      if (e.defaultPrevented || target?.closest("[role=dialog], [role=menu]")) return;
       // The arrows go from one tab to the next.
       if (e.key.startsWith("Arrow") && target?.closest("[role=tablist]")) return;
       const held = heldKeys(e);
@@ -397,135 +398,133 @@ export default function Home() {
     }
   };
 
-  // Node & spline mutations
-  const changeNodes = (update: (nodes: Scene["nodes"]) => Scene["nodes"]) =>
-    session?.change((scene) => ({ ...scene, nodes: update(scene.nodes) }));
+  // ---- Changes ----
 
-  const handleUpdateNode = (nodeId: string, updater: (node: PassageNode) => PassageNode) =>
-    changeNodes((nodes) => nodes.map((node) => (node.id === nodeId ? updater(node) : node)));
-
-  const handleMoveNodes = (positions: ReadonlyMap<string, Position>) =>
-    session?.change((scene) => {
-      const { startPosition, ...rest } = positions.has(scene.startNodeId) || positions.has(START_ID) ? withStartInPlace(scene) : scene;
-      return {
-        ...rest,
-        startPosition: positions.get(START_ID) ?? startPosition,
-        nodes: scene.nodes.map((node) => {
-          const position = positions.get(node.id);
-          return position ? { ...node, position } : node;
-        }),
-      };
+  const change = (update: (scene: Scene) => Scene) => { if (canEdit()) session?.change(update); };
+  /** Changes Nodes, and selects what came of it. */
+  const changeAndSelect = (update: (scene: Scene) => { graph: Scene; ids: ReadonlyArray<string> }) => {
+    let ids: ReadonlyArray<string> | undefined;
+    change((scene) => {
+      const next = update(scene);
+      ids = next.ids;
+      return next.graph;
     });
+    if (ids) canvas.selectAll(ids);
+  };
 
-  const handleCreateNodeAt = (pos: Position) => {
-    if (!canEdit()) return;
-    const g = graph();
-    const newNode: PassageNode = {
-      id: newStoredId(),
-      title: `Passage ${g.nodes.length + 1}`,
-      voiceId: usable(g.voices)[0]?.id ?? null,
-      text: "",
-      position: pos,
-      options: [],
-    };
-    changeNodes((nodes) => [...nodes, newNode]);
-    select(newNode.id);
+  const handleMove = (positions: ReadonlyMap<string, Position>) => change((scene) => ({
+    ...scene,
+    startPosition: positions.get(START_ID) ?? scene.startPosition,
+    nodes: scene.nodes.map((node) => { const position = positions.get(node.id); return position ? { ...node, position } : node; }),
+  }));
+  const handleLink = (source: Source, target: Target) => change((scene) => link(scene, source, target));
+
+  /** So that someone can go on typing. On a phone, the panels would cover what they're building. */
+  const writeIn = (which: "first" | "last") => requestAnimationFrame(guard(() => {
+    if (window.matchMedia("(max-width: 720px)").matches && !mobileInspectorOpen()) return;
+    const fields = [...document.querySelectorAll<HTMLElement>("[role=tabpanel] textarea")];
+    fields.at(which === "first" ? 0 : -1)?.focus();
+  }));
+  /** Portals are always as high, and new ones haven't been drawn yet. */
+  const heightOf = (node: GraphNode) => (node.kind === "portal" || node.kind === "exit" ? usualHeight(node) : canvas.heightOf(node.id));
+
+  const handleAdd = (kind: Addable) => {
+    const place = adding();
+    if (!place) return;
+    setAdding(undefined);
+    changeAndSelect((scene) => {
+      const { graph: added, id } = kind === "portal"
+        ? addPortal(scene, place.position, place.from, heightOf)
+        : addNode(scene, kind, place.position, place.from, usable(graph().voices)[0]?.id ?? null);
+      // The first one is where it starts.
+      return { graph: scene.nodes.length === 0 && kind !== "portal" ? { ...added, start: id } : added, ids: [id] };
+    });
     setActiveTab("inspector");
+    writeIn("first");
   };
-
-  const COPY = " (copy)";
-  const copyTitle = (title: string) => `${[...title].slice(0, MAX_LABEL_LENGTH - COPY.length).join("")}${COPY}`;
-  const handleDuplicateNode = (nodeId: string) => {
-    const original = graph().nodes.find((n) => n.id === nodeId);
-    if (!original || !canEdit()) return;
-    const id = newStoredId();
-    const copy: PassageNode = {
-      ...structuredClone(original),
-      id,
-      title: copyTitle(original.title),
-      position: { x: original.position.x + 48, y: original.position.y + 48 },
-      ...copyContents(original, id, checkNames(graph().nodes)),
-    };
-    changeNodes((nodes) => [...nodes, copy]);
-    select(copy.id);
-  };
-
-  const handleCopyNodes = (nodeIds: ReadonlyArray<string>, said = "Copied") => {
-    const ids = new Set(nodeIds);
-    const passages = graph().nodes.filter((node) => ids.has(node.id));
-    const conversationId = opened()?.info.conversationId;
-    if (passages.length === 0 || conversationId === undefined) return;
-    copiedPassages = { conversationId, passages: structuredClone(passages) };
-    showNote(passages.length === 1 ? `${said} a Passage.` : `${said} ${passages.length} Passages.`);
-  };
-
-  /** Copies, then deletes, which keeps the Entry Point and the start as deleting does. */
-  const handleCutNodes = (nodeIds: ReadonlyArray<string>) => {
+  const selectedNodes = () => { const ids = new Set(selection()); return graph().nodes.filter(({ id }) => ids.has(id)); };
+  const handleDelete = () => {
     if (!canEdit()) return;
-    handleCopyNodes(nodeIds, "Cut");
-    handleDeleteNodes(nodeIds);
+    const { line } = canvasState();
+    if (line) return handleLink(sourceOf(line), null);
+    const ids = new Set(selection().filter((id) => id !== START_ID));
+    if (ids.size === 0) return selection().length > 0 ? showNote("The start of a Conversation can’t be deleted.") : undefined;
+    change((scene) => removeNodes(scene, ids));
+    select(null);
   };
 
+  const handleTakeApart = (id: string, before?: number) =>
+    changeAndSelect((scene) => (before === undefined ? takeApart(scene, id) : cut(scene, id, [before])));
+  const handleStack = () => {
+    if (!canEdit()) return;
+    const nodes = selectedNodes();
+    if (nodes.length === 1 && nodes[0].kind === "stack") return handleTakeApart(nodes[0].id);
+    const ids = nodes.length === 1 ? runAround(graph(), nodes[0].id) : new Set(nodes.map(({ id }) => id));
+    if (stackRuns(graph(), ids).made.length === 0) return showNote("Only Passages and Effects that lead straight to each other can be stacked.");
+    changeAndSelect((scene) => { const { graph, made } = stackRuns(scene, ids); return { graph, ids: made }; });
+  };
+  const handleStackMore = (id: string, item: StackItem) => {
+    changeAndSelect((scene) => { const { graph, id: stackId } = stackMore(scene, id, item); return { graph, ids: [stackId] }; });
+    if (item.kind === "passage") writeIn("last");
+  };
+
+  /** Selected Nodes with a single way out have that go through a portal. */
+  const handlePortal = () => {
+    if (!canEdit()) return;
+    const { line } = canvasState();
+    const nodes = selectedNodes();
+    const closing = new Set(nodes.filter(({ kind }) => kind === "portal" || kind === "exit").map(({ id }) => id));
+    if (!line && closing.size > 0) return change((scene) => closePortals(scene, closing));
+    throughPortals(line ? [sourceOf(line)]
+      : selection().includes(START_ID) && nodes.length === 0 ? [{ nodeId: null, key: NEXT }]
+      : nodes.flatMap((node) => { const outlets = outletsOf(node); return outlets.length === 1 ? [{ nodeId: node.id, key: outlets[0].key }] : []; }));
+  };
+  const throughPortals = (sources: ReadonlyArray<Source>) => {
+    const through = (scene: Scene) => {
+      const ids: string[] = [];
+      const graph = sources.reduce((scene, source) => {
+        const made = linkToPortal(scene, source, heightOf);
+        if (made) ids.push(made.id);
+        return made?.graph ?? scene;
+      }, scene);
+      return { graph, ids };
+    };
+    if (through(graph()).ids.length === 0) return showNote("Select a link, or nodes with a single link out of them, to have those go through portals.");
+    changeAndSelect(through);
+  };
+
+  const insertCopies = (nodes: ReadonlyArray<GraphNode>, by: Position) => changeAndSelect((scene) => {
+    const copies = copyNodes(nodes, scene, by);
+    return { graph: { ...scene, nodes: [...scene.nodes, ...copies] }, ids: copies.map(({ id }) => id) };
+  });
+  const handleCopy = (said = "Copied") => {
+    const conversationId = opened()?.info.conversationId;
+    const chosen = new Set(selection());
+    // Cutting the last portal takes its exit with it, which pasting then needs.
+    const ids = said === "Cut" ? withPartners(graph(), chosen) : chosen;
+    const nodes = graph().nodes.filter(({ id }) => ids.has(id));
+    if (nodes.length === 0 || conversationId === undefined) return;
+    copied = { conversationId, nodes };
+    showNote(nodes.length === 1 ? `${said} a node.` : `${said} ${nodes.length} nodes.`);
+  };
+  const handleCut = () => {
+    if (!canEdit() || selectedNodes().length === 0) return;
+    handleCopy("Cut");
+    handleDelete();
+  };
   /** Copies go where the group's top left lands in free room, and keep their arrangement. */
-  const handlePasteNodes = () => {
-    const copied = copiedPassages;
+  const handlePaste = () => {
     const conversationId = opened()?.info.conversationId;
     if (!canEdit() || !copied || conversationId === undefined) return;
-    if (copied.conversationId !== conversationId) {
-      showNote("Passages copied from another Conversation can’t be pasted here.");
-      return;
-    }
-    const { passages } = copied;
-    const copyIds = new Map(passages.map((node) => [node.id, newStoredId()]));
-    const contents = copyPassagesContents(passages, copyIds, checkNames(graph().nodes));
-    const [left, top] = [Math.min(...passages.map((node) => node.position.x)), Math.min(...passages.map((node) => node.position.y))];
+    if (copied.conversationId !== conversationId) return showNote("Nodes copied from another Conversation can’t be pasted here.");
+    const { nodes } = copied;
     const room = canvas.makeRoom();
-    const pasted: PassageNode[] = passages.map((original, i) => ({
-      ...structuredClone(original),
-      id: copyIds.get(original.id)!,
-      title: copyTitle(original.title),
-      position: { x: room.x + original.position.x - left, y: room.y + original.position.y - top },
-      ...contents[i],
-    }));
-    changeNodes((nodes) => [...nodes, ...pasted]);
-    canvas.selectAll(pasted.map((node) => node.id));
+    insertCopies(nodes, { x: room.x - Math.min(...nodes.map(({ position }) => position.x)), y: room.y - Math.min(...nodes.map(({ position }) => position.y)) });
   };
 
-  const handleDeleteNodes = (nodeIds: ReadonlyArray<string>) => {
-    if (!canEdit()) return;
-    const { startNodeId, nodes } = graph();
-    const doomed = new Set(nodeIds.filter((id) => id !== startNodeId && nodes.some((node) => node.id === id)));
-    if (nodeIds.includes(startNodeId)) {
-      showNote(doomed.size > 0
-        ? "The Entry Point stays. Set another Passage as the Entry Point before deleting it."
-        : "This Passage is the Entry Point. Set another one as the Entry Point before deleting it.");
-    }
-    else if (nodeIds.includes(START_ID)) showNote("The start of a Conversation can’t be deleted.");
-    if (doomed.size === 0) return;
-    changeNodes((all) => all.filter((node) => !doomed.has(node.id)));
-    if (selection().some((id) => doomed.has(id))) select(startNodeId);
-  };
-
-  const handleSetStartNode = (nodeId: string) =>
-    session?.change((scene) => ({ ...withStartInPlace(scene), startNodeId: nodeId }));
-
-  const handleChangeOpenings = (change: (openings: ReadonlyArray<Opening>) => ReadonlyArray<Opening>) =>
-    session?.change((scene) => {
-      const openings = change(scene.openings ?? []);
-      return { ...scene, openings: openings.length > 0 ? openings : undefined };
-    });
-
-  const handleLink = (end: LinkEnd, targetId: string | null) => {
-    if (end.cardId !== START_ID) return handleUpdateNode(end.cardId, (node) => relink(node, end, targetId));
-    if (end.optionId !== OTHERWISE) {
-      return handleChangeOpenings((openings) => openings.map((opening) => (opening.id === end.optionId ? { ...opening, targetId } : opening)));
-    }
-    if (targetId !== null) handleSetStartNode(targetId);
-  };
-
-  const handleAutoLayout = () => {
-    session?.change((scene) => computeAutoLayout(scene, canvas.heightOf));
-    // Once the Passages are where they should be.
+  const handleArrange = () => {
+    change((scene) => arrange(scene, heightOf));
+    // Once the Nodes are where they should be.
     requestAnimationFrame(guard(() => perform("fitView")));
   };
 
@@ -533,15 +532,18 @@ export default function Home() {
     ...canvas.actions,
     undo: () => session?.undo(),
     redo: () => session?.redo(),
-    cancel: () => { if (!input.cancel()) setExportOpen(false); },
-    addPassage: () => { if (canEdit()) handleCreateNodeAt(canvas.makeRoom()); },
-    copyPassages: () => handleCopyNodes(selection()),
-    cutPassages: () => handleCutNodes(selection()),
-    pastePassages: () => handlePasteNodes(),
-    stackSelected: () => {},
-    portalSelected: () => {},
-    deleteSelected: () => handleDeleteNodes(selection()),
-    autoLayout: () => { if (canEdit()) handleAutoLayout(); },
+    cancel: () => {
+      if (adding()) setAdding(undefined);
+      else if (!input.cancel()) setExportOpen(false);
+    },
+    addNode: () => { if (canEdit()) startAdding({ position: canvas.makeRoom() }); },
+    copySelected: () => handleCopy(),
+    cutSelected: () => handleCut(),
+    pasteCopied: () => handlePaste(),
+    stackSelected: () => handleStack(),
+    portalSelected: () => handlePortal(),
+    deleteSelected: () => handleDelete(),
+    autoLayout: () => { if (canEdit()) handleArrange(); },
     togglePlaytest: () => {
       // On a phone, the panels may be closed.
       const visible = mobileInspectorOpen() || !window.matchMedia("(max-width: 720px)").matches;
@@ -590,14 +592,17 @@ export default function Home() {
   };
   createEffect(activeTab, (tab) => { if (tab === "playtest") void withPlaytest(() => {}); });
 
-  /** Shows the Passage that a step in the playtest led to, or that a Check comes before. */
+  /** Shows a Node on the canvas, or the Stack that it's in. */
+  const show = (id: string) => {
+    const home = plain().home(id);
+    select(home);
+    canvas.reveal(home);
+  };
+  /** Shows where a step in the playtest led. */
   const arriveAt = (next: Playthrough, { look }: OpenPlaytest) => {
     setPlaythrough(next);
-    const { asked, passage: current } = look(next, graph());
-    const passage = asked?.passage ?? current;
-    if (!passage) return;
-    select(passage.id);
-    canvas.reveal(passage.id);
+    const { nodeId } = look(next, graph());
+    if (nodeId) show(nodeId);
   };
 
   const go = (step: (playtest: Playtest["Service"]) => Effect.Effect<Playthrough>) =>
@@ -608,19 +613,20 @@ export default function Home() {
     setMobileInspectorOpen(true);
   };
 
-  const handleTestFrom = (passageId: string) => {
-    void go((playtest) => playtest.startAt(graph(), passageId));
+  const handleTestFrom = (nodeId: string) => {
+    void go((playtest) => playtest.startAt(graph(), nodeId));
     openPlaytest();
   };
 
   let decidedAt = -Infinity;
-  /** The second click of a double-click would otherwise decide something at the next Passage too. */
+  /** The second click of a double-click would otherwise decide something at the next one too. */
   const isDoubleClick = () => performance.now() - decidedAt < 300;
   const decide = (next: Playthrough, playtest: OpenPlaytest) => {
     decidedAt = performance.now();
+    const last = playing()?.signals[0]?.id ?? 0;
     arriveAt(next, playtest);
 
-    const signals = next.path.at(-1)!.emitted;
+    const signals = playtest.look(next, graph()).signals.filter(({ id }) => id > last).toReversed();
     if (signals.length > 0) {
       setEmitted(signals);
       window.clearTimeout(toastTimer);
@@ -658,6 +664,9 @@ export default function Home() {
     setExportJson(encoded);
     setExportOpen(true);
   };
+
+  const editLabel = () => (selectedNodeId() === START_ID ? "Start" : selectedNode() ? KINDS[selectedNode()!.kind].label : "Edit");
+  const panelName = () => (activeTab() === "inspector" ? editLabel() : activeTab() === "playtest" ? "Playtest" : "State");
 
   const inputsButton = (shown: string) => (
     <Button variant="ghost" size="icon-sm" class={`text-bone-200 hover:bg-ink-750 hover:text-bone-100 ${shown}`} onClick={() => setInputsOpen(true)} aria-label="Keys, clicks and gestures" title="Keys, clicks and gestures">
@@ -846,17 +855,21 @@ export default function Home() {
           <GraphCanvas
             canWrite={canEdit()}
             graph={graph()}
-            presence={presenceByPassage()}
-            playtestActive={activeTab() === "playtest"}
-            playtestNodeId={playedPassage()?.id ?? null}
-            lastStep={lastStep()}
-            diagnosticNodeIds={diagnosticNodeIds()}
+            presence={presenceByNode()}
+            problemIds={diagnosticNodeIds()}
+            playedId={activeTab() === "playtest" ? playing()?.nodeId ?? null : null}
+            playedItemId={activeTab() === "playtest" ? playing()?.line?.id ?? null : null}
+            trail={activeTab() === "playtest" ? trail() : []}
+            adding={adding()}
+            onAdd={handleAdd}
+            onCancelAdd={() => setAdding(undefined)}
             canvas={canvas}
             state={canvasState()}
             input={input}
             bindings={bindings()}
             onAction={perform}
-            onDisconnect={(end) => handleLink(end, null)}
+            onDisconnect={(source) => handleLink(source, null)}
+            onPortal={(source) => throughPortals([source])}
           />
 
           <Show when={note()}>
@@ -897,7 +910,7 @@ export default function Home() {
             onClick={() => setMobileInspectorOpen(true)}
             class="mobile-inspector-toggle"
           >
-            <SlidersHorizontal class="h-4 w-4" /> {activeTab() === "inspector" && selectedNodeId() === START_ID ? "Start" : PANEL_NAMES[activeTab()]}
+            <SlidersHorizontal class="h-4 w-4" /> {panelName()}
           </button>
         </Show>
         <Show when={mobileInspectorOpen()}>
@@ -914,7 +927,7 @@ export default function Home() {
           <TabsList aria-label="Editor panels" variant="line" class="h-12 min-h-12 w-full shrink-0 grid grid-cols-3 rounded-none border-b border-bone-300/16 bg-ink-950 p-0">
             <TabsTrigger value="inspector" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-brass-400 data-[selected]:bg-ink-900 data-[selected]:text-brass-400">
               <SlidersHorizontal class="h-3.5 w-3.5" />
-              {selectedNodeId() === START_ID ? "Start" : "Passage"}
+              {editLabel()}
             </TabsTrigger>
             <TabsTrigger value="playtest" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-vermilion-400 data-[selected]:bg-ink-900 data-[selected]:text-vermilion-400">
               <Play class="h-3.5 w-3.5" />
@@ -923,9 +936,9 @@ export default function Home() {
             <TabsTrigger value="state" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-blue-400 data-[selected]:bg-ink-900 data-[selected]:text-blue-400">
               <Database class="h-3.5 w-3.5" />
               State
-              <Show when={playthrough().signals.length > 0}>
+              <Show when={(playing()?.signals.length ?? 0) > 0}>
                 <span class="rounded-full bg-brass-500/25 px-1.5 font-mono text-sm text-brass-400">
-                  {playthrough().signals.length}
+                  {playing()?.signals.length}
                 </span>
               </Show>
             </TabsTrigger>
@@ -940,40 +953,33 @@ export default function Home() {
               onClick={() => setMobileInspectorOpen(false)}
               class="mobile-inspector-close"
             ><X class="h-4 w-4" aria-hidden="true" /></button>
-            <Show when={activeTab() === "inspector" && selectedNodeId() === START_ID}>
-              <StartPanel
-                canWrite={canEdit()}
-                graph={graph()}
-                onChangeOpenings={handleChangeOpenings}
-                onSetStartNode={handleSetStartNode}
-                onSelectNode={select}
-                presence={presence()}
-                onPlace={(place) => session?.setPlace(place)}
-              />
-            </Show>
-            <Show when={activeTab() === "inspector" && selectedNodeId() !== START_ID}>
+            <Show when={activeTab() === "inspector"}>
               <InspectorPanel
                 canWrite={canEdit()}
+                canWriteGame={canWriteGame()}
                 graph={graph()}
                 bindings={bindings()}
-                selectedNodeCount={selection().length}
                 node={selectedNode()}
-                onUpdateNode={handleUpdateNode}
-                onSetStartNode={handleSetStartNode}
-                onDuplicateNode={handleDuplicateNode}
-                onDeleteNode={(id) => handleDeleteNodes([id])}
-                canWriteGame={canWriteGame()}
+                isStart={selectedNodeId() === START_ID}
+                selectedId={selectedNodeId()}
+                selectedCount={selection().length}
+                onChange={(id, update) => change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => (node.id === id ? update(node) : node)) }))}
+                onLink={handleLink}
+                onSelect={show}
+                onPlayFrom={handleTestFrom}
+                onDuplicate={() => insertCopies(selectedNodes(), { x: 40, y: 40 })}
+                onDelete={handleDelete}
+                onRestore={(id) => {
+                  session?.restoreNode(id);
+                  select(id);
+                }}
+                onStackMore={handleStackMore}
+                onCut={handleTakeApart}
+                onClosePortal={(id) => { change((scene) => closePortals(scene, new Set([id]))); select(null); }}
                 onCreateVoice={async (voice) => defining().createVoice(voice)}
                 onUpdateVoice={async (id, change) => defining().updateVoice(id, change)}
                 onDeleteVoice={async (id) => defining().deleteVoice(id)}
                 onRestoreVoice={async (id) => defining().restoreVoice(id)}
-                selectedNodeId={selectedNodeId()}
-                onRestoreNode={(id) => {
-                  session?.restorePassage(id);
-                  select(id);
-                }}
-                onSelectNode={select}
-                onPlayFromNode={handleTestFrom}
                 presence={presence()}
                 onPlace={(place) => session?.setPlace(place)}
               />
@@ -995,13 +1001,14 @@ export default function Home() {
               }>
               {(now) => <PlaytestPanel
                 graph={graph()}
-                path={playthrough().path}
                 now={now()}
+                canGoBack={playthrough().path.length > 0}
                 onChoose={handleChoose}
                 onAnswer={handleAnswer}
                 onSetLocked={setLocked}
                 onGoBackTo={(index) => go((playtest) => playtest.goBack(index))}
-                onJump={handleTestFrom}
+                onPlayFrom={handleTestFrom}
+                onSelect={show}
                 onAction={perform}
                 bindings={bindings()}
               />}
@@ -1016,7 +1023,7 @@ export default function Home() {
                 onSetIdentifier={async (identifier) => defining().setIdentifier(identifier)}
                 graph={graph()}
                 state={playing() ?? playthrough()}
-                signals={playthrough().signals}
+                signals={playing()?.signals ?? []}
                 diagnostics={diagnostics()}
                 presence={presence()}
                 onPlace={(place) => session?.setPlace(place)}
@@ -1031,9 +1038,9 @@ export default function Home() {
                 })}
                 onSetLocked={setLocked}
                 onResetValues={() => withPlaytest(({ play }) => setPlaythrough(play((playtest) => playtest.resetValues(graph()))))}
-                onClearSignals={() => withPlaytest(({ play }) => setPlaythrough(play((playtest) => playtest.clearSignals)))}
+                onClearSignals={() => withPlaytest(({ play }) => setPlaythrough(play((playtest) => playtest.clearSignals(graph()))))}
                 onSelectNode={(id) => {
-                  select(id);
+                  show(id);
                   setActiveTab("inspector");
                 }}
               />
@@ -1043,7 +1050,7 @@ export default function Home() {
           {/* Compact footer telemetry */}
           <div class="flex shrink-0 items-center justify-between border-t border-bone-300/14 bg-ink-950/80 px-4 py-2 font-mono text-sm text-bone-400">
             <span>
-              {graph().nodes.length} passages · {usable(graph().voices).length} voices
+              {graph().nodes.length} nodes · {usable(graph().voices).length} voices
             </span>
           </div>
         </aside>

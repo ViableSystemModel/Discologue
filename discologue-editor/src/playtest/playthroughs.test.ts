@@ -1,19 +1,28 @@
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
-import { ConversationGraphSchema, StateValueSchema } from "../domain/schema";
-import { type Choice, type Playthrough, BEGINNING, toward } from "./rules";
+import { BranchSchema, CheckSchema, EffectSchema, ExportedConversationSchema, OptionsSchema, PassageSchema, PositionSchema, SequenceSchema, StateValueSchema } from "../domain/schema";
+import { type Choice, type Playthrough, beginning } from "./rules";
 import { loadRules } from "./testing";
 
 const { answer, choose, look, proceed, setLocked, setValue, startAgain, startAt } = await loadRules();
 
+/** These also say where they are on the canvas. */
+const placed = <Fields extends Schema.Struct.Fields>({ fields }: Schema.Struct<Fields>) => Schema.Struct({ ...fields, position: PositionSchema });
+
 /** What `playthroughs/README.md` describes. */
 const PlaythroughFile = Schema.Struct({
-  scene: ConversationGraphSchema,
+  scene: Schema.Struct({
+    ...ExportedConversationSchema.fields,
+    startPosition: PositionSchema,
+    nodes: Schema.Array(Schema.Union([
+      placed(PassageSchema), placed(OptionsSchema), placed(CheckSchema), placed(BranchSchema), placed(SequenceSchema), placed(EffectSchema),
+    ])),
+  }),
   playthroughs: Schema.Array(Schema.Struct({
     name: Schema.String,
     steps: Schema.Array(Schema.Struct({
-      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "proceed", "answer", "set", "lock", "unlock", "reload", "loadOld"]),
-      passage: Schema.optional(Schema.String),
+      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "proceed", "answer", "set", "lock", "unlock", "reload"]),
+      node: Schema.optional(Schema.String),
       option: Schema.optional(Schema.String),
       variable: Schema.optional(Schema.String),
       value: Schema.optional(StateValueSchema),
@@ -22,12 +31,12 @@ const PlaythroughFile = Schema.Struct({
       expect: Schema.optional(Schema.Struct({
         standing: Schema.optional(Schema.Literals(["open", "continue", "waiting", "stuck", "ended", "missing"])),
         passage: Schema.optional(Schema.NullOr(Schema.String)),
+        options: Schema.optional(Schema.NullOr(Schema.String)),
         text: Schema.optional(Schema.String),
         reachedBy: Schema.optional(Schema.Array(Schema.Struct({ check: Schema.String, succeeded: Schema.Boolean }))),
         asks: Schema.optional(Schema.NullOr(Schema.Struct({
           check: Schema.String,
-          name: Schema.String,
-          passive: Schema.Boolean,
+          code: Schema.String,
           voice: Schema.NullOr(Schema.String),
           difficulty: Schema.Number,
         }))),
@@ -37,6 +46,7 @@ const PlaythroughFile = Schema.Struct({
         values: Schema.optional(Schema.Record(Schema.String, StateValueSchema)),
         results: Schema.optional(Schema.Record(Schema.String, Schema.NullOr(Schema.Boolean))),
         checkLocks: Schema.optional(Schema.Record(Schema.String, Schema.Boolean)),
+        visits: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
         emits: Schema.optional(Schema.Array(Schema.Struct({
           name: Schema.String,
           payload: Schema.Record(Schema.String, StateValueSchema),
@@ -53,9 +63,9 @@ const files = import.meta.glob("../../../playthroughs/*.json", { eager: true, im
 
 function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refused: string } {
   switch (step.do) {
-    case "start": return BEGINNING;
-    case "startAgain": return startAgain(play, scene);
-    case "startAt": return startAt(play, scene, step.passage!);
+    case "start": return beginning(0);
+    case "startAgain": return startAgain(play, scene, 0);
+    case "startAt": return startAt(play, scene, step.node!, 0);
     case "choose": return choose(play, scene, step.option!, 0);
     case "proceed": return proceed(play, scene, 0);
     case "answer": return answer(play, scene, step.check!, step.succeeded!, 0);
@@ -64,7 +74,6 @@ function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refu
     case "unlock": return setLocked(play, scene, step.check!, false);
     // The playtest is never saved, but it does have to consist of plain data.
     case "reload": return JSON.parse(JSON.stringify(play));
-    case "loadOld": return { ...play, at: { ...toward(step.passage!), arrived: true }, results: {}, locked: [], path: [] };
   }
 }
 
@@ -75,37 +84,35 @@ for (const [path, content] of Object.entries(files)) {
   const { scene, playthroughs } = Schema.decodeUnknownSync(PlaythroughFile, { onExcessProperty: "error" })(content);
   describe(path.split("/").at(-1)!, () => {
     it.each(playthroughs)("$name", ({ steps }) => {
-      let play = BEGINNING;
+      let play = beginning(0);
+      let signals = 0;
       steps.forEach((step, index) => {
         const next = take(play, scene, step);
         const refused = "refused" in next ? next.refused : undefined;
-        const emitted = "refused" in next || !["choose", "answer"].includes(step.do) ? [] : next.path.at(-1)!.emitted;
         if (!("refused" in next)) play = next;
 
         const now = look(play, scene);
-        const ledHere = play.at.kind === "passage" && play.at.arrived ? play.at.ledHere : [];
+        if (step.do === "start") signals = 0;
+        const emitted = now.signals.filter(({ id }) => id > signals).toReversed();
+        signals = now.signals[0]?.id ?? 0;
         const expected = step.expect ?? {};
         const optionsThat = (fits: (choice: Choice) => boolean) => now.choices.filter(fits).map(({ option }) => option.id);
         const actual = {
           standing: now.standing,
-          passage: now.passageId,
-          text: now.text,
-          reachedBy: ledHere.map(({ checkId, succeeded }) => ({ check: checkId, succeeded })),
+          passage: now.line?.id ?? null,
+          text: now.line?.text,
+          options: now.options?.id ?? null,
+          reachedBy: now.ledHere.map(({ checkId, succeeded }) => ({ check: checkId, succeeded })),
           asks: now.asked
-            ? {
-              check: now.asked.check.id,
-              name: now.asked.check.name,
-              passive: now.asked.check.passive ?? false,
-              voice: now.asked.voice?.id ?? null,
-              difficulty: now.asked.check.difficulty,
-            }
+            ? { check: now.asked.check.id, code: now.asked.check.code, voice: now.asked.voice?.id ?? null, difficulty: now.asked.check.difficulty }
             : null,
-          available: optionsThat(({ availability }) => availability.passed),
-          locked: optionsThat(({ availability, hidden }) => !availability.passed && !hidden),
-          hidden: optionsThat(({ hidden }) => hidden),
+          available: optionsThat(({ isAvailable }) => isAvailable),
+          locked: optionsThat(({ isAvailable, isHidden }) => !isAvailable && !isHidden),
+          hidden: optionsThat(({ isHidden }) => isHidden),
           values: Object.fromEntries(Object.keys(expected.values ?? {}).map((id) => [id, now.values[id]])),
-          results: Object.fromEntries(Object.keys(expected.results ?? {}).map((id) => [id, play.results[id] ?? null])),
-          checkLocks: Object.fromEntries(Object.keys(expected.checkLocks ?? {}).map((id) => [id, play.locked.includes(id)])),
+          results: Object.fromEntries(Object.keys(expected.results ?? {}).map((id) => [id, now.results[id] ?? null])),
+          checkLocks: Object.fromEntries(Object.keys(expected.checkLocks ?? {}).map((id) => [id, now.locked.includes(id)])),
+          visits: Object.fromEntries(Object.keys(expected.visits ?? {}).map((id) => [id, now.visits[id] ?? 0])),
           emits: emitted.map(({ name, payload }) => ({ name, payload })),
         };
         const checked = Object.fromEntries(Object.entries(actual).filter(([field]) => field in expected));

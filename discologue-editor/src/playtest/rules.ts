@@ -1,227 +1,115 @@
 import {
-  type Alternate,
-  type ConditionExpr,
-  type ConversationGraph,
-  type Outcome,
-  type PassageNode,
-  type ResponseOption,
-  type Check,
-  type StateValue,
-  type Voice,
-  NEXT,
-  buildReferences,
-  explainUnmet,
-  voiceOf,
+  type CheckNode, type ConversationGraph, type OptionsNode, type PassageNode, type ResponseOption, type StateValue, type Voice, buildReferences, explainUnmet,
+  formatCondition, formatMutationSummary, voiceOf,
 } from "../domain/schema";
+import { type Source, type Unfolded, NEXT, labelOf, nodeIn, ordinal, unfolded } from "../domain/nodes";
 import { same } from "../editing/content";
-import type { Module, Obstacle, Seen, Step } from "./module";
+import type { Module, Obstacle, Place, Seen, Standing, State, Step, Took } from "./module";
 
 /**
  * What a playtest does with the rules for playing, which are in `discologue-rules`, so that it plays
  * like the game: it goes back, starts anywhere, follows edits, and tells the writer what happened.
  */
 
-/** Everything the rules need to know about a Conversation. */
-export type Script = Pick<ConversationGraph, "startNodeId" | "nodes" | "voices" | "stateVariables">
-  & Partial<Pick<ConversationGraph, "openings" | "deletedChecks">>;
-
-/** Values by State Variable id. */
-export type Values = Readonly<Record<string, StateValue>>;
-
-/** Whether each Check that was attempted succeeded the last time, by its id. */
-export type Results = Readonly<Record<string, boolean>>;
-
-export type CheckResult = { checkId: string; succeeded: boolean };
-
-export type Spot =
-  /** It follows how the Conversation begins when someone changes that. */
-  | { kind: "start" }
-  | Place;
-
-export type Place = Visit | { kind: "end"; skipped: ReadonlyArray<string>; wentRound: boolean };
-
-/** Being at a Passage, or on the way to it. */
-export type Visit = {
-  kind: "passage";
-  passageId: string;
-  /** Nothing is left to attempt before the game gets it. */
-  arrived: boolean;
-  /** Once it has: the Alternate that it arrived with. Null for the Passage's own text. */
-  alternate: string | null;
-  /** Until it has: the Passage that arrived before it, if one did. */
-  before: string | null;
-  /** What that one arrived with. */
-  beforeAlternate: string | null;
-  /**
-   * The Checks that led from there to here, in order. That can be an Active one, and then the
-   * own ones of Passages, of which all but the last failed.
-   */
-  ledHere: ReadonlyArray<CheckResult>;
-  /** The Passive ones of its Response Options that were attempted in this visit. */
-  tried: ReadonlyArray<CheckResult>;
-  /** Waits for the result of this one. It was chosen with its Response Option, unless it's Passive. */
-  asks: { checkId: string; chosen: boolean } | null;
-  /** The names of the Checks that kept their Passage from being shown without being attempted. */
-  skipped: ReadonlyArray<string>;
-};
-
-/** On the way to a Passage, without anything having led there. */
-export const toward = (passageId: string): Visit =>
-  ({
-    kind: "passage", passageId, arrived: false, alternate: null, before: null, beforeAlternate: null,
-    ledHere: [], tried: [], asks: null, skipped: [],
-  });
+/** Everything that's needed to play a Conversation, and to say how that goes. */
+export type Played = Pick<ConversationGraph, "start" | "startPosition" | "nodes" | "voices" | "stateVariables"> & Partial<Pick<ConversationGraph, "deletedNodes">>;
 
 export type EmittedSignal = {
   /** Counts up. */
-  id: number;
-  name: string;
-  payload: Record<string, StateValue>;
+  readonly id: number;
+  readonly name: string;
+  readonly payload: Record<string, StateValue>;
   /** In milliseconds since 1970. */
-  time: number;
-  /** What the Response Option says, or the title of the Passage that a Check came before. */
-  from: string;
+  readonly time: number;
+  /** What the Effect goes by. */
+  readonly from: string;
 };
 
-/** A choice that was made, with what was said as it was at the time. */
-export type ChoiceBeat = {
-  kind: "choice";
-  passageId: string;
-  optionId: string;
-  voiceName?: string;
-  voiceColor?: string;
-  text: string;
-  chosenText: string;
-  emitted: ReadonlyArray<EmittedSignal>;
-  before: Moment;
-};
-
-/** How a Check went, which is a step of its own, so that it can be taken back on its own. */
-export type CheckBeat = CheckResult & {
-  kind: "check";
-  passive: boolean;
-  passageId: string;
-  /** Missing for a Passage's own. */
-  optionId?: string;
-  /** What the Response Option says, or the Passage's title. */
-  from: string;
-  name: string;
-  voiceName?: string;
-  voiceColor?: string;
-  difficulty: number;
-  emitted: ReadonlyArray<EmittedSignal>;
-  before: Moment;
-};
-
-/** Going on from a Passage without a choice, once its text was shown. */
-export type ProceedBeat = {
-  kind: "proceed";
-  passageId: string;
-  /** Missing when its own Check led on, which succeeded then. */
-  optionId?: typeof NEXT;
-  succeeded?: true;
-  voiceName?: string;
-  voiceColor?: string;
-  text: string;
-  emitted: ReadonlyArray<EmittedSignal>;
-  before: Moment;
-};
-
-export type Beat = ChoiceBeat | CheckBeat | ProceedBeat;
-
-/** What a playthrough's Conversations share, and what decides what's available. */
-export type State = {
-  /** Only of State Variables that aren't at their default. May hold some that no longer fit. */
-  values: Values;
-  results: Results;
-  /**
-   * The ids of the Checks with a Check Lock. Like results, they stay when someone deletes the
-   * Check, who may restore it.
-   */
-  locked: ReadonlyArray<string>;
-};
+/** Something that happened, with what was said as it was at the time. */
+export type Entry =
+  | { readonly is: "line"; readonly nodeId: string; readonly text: string; readonly voiceName?: string; readonly voiceColor?: string }
+  /** `step` is for going back to before it. */
+  | { readonly is: "chosen"; readonly nodeId: string; readonly text: string; readonly step: number }
+  | {
+    readonly is: "checked"; readonly nodeId: string; readonly code: string; readonly voiceName?: string; readonly voiceColor?: string;
+    readonly difficulty: number; readonly succeeded: boolean; readonly step: number;
+  }
+  /** What a Node did that players never see. */
+  | { readonly is: "note"; readonly nodeId: string; readonly text: string }
+  | { readonly is: "signal"; readonly nodeId: string; readonly name: string };
 
 export type Moment = State & {
-  at: Spot;
+  readonly at: Place;
   /** Newest first. */
-  signals: ReadonlyArray<EmittedSignal>;
+  readonly signals: ReadonlyArray<EmittedSignal>;
+  readonly log: ReadonlyArray<Entry>;
+  /** The links that the last step followed. */
+  readonly trail: ReadonlyArray<Source>;
+  /**
+   * Since the Conversation began, for as long as nobody did anything that depends on how: what it began
+   * with, and where. It then follows edits to what comes first.
+   */
+  readonly opening?: Opening;
+};
+type Opening = State & Pick<Moment, "signals"> & {
+  /** What someone went to. Without it, the Conversation began from its start. */
+  readonly nodeId?: string;
+  /** What had been said last. */
+  readonly line: string | null;
+  readonly time: number;
 };
 
 export type Playthrough = Moment & {
-  /** The choices and results since the Conversation last started, or since someone went to another Passage. */
-  path: ReadonlyArray<Beat>;
+  /** What was before each step since the Conversation last began. */
+  readonly path: ReadonlyArray<Moment>;
 };
 
 const MAX_SIGNALS = 80;
+const FRESH: State = { values: {}, results: {}, locked: [], visits: {} };
+const NOWHERE: Place = { spot: { kind: "toward", target: null }, line: null, ledHere: [], passed: [] };
+
+const stateOf = ({ values, results, locked, visits }: State): State => ({ values, results, locked, visits });
+const opened = (opening: Opening): Playthrough =>
+  ({ ...stateOf(opening), signals: opening.signals, at: { ...NOWHERE, line: opening.line }, log: [], trail: [], path: [], opening });
 
 /** A new playthrough. */
-export const BEGINNING: Playthrough = { at: { kind: "start" }, values: {}, results: {}, locked: [], signals: [], path: [] };
+export const beginning = (time: number): Playthrough => opened({ ...FRESH, signals: [], line: null, time });
 
-/** Undoes a choice or a result, and all those after it. */
-export function goBack(play: Playthrough, index = play.path.length - 1): Playthrough {
-  const beat = play.path[index];
-  return beat ? { ...beat.before, path: play.path.slice(0, index) } : play;
+/** Undoes a step, and all those after it. */
+export function goBack(play: Playthrough, step = play.path.length - 1): Playthrough {
+  const before = play.path[step];
+  return before ? { ...before, path: play.path.slice(0, step) } : play;
 }
 
-/** Going back doesn't bring them back either. */
-export const clearSignals = (play: Playthrough): Playthrough => ({
-  ...play,
-  signals: [],
-  path: play.path.map((beat) => ({ ...beat, before: { ...beat.before, signals: [] } })),
-});
-
-/**
- * - `open`: waits for a choice.
- * - `continue`: another Passage comes next without a choice. This one's text is all there is to show, and
- *   the game goes on with `proceed`.
- * - `waiting`: waits for the result of a Check. Nothing can be chosen until then.
- * - `stuck`: every Response Option is unavailable. The Conversation is still paused, and what
- *   happens next is up to the game.
- * - `ended`: the last Response Option ended it, or the Passage has none and leads nowhere.
- * - `missing`: the Passage was deleted, or never existed.
- */
-export type Standing = "open" | "continue" | "waiting" | "stuck" | "ended" | "missing";
-
+/** Why a Response Option can't be chosen, or whether. */
 export type Choice = {
-  option: ResponseOption;
-  /** Whether it can be chosen, and why not. */
-  availability: { passed: boolean; reason?: string };
-  /** Set when a Check Lock is all that's in the way. */
-  lockedCheck?: Check;
+  readonly option: ResponseOption;
+  readonly isAvailable: boolean;
+  /** Why it isn't. */
+  readonly reason?: string;
+  /** What choosing it attempts. */
+  readonly check?: CheckNode;
+  /** A Check Lock is all that's in the way. */
+  readonly isLockedOnly: boolean;
   /** The player doesn't see it at all. One that's neither available nor hidden is shown as locked. */
-  hidden: boolean;
+  readonly isHidden: boolean;
 };
 
-/** A Check that needs a result. */
-export type Asked = {
-  check: Check;
-  /** Also one that's deleted. */
-  voice?: Voice;
-  /** What it belongs to. Without a Response Option, that's the Passage itself. */
-  passage: PassageNode;
-  option?: ResponseOption;
-};
-
-export type Look = {
-  standing: Standing;
-  /**
-   * Null at the end. While a Check comes before a Passage, that's still the one that arrived
-   * last, or null if there's none.
-   */
-  passageId: string | null;
-  passage?: PassageNode;
-  /** The one that the Passage has instead of its own text. */
-  alternate?: Alternate;
-  /** What the Passage says. */
-  text: string;
-  /** None while waiting. */
-  choices: ReadonlyArray<Choice>;
+export type Look = State & Pick<Moment, "log" | "trail" | "signals"> & Pick<Place, "ledHere"> & {
+  readonly standing: Standing;
+  /** What was said last. The player still sees it at Options and Checks. */
+  readonly line?: PassageNode;
+  /** What can be chosen from. It may have arrived together with the line. */
+  readonly options?: OptionsNode;
+  /** Of every Response Option, in order. */
+  readonly choices: ReadonlyArray<Choice>;
   /** Only while waiting. */
-  asked?: Asked;
-  skipped: ReadonlyArray<string>;
-  /** It ended because failure led round again. */
-  wentRound: boolean;
-} & State;
+  readonly asked?: { readonly check: CheckNode; /** Also one that's deleted. */ readonly voice?: Voice };
+  /** What to point out on the canvas. Null at the end. */
+  readonly nodeId: string | null;
+  /** It ended because it came round without a pause. */
+  readonly wentRound: boolean;
+};
 
 /** Why something isn't possible. */
 export type Refusal =
@@ -231,184 +119,197 @@ export type Refusal =
   | { refused: "waiting" }
   /** It isn't waiting for this Check, or no longer. */
   | { refused: "unasked" }
-  /** No Passage comes next without a choice. */
+  /** There's something to choose, or nothing comes next. */
   | { refused: "notContinuing" };
 
-const OBSTACLES: Record<Exclude<Obstacle, "condition">, string> = {
-  failed: "its Check failed",
-  usedUp: "its Check is Once Only, and was attempted before",
-  locked: "its Check is locked",
-};
-
-/** Null for where the Conversation begins, which the rules decide. */
-const placeOf = ({ at }: Playthrough): Place | null => (at.kind === "start" ? null : at);
-
-const passageIn = (script: Script, id: string | null) => script.nodes.find((node) => node.id === id);
+const obstacleText = (obstacle: Exclude<Obstacle, "condition">, check: CheckNode | undefined) =>
+  `${check?.code ?? "its Check"} ${obstacle === "locked" ? "is locked" : "is Once Only, and was attempted before"}`;
 
 export type Rules = ReturnType<typeof createRules>;
 
 export function createRules(module: Module["Service"]) {
-  /** How a playthrough stands, given how the Conversation is now. It has a value for every State Variable that isn't deleted. */
-  function look(play: Playthrough, script: Script): Look {
-    const seen = module.look(script, placeOf(play), play);
-    const { at, standing, passageId, alternateId, values } = seen;
-    const { results, locked } = play;
-    const state: State = { values, results, locked };
-    const passage = passageIn(script, passageId);
-    const alternate = passage?.alternates?.find(({ id }) => id === alternateId);
-    return {
-      standing,
-      passageId,
-      passage,
-      alternate,
-      text: (alternate ?? passage)?.text ?? "",
-      choices: choicesOf(seen, passage, script, state),
-      asked: askedIn(seen, script),
-      skipped: at.skipped,
-      wentRound: at.kind === "end" && at.wentRound,
-      ...state,
-    };
-  }
-
-  /** Undefined when it can't be done. */
-  function change(play: Playthrough, script: Script, step: Step): Playthrough | undefined {
-    const took = module.take(script, placeOf(play), play, step);
-    if ("refused" in took) return undefined;
-    const next = { ...play, ...took.state };
-    // For as long as it still begins the same way, it can follow edits to that.
-    const follows = play.at.kind === "start" && same(module.look(script, placeOf(play), next).at, took.at);
-    return follows ? next : { ...next, at: took.at };
-  }
-
-  function take(
-    play: Playthrough,
-    script: Script,
-    step: Step,
-    from: string,
-    now: number,
-    beat: Omit<ChoiceBeat, "emitted" | "before"> | Omit<CheckBeat, "emitted" | "before"> | Omit<ProceedBeat, "emitted" | "before">,
-  ): Playthrough {
-    const took = module.take(script, placeOf(play), play, step);
+  type Done = Exclude<Took, { refused: string }>;
+  const done = (took: Took): Done => {
     if ("refused" in took) throw new Error(`The rules refused what they said was possible: ${took.refused}`);
-    const { path, ...before } = play;
-    const lastSignal = play.signals[0]?.id ?? 0;
-    const emitted = took.emitted.map((signal, index): EmittedSignal => ({ id: lastSignal + 1 + index, ...signal, time: now, from }));
+    return took;
+  };
+
+  /** What a step that the rules took makes of a playthrough, and what there is to tell about it. */
+  function after(play: Moment, { graph }: Unfolded<Played>, { at, state, ways, emitted }: Done, first: Source | undefined, said: ReadonlyArray<Entry>, time: number): Moment {
+    const known = buildReferences(graph);
+    const log = [...play.log, ...said];
+    for (const { nodeId, outlet } of ways) {
+      const node = nodeIn(graph, nodeId);
+      const note = (text: string) => log.push({ is: "note", nodeId, text });
+      switch (node?.kind) {
+        case "check": note(`${node.code} can’t be attempted, so it goes the way of failure`); break;
+        case "branch": {
+          const met = node.cases.find(({ id }) => id === outlet);
+          note(met ? `if ${formatCondition(met.condition, known)}` : "otherwise");
+          break;
+        }
+        case "sequence": note(`${ordinal(state.visits[nodeId] ?? 1)} time`); break;
+        case "effect":
+          for (const mutation of node.mutations) note(formatMutationSummary(mutation, known));
+          for (const signal of emitted) if (signal.nodeId === nodeId) log.push({ is: "signal", nodeId, name: signal.name });
+      }
+    }
+    const line = at.spot.kind === "at" ? nodeIn(graph, at.spot.nodeId) : undefined;
+    if (line?.kind === "passage") {
+      const voice = graph.voices.find(({ id }) => id === line.voiceId);
+      log.push({ is: "line", nodeId: line.id, text: line.text, voiceName: voice?.name, voiceColor: voice?.color });
+    }
+    const last = play.signals[0]?.id ?? 0;
+    const signals = emitted.map(({ nodeId, name, payload }, index): EmittedSignal => {
+      const effect = nodeIn(graph, nodeId);
+      return { id: last + 1 + index, name, payload, time, from: effect ? labelOf(effect, graph) : "" };
+    });
     return {
-      ...took.state,
-      at: took.at,
-      signals: [...emitted.toReversed(), ...play.signals].slice(0, MAX_SIGNALS),
-      path: [...path, { ...beat, emitted, before }],
+      ...state,
+      at,
+      log,
+      signals: [...signals.toReversed(), ...play.signals].slice(0, MAX_SIGNALS),
+      trail: [...(first ? [first] : []), ...ways.map(({ nodeId, outlet }) => ({ nodeId, key: outlet }))],
     };
+  }
+
+  /** How it stands by now, if it still follows how the Conversation begins. */
+  function settled(play: Playthrough, written: Played): Playthrough {
+    const { opening } = play;
+    if (!opening) return play;
+    const script = unfolded(written);
+    const { nodeId } = opening;
+    const target = nodeId === undefined ? script.graph.start
+      : !nodeIn(script.graph, nodeId) && nodeIn(written, nodeId) ? script.entry(nodeId)
+      : nodeId;
+    const from = opened(opening);
+    if (target === null) return { ...from, at: { ...NOWHERE, spot: { kind: "end", wentRound: false } } };
+    const took = done(module.take(script.graph, from.at, opening, { do: "goTo", nodeId: target }));
+    return { ...after(from, script, took, nodeId === undefined ? { nodeId: null, key: NEXT } : undefined, [], opening.time), opening, path: [] };
+  }
+
+  /** How a playthrough stands, given how the Conversation is now. It has a value for every State Variable that isn't deleted. */
+  function look(unsettled: Playthrough, written: Played): Look {
+    const play = settled(unsettled, written);
+    const { graph, home } = unfolded(written);
+    const seen = module.look(graph, play.at, play);
+    const { results, locked, visits, log, trail, signals, at } = play;
+    const state: State = { values: seen.values, results, locked, visits };
+    const [line, options, check] = [seen.lineId, seen.optionsId, seen.askedId].map((id) => nodeIn(graph, id));
+    const nodeId = options?.id ?? (at.spot.kind === "at" ? at.spot.nodeId : null);
+    // Options that come with a line were reached from it.
+    const isWithLine = options && at.spot.kind === "at" && at.spot.nodeId === line?.id;
+    return {
+      ...state, log, signals,
+      trail: isWithLine ? [...trail, { nodeId: line!.id, key: NEXT }] : trail,
+      ledHere: at.ledHere,
+      standing: seen.standing,
+      line: line?.kind === "passage" ? line : undefined,
+      options: options?.kind === "options" ? options : undefined,
+      choices: options?.kind === "options" ? choicesOf(seen, options, graph, state) : [],
+      asked: check?.kind === "check" ? { check, voice: voiceOf(check, graph.voices) } : undefined,
+      nodeId: nodeId && home(nodeId),
+      wentRound: at.spot.kind === "end" && at.spot.wentRound,
+    };
+  }
+
+  function choicesOf({ choices }: Seen, { options }: OptionsNode, graph: Unfolded<Played>["graph"], state: State): Choice[] {
+    const known = buildReferences(graph);
+    return choices.map(({ obstacle, verdict, hidden, checkId }, index) => {
+      const option = options[index];
+      const attempted = nodeIn(graph, checkId);
+      const check = attempted?.kind === "check" ? attempted : undefined;
+      const reason = obstacle === "condition" ? explainUnmet(option.condition!, verdict!, state, known) : obstacle ? obstacleText(obstacle, check) : undefined;
+      return { option, check, reason, isAvailable: !obstacle, isLockedOnly: obstacle === "locked", isHidden: hidden };
+    });
+  }
+
+  /** Changes what's remembered, without going anywhere. Undefined when it can't be done. */
+  function change(unsettled: Playthrough, written: Played, step: Step): Playthrough | undefined {
+    const play = settled(unsettled, written);
+    const { graph } = unfolded(written);
+    const took = module.take(graph, play.at, play, step);
+    if ("refused" in took) return undefined;
+    const next = { ...play, ...took.state, opening: undefined };
+    if (!play.opening) return next;
+    // For as long as it still begins the same way, it can follow edits to that.
+    const again = done(module.take(graph, NOWHERE, play.opening, step));
+    const following = settled(opened({ ...play.opening, ...again.state }), written);
+    return same(following.at, next.at) && same(stateOf(following), stateOf(next)) ? following : next;
+  }
+
+  function take(play: Playthrough, written: Played, step: Step, first: Source, said: ReadonlyArray<Entry>, time: number): Playthrough {
+    const script = unfolded(written);
+    const took = done(module.take(script.graph, play.at, play, step));
+    const { path, ...before } = play;
+    return { ...after(play, script, took, first, said, time), path: [...path, before] };
   }
 
   return {
     look,
 
     /** The Conversation again in the same playthrough, as when the player comes back to it. */
-    startAgain: (play: Playthrough, script: Script): Playthrough =>
-      ({ ...play, ...change(play, script, { do: "start" }), at: { kind: "start" }, path: [] }),
-
-    /** Goes straight to a Passage, as if everything so far led to it. */
-    startAt: (play: Playthrough, script: Script, passageId: string): Playthrough =>
-      ({ ...play, ...change(play, script, { do: "goTo", passageId }), path: [] }),
-
-    /** Undefined when the State Variable can't have this value. */
-    setValue: (play: Playthrough, script: Script, variableId: string, value: StateValue) =>
-      change(play, script, { do: "set", variableId, value }),
-
-    /** Gives a Check a Check Lock, or takes it away. */
-    setLocked: (play: Playthrough, script: Script, checkId: string, locked: boolean): Playthrough =>
-      change(play, script, { do: "setLocked", checkId, locked }) ?? play,
-
-    /** Puts every value back at its default, and forgets the results and Check Locks, without going anywhere. */
-    resetValues: (play: Playthrough, script: Script): Playthrough => change(play, script, { do: "reset" }) ?? play,
-
-    /**
-     * Selects a Response Option of the current Passage. With an Active Check, the Conversation then
-     * waits.
-     */
-    choose(play: Playthrough, script: Script, optionId: string, now: number): Playthrough | Refusal {
-      const { standing, passage, text, choices } = look(play, script);
-      if (standing === "waiting") return { refused: "waiting" };
-      const choice = choices.find(({ option }) => option.id === optionId);
-      if (!passage || !choice) return { refused: "absent" };
-      const { option, availability } = choice;
-      if (!availability.passed) return { refused: "unavailable", reason: availability.reason ?? "" };
-
-      const voice = script.voices.find((each) => each.id === passage.voiceId);
-      return take(play, script, { do: "choose", optionId }, option.text, now, {
-        kind: "choice",
-        passageId: passage.id,
-        optionId,
-        voiceName: voice?.name,
-        voiceColor: voice?.color,
-        text,
-        chosenText: option.text,
-      });
+    startAgain(unsettled: Playthrough, written: Played, time: number): Playthrough {
+      const play = settled(unsettled, written);
+      const { graph } = unfolded(written);
+      // Only for what comes with that, such as Auto-reset, as it's settled later.
+      const { state } = done(module.take({ ...graph, start: null }, play.at, play, { do: "start" }));
+      return opened({ ...state, signals: play.signals, line: null, time });
     },
 
-    /** Goes on to the Passage that comes next without a choice. */
-    proceed(play: Playthrough, script: Script, now: number): Playthrough | Refusal {
-      const { standing, passage, text } = look(play, script);
-      if (standing === "waiting") return { refused: "waiting" };
-      if (standing !== "continue" || !passage) return { refused: "notContinuing" };
+    /** Goes straight to a Node, as if everything so far led to it. */
+    startAt(unsettled: Playthrough, written: Played, nodeId: string, time: number): Playthrough {
+      const play = settled(unsettled, written);
+      return opened({ ...stateOf(play), signals: play.signals, line: play.at.line, nodeId, time });
+    },
 
-      const voice = script.voices.find((each) => each.id === passage.voiceId);
-      return take(play, script, { do: "proceed" }, passage.title, now, {
-        kind: "proceed",
-        passageId: passage.id,
-        ...(passage.check?.successTargetId ? { succeeded: true } : { optionId: NEXT }),
-        voiceName: voice?.name,
-        voiceColor: voice?.color,
-        text,
-      });
+    /** Undefined when the State Variable can't have this value. */
+    setValue: (play: Playthrough, written: Played, variableId: string, value: StateValue) =>
+      change(play, written, { do: "set", variableId, value }),
+
+    /** Gives a Check a Check Lock, or takes it away. */
+    setLocked: (play: Playthrough, written: Played, checkId: string, locked: boolean): Playthrough =>
+      change(play, written, { do: "setLocked", checkId, locked }) ?? play,
+
+    /** Puts every value back at its default, and forgets everything about Checks and Sequences, without going anywhere. */
+    resetValues: (play: Playthrough, written: Played): Playthrough => change(play, written, { do: "reset" }) ?? play,
+
+    /** Going back doesn't bring them back either. */
+    clearSignals(unsettled: Playthrough, written: Played): Playthrough {
+      const play = settled(unsettled, written);
+      const cleared = (moment: Moment): Moment => ({ ...moment, signals: [], opening: moment.signals.length > 0 ? undefined : moment.opening });
+      return { ...cleared(play), path: play.path.map(cleared) };
+    },
+
+    /** Selects a Response Option. When it leads to a Check, the Conversation then waits. */
+    choose(unsettled: Playthrough, written: Played, optionId: string, time: number): Playthrough | Refusal {
+      const play = settled(unsettled, written);
+      const { standing, options, choices } = look(play, written);
+      if (standing === "waiting") return { refused: "waiting" };
+      const choice = choices.find(({ option }) => option.id === optionId);
+      if (!options || !choice) return { refused: "absent" };
+      if (!choice.isAvailable) return { refused: "unavailable", reason: choice.reason ?? "" };
+      const said: Entry = { is: "chosen", nodeId: options.id, text: choice.option.text, step: play.path.length };
+      return take(play, written, { do: "choose", optionId }, { nodeId: options.id, key: optionId }, [said], time);
+    },
+
+    /** Goes on from a line that has nothing to choose. */
+    proceed(unsettled: Playthrough, written: Played, time: number): Playthrough | Refusal {
+      const play = settled(unsettled, written);
+      const { standing, line } = look(play, written);
+      if (standing === "waiting") return { refused: "waiting" };
+      if (standing !== "continue" || !line) return { refused: "notContinuing" };
+      return take(play, written, { do: "proceed" }, { nodeId: line.id, key: NEXT }, [], time);
     },
 
     /** Says how the Check went that the Conversation waits for. */
-    answer(play: Playthrough, script: Script, checkId: string, succeeded: boolean, now: number): Playthrough | Refusal {
-      const { asked } = look(play, script);
+    answer(unsettled: Playthrough, written: Played, checkId: string, succeeded: boolean, time: number): Playthrough | Refusal {
+      const play = settled(unsettled, written);
+      const { asked } = look(play, written);
       if (asked?.check.id !== checkId) return { refused: "unasked" };
-
-      const { check, voice, passage, option } = asked;
-      const from = option ? option.text : passage.title;
-      return take(play, script, { do: "answer", checkId, succeeded }, from, now, {
-        checkId,
-        succeeded,
-        kind: "check",
-        passive: check.passive === true,
-        from,
-        passageId: passage.id,
-        optionId: option?.id,
-        name: check.name,
-        voiceName: voice?.name,
-        voiceColor: voice?.color,
-        difficulty: check.difficulty,
-      });
+      const { check: { code, difficulty }, voice } = asked;
+      const said: Entry = { is: "checked", nodeId: checkId, code, difficulty, voiceName: voice?.name, voiceColor: voice?.color, succeeded, step: play.path.length };
+      return take(play, written, { do: "answer", checkId, succeeded }, { nodeId: checkId, key: succeeded ? "success" : "failure" }, [said], time);
     },
   };
-}
-
-function choicesOf({ choices }: Seen, passage: PassageNode | undefined, script: Script, state: State): Choice[] {
-  if (!passage || choices.length === 0) return [];
-  const known = buildReferences(script);
-  return choices.map(({ obstacle, verdict, hidden }, index) => {
-    const option = passage.options[index];
-    const reason = obstacle === "condition"
-      ? explainUnmet(option.condition as ConditionExpr, verdict!, state, known)
-      : obstacle ? OBSTACLES[obstacle] : undefined;
-    return {
-      option,
-      availability: { passed: !obstacle, reason },
-      lockedCheck: obstacle === "locked" ? option.check : undefined,
-      hidden,
-    };
-  });
-}
-
-function askedIn({ asked }: Seen, script: Script): Asked | undefined {
-  if (!asked) return undefined;
-  const passage = passageIn(script, asked.passageId)!;
-  const option = passage.options.find(({ id }) => id === asked.optionId);
-  const check = (option ?? passage).check!;
-  return { check, voice: voiceOf(check, script.voices), passage, option };
 }

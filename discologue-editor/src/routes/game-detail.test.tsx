@@ -8,6 +8,7 @@ import { type connectWorkspace, EMPTY_WORKSPACE, type Unreleased, type Workspace
 import type { SharedDefinitions } from "~/domain/releases";
 import type { ConversationGraph } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
+import { passage } from "~/domain/testing";
 import type { MyGame, MyGameRelease, MyTeam, MyTeamMember, MyTeamRelease } from "~/spacetime_bindings/types";
 import GameDetailPage from "./game-detail";
 
@@ -60,8 +61,8 @@ const gameRelease = (number: number, change: Partial<MyGameRelease> = {}): MyGam
 });
 const game = (change: Partial<MyGame> = {}): MyGame => ({ gameId: 1n, name: "Harbor Lights", owned: false, ...change });
 const graph: ConversationGraph = {
-  ...EMPTY_GRAPH, id: "9", title: "Dockside", startNodeId: "1",
-  nodes: [{ id: "1", title: "Pier", voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [] }],
+  ...EMPTY_GRAPH, id: "9", title: "Dockside", start: "1",
+  nodes: [passage("1", null, { name: "Pier", voiceId: "7" })],
 };
 
 let stop = () => {};
@@ -176,12 +177,12 @@ it("suggests the newest Team Releases, flags what no longer fits, and says which
 
 it("releases the only Team as it is now along with the Game", async () => {
   data = { ...data, games: [game({ owned: true })], teams: [team({ canRelease: true })], releases: [teamRelease(1n, 1)] };
-  unreleased = [{ graph: { ...graph, nodes: [{ ...graph.nodes[0], voiceId: null }] }, sinceLastRelease: "Changed" }];
+  unreleased = [{ graph: { ...graph, nodes: [passage("1", null, { name: "Pier" })] }, sinceLastRelease: "Changed" }];
   reducers.makeGameRelease.mockRejectedValueOnce(new Error("Not today."));
   await load();
   press("Make a Game Release…");
   await shows("Changed: Dockside");
-  await shows('Passage "Pier" has no Voice.');
+  await shows('Passage “Pier” has no Voice.');
   expect(choice("Writers")!.value).toBe("now");
   expect(text()).toContain("will be able to read what Writers has now");
   press("Make Game Release 1");

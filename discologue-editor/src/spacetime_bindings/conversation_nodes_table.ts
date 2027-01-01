@@ -10,28 +10,26 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 import {
-  StateMutation,
-  Signal,
+  Position,
   UserEditEvent,
-  Condition,
+  StackPlace,
+  NodeContent,
 } from "./types";
 
 
 export default __t.row({
-  passageOptionId: __t.u64().name("passage_option_id"),
-  passageId: __t.u64().name("passage_id"),
-  place: __t.f64(),
-  get condition() {
-    return __t.option(Condition);
+  nodeId: __t.u64().name("node_id"),
+  conversationId: __t.u64().name("conversation_id"),
+  name: __t.string(),
+  get position() {
+    return Position;
   },
-  get mutations() {
-    return __t.array(StateMutation);
+  get within() {
+    return __t.option(StackPlace);
   },
-  get signals() {
-    return __t.array(Signal);
+  get content() {
+    return NodeContent;
   },
-  toneTag: __t.option(__t.string()).name("tone_tag"),
-  targetPassageId: __t.option(__t.u64()).name("target_passage_id"),
   get created() {
     return UserEditEvent;
   },
@@ -41,5 +39,4 @@ export default __t.row({
   get deleted() {
     return __t.option(UserEditEvent);
   },
-  hideWhenUnmet: __t.bool().name("hide_when_unmet"),
 });

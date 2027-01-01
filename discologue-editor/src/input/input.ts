@@ -7,12 +7,8 @@ export type Point = { x: number; y: number };
 export type Target = {
   on: Where;
   cardId?: string;
-  optionId?: string;
-  /**
-   * Whether it's where failure of a Check leads, and not the option itself. Without an option,
-   * that's the Passage's own Check.
-   */
-  failure?: boolean;
+  /** Which of the card's outlets, when it's on a dot or a link. */
+  key?: string;
 };
 
 /** One moment of an action being performed. Points are measured from the canvas's corner. */
@@ -105,7 +101,7 @@ export function createHands<Meaning extends string>(
     if (!press) return;
     clearTimeout(longPress);
     press.phase = "dragging";
-    // Only for pulling, so that tapping the edge of a Passage still selects it.
+    // Only for pulling, so that tapping the edge of a card still selects it.
     const pulled = what === "TouchDrag" && press.nearDot ? find(press.held, what, "dot") : undefined;
     if (pulled) press.on = press.nearDot!;
     press.action = pulled ?? find(press.held, what, press.on.on);

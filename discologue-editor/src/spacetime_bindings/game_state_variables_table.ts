@@ -10,8 +10,8 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 import {
-  StateValue,
   UserEditEvent,
+  StateValue,
   StateVariableType,
   StateVariableOwner,
 } from "./types";

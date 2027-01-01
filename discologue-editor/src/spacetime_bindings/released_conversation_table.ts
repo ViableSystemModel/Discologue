@@ -10,10 +10,8 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 import {
-  CheckCopy,
   ConversationCopy,
-  PassageCopy,
-  PassageOptionCopy,
+  NodeCopy,
   StateVariableCopy,
 } from "./types";
 
@@ -22,14 +20,8 @@ export default __t.row({
   get conversation() {
     return ConversationCopy;
   },
-  get passages() {
-    return __t.array(PassageCopy);
-  },
-  get options() {
-    return __t.array(PassageOptionCopy);
-  },
-  get checks() {
-    return __t.array(CheckCopy);
+  get nodes() {
+    return __t.array(NodeCopy);
   },
   get stateVariables() {
     return __t.array(StateVariableCopy).name("state_variables");

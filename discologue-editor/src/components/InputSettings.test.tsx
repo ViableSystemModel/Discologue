@@ -89,7 +89,7 @@ it("lets people with only a keyboard out, also where Escape can be recorded", as
   expect(heard()).toBeUndefined();
 
   // These take no keys, so Escape is just the way out.
-  await press("Add a way to do Move Passages");
+  await press("Add a way to do Move Nodes, or put one into another");
   type("Escape");
   expect(heard()).toBeUndefined();
   expect(open()).toBe(true);
@@ -108,10 +108,10 @@ it("doesn't let the last input go, and says why", async () => {
 
 it("records what's done with a mouse, only there or anywhere", async () => {
   await press("Add a way to do Fit everything in view");
-  const passage = pad().querySelector("[data-node-id]")!;
+  const node = pad().querySelector("[data-node-id]")!;
   expect(useIt().disabled).toBe(true);
-  click(passage, { button: 1 });
-  expect(heard()).toContain("middle-click on a Passage");
+  click(node, { button: 1 });
+  expect(heard()).toContain("middle-click on a Node");
   const [there, anywhere] = dialog().querySelectorAll<HTMLInputElement>("[type=radio]");
   expect(there!.checked).toBe(true);
   anywhere!.click();
@@ -125,8 +125,8 @@ it("records what's done with a mouse, only there or anywhere", async () => {
   await press("Use it");
   expect(choices().fitView).toContain("RightClick@card");
 
-  // This always needs a Passage.
-  await press("Add a way to do Zoom to a Passage");
+  // This always needs a Node.
+  await press("Add a way to do Zoom to a Node");
   click(pad().querySelector("[data-node-id]")!, { button: 1, clientX: 90 });
   expect(heard()).toContain("middle-click");
   expect(dialog().querySelector("[type=radio]")).toBeNull();

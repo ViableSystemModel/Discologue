@@ -17,150 +17,39 @@ export const Access = __t.enum("Access", {
 });
 export type Access = __Infer<typeof Access>;
 
-// The tagged union or sum type for the algebraic type `AlternateChange`.
-export const AlternateChange = __t.enum("AlternateChange", {
-  Create: __t.u64(),
-  Delete: __t.unit(),
-  Restore: __t.unit(),
-  Place: __t.f64(),
-  get Condition() {
-    return __t.option(Condition);
-  },
-  Text: __t.byteArray(),
+// The tagged union or sum type for the algebraic type `AfterLast`.
+export const AfterLast = __t.enum("AfterLast", {
+  Stay: __t.unit(),
+  Loop: __t.unit(),
 });
-export type AlternateChange = __Infer<typeof AlternateChange>;
+export type AfterLast = __Infer<typeof AfterLast>;
 
-export const AlternateCopy = __t.object("AlternateCopy", {
-  passageAlternateId: __t.u64(),
+export const BranchCase = __t.object("BranchCase", {
+  id: __t.u64(),
   get condition() {
     return __t.option(Condition);
   },
-  text: __t.string(),
-  damaged: __t.bool(),
+  next: __t.option(__t.u64()),
 });
-export type AlternateCopy = __Infer<typeof AlternateCopy>;
+export type BranchCase = __Infer<typeof BranchCase>;
 
-export const AlternateEdit = __t.object("AlternateEdit", {
-  passageAlternateId: __t.u64(),
-  get change() {
-    return AlternateChange;
+export const BranchNode = __t.object("BranchNode", {
+  get cases() {
+    return __t.array(BranchCase);
   },
+  otherwise: __t.option(__t.u64()),
 });
-export type AlternateEdit = __Infer<typeof AlternateEdit>;
+export type BranchNode = __Infer<typeof BranchNode>;
 
-export const Check = __t.object("Check", {
-  checkId: __t.u64(),
-  passageId: __t.u64(),
-  passageOptionId: __t.option(__t.u64()),
-  name: __t.string(),
+export const CheckNode = __t.object("CheckNode", {
+  code: __t.string(),
   voiceId: __t.option(__t.u64()),
-  passive: __t.bool(),
-  onceOnly: __t.bool(),
   difficulty: __t.f64(),
-  get successMutations() {
-    return __t.array(StateMutation);
-  },
-  get successSignals() {
-    return __t.array(Signal);
-  },
-  get failureMutations() {
-    return __t.array(StateMutation);
-  },
-  get failureSignals() {
-    return __t.array(Signal);
-  },
-  get failureTarget() {
-    return FailureTarget;
-  },
-  get created() {
-    return UserEditEvent;
-  },
-  get updated() {
-    return __t.option(UserEditEvent);
-  },
-  get deleted() {
-    return __t.option(UserEditEvent);
-  },
-  replacedBy: __t.option(__t.u64()),
-  successTarget: __t.option(__t.u64()),
-});
-export type Check = __Infer<typeof Check>;
-
-// The tagged union or sum type for the algebraic type `CheckChange`.
-export const CheckChange = __t.enum("CheckChange", {
-  get Create() {
-    return CheckOwner;
-  },
-  Delete: __t.unit(),
-  Restore: __t.unit(),
-  Name: __t.string(),
-  Voice: __t.option(__t.u64()),
-  Difficulty: __t.f64(),
-  get SuccessMutations() {
-    return __t.array(StateMutation);
-  },
-  get SuccessSignals() {
-    return __t.array(Signal);
-  },
-  get FailureMutations() {
-    return __t.array(StateMutation);
-  },
-  get FailureSignals() {
-    return __t.array(Signal);
-  },
-  get FailureTarget() {
-    return FailureTarget;
-  },
-  SuccessTarget: __t.option(__t.u64()),
-  Passive: __t.bool(),
-  OnceOnly: __t.bool(),
-});
-export type CheckChange = __Infer<typeof CheckChange>;
-
-export const CheckCopy = __t.object("CheckCopy", {
-  checkCopyId: __t.u64(),
-  conversationCopyId: __t.u64(),
-  checkId: __t.u64(),
-  passageId: __t.u64(),
-  passageOptionId: __t.option(__t.u64()),
-  name: __t.string(),
-  voiceId: __t.option(__t.u64()),
-  passive: __t.bool(),
   onceOnly: __t.bool(),
-  difficulty: __t.f64(),
-  get successMutations() {
-    return __t.array(StateMutation);
-  },
-  get successSignals() {
-    return __t.array(Signal);
-  },
-  get failureMutations() {
-    return __t.array(StateMutation);
-  },
-  get failureSignals() {
-    return __t.array(Signal);
-  },
-  get failureTarget() {
-    return FailureTarget;
-  },
-  successTarget: __t.option(__t.u64()),
+  success: __t.option(__t.u64()),
+  failure: __t.option(__t.u64()),
 });
-export type CheckCopy = __Infer<typeof CheckCopy>;
-
-export const CheckEdit = __t.object("CheckEdit", {
-  checkId: __t.u64(),
-  get change() {
-    return CheckChange;
-  },
-});
-export type CheckEdit = __Infer<typeof CheckEdit>;
-
-// The tagged union or sum type for the algebraic type `CheckOwner`.
-export const CheckOwner = __t.enum("CheckOwner", {
-  Passage: __t.u64(),
-  ResponseOption: __t.u64(),
-});
-export type CheckOwner = __Infer<typeof CheckOwner>;
+export type CheckNode = __Infer<typeof CheckNode>;
 
 // The tagged union or sum type for the algebraic type `CheckResult`.
 export const CheckResult = __t.enum("CheckResult", {
@@ -250,7 +139,10 @@ export const Conversation = __t.object("Conversation", {
   teamId: __t.u64(),
   name: __t.string(),
   identifier: __t.string(),
-  entryPoint: __t.u64(),
+  start: __t.option(__t.u64()),
+  get startPosition() {
+    return Position;
+  },
   get created() {
     return UserEditEvent;
   },
@@ -263,12 +155,6 @@ export const Conversation = __t.object("Conversation", {
   get identified() {
     return __t.option(UserEditEvent);
   },
-  get openings() {
-    return __t.option(__t.array(Opening));
-  },
-  get startPosition() {
-    return __t.option(Position);
-  },
 });
 export type Conversation = __Infer<typeof Conversation>;
 
@@ -276,14 +162,8 @@ export const ConversationContent = __t.object("ConversationContent", {
   get conversation() {
     return ConversationCopy;
   },
-  get passages() {
-    return __t.array(PassageCopy);
-  },
-  get options() {
-    return __t.array(PassageOptionCopy);
-  },
-  get checks() {
-    return __t.array(CheckCopy);
+  get nodes() {
+    return __t.array(NodeCopy);
   },
   get stateVariables() {
     return __t.array(StateVariableCopy);
@@ -297,11 +177,11 @@ export const ConversationCopy = __t.object("ConversationCopy", {
   teamId: __t.u64(),
   name: __t.string(),
   identifier: __t.string(),
-  entryPoint: __t.u64(),
-  changedAt: __t.timestamp(),
-  get openings() {
-    return __t.option(__t.array(Opening));
+  start: __t.option(__t.u64()),
+  get startPosition() {
+    return Position;
   },
+  changedAt: __t.timestamp(),
 });
 export type ConversationCopy = __Infer<typeof ConversationCopy>;
 
@@ -351,35 +231,35 @@ export type ConversationVoice = __Infer<typeof ConversationVoice>;
 // The tagged union or sum type for the algebraic type `Edit`.
 export const Edit = __t.enum("Edit", {
   Rename: __t.string(),
-  SetEntryPoint: __t.u64(),
-  get Passage() {
-    return PassageEdit;
+  SetStart: __t.option(__t.u64()),
+  get SetStartPosition() {
+    return Position;
+  },
+  get Node() {
+    return NodeEdit;
   },
   get ResponseOption() {
     return ResponseOptionEdit;
   },
-  get Check() {
-    return CheckEdit;
-  },
-  get SetOpenings() {
-    return __t.array(Opening);
-  },
-  get SetStartPosition() {
-    return __t.option(Position);
-  },
-  get Alternate() {
-    return AlternateEdit;
-  },
 });
 export type Edit = __Infer<typeof Edit>;
 
-// The tagged union or sum type for the algebraic type `FailureTarget`.
-export const FailureTarget = __t.enum("FailureTarget", {
-  Unchosen: __t.unit(),
-  End: __t.unit(),
-  Passage: __t.u64(),
+export const EffectNode = __t.object("EffectNode", {
+  get mutations() {
+    return __t.array(StateMutation);
+  },
+  get signals() {
+    return __t.array(Signal);
+  },
+  next: __t.option(__t.u64()),
 });
-export type FailureTarget = __Infer<typeof FailureTarget>;
+export type EffectNode = __Infer<typeof EffectNode>;
+
+export const ExitNode = __t.object("ExitNode", {
+  color: __t.u32(),
+  next: __t.option(__t.u64()),
+});
+export type ExitNode = __Infer<typeof ExitNode>;
 
 export const Game = __t.object("Game", {
   gameId: __t.u64(),
@@ -465,12 +345,9 @@ export const MyConversation = __t.object("MyConversation", {
   teamId: __t.u64(),
   name: __t.string(),
   identifier: __t.string(),
-  entryPoint: __t.u64(),
-  get openings() {
-    return __t.array(Opening);
-  },
+  start: __t.option(__t.u64()),
   get startPosition() {
-    return __t.option(Position);
+    return Position;
   },
   userId: __t.u64(),
   get access() {
@@ -568,41 +445,31 @@ export const MyTeamRelease = __t.object("MyTeamRelease", {
 });
 export type MyTeamRelease = __Infer<typeof MyTeamRelease>;
 
-export const Opening = __t.object("Opening", {
-  id: __t.string(),
-  get condition() {
-    return __t.option(Condition);
+export const NewNode = __t.object("NewNode", {
+  get position() {
+    return Position;
   },
-  targetPassageId: __t.option(__t.u64()),
+  get within() {
+    return __t.option(StackPlace);
+  },
+  get content() {
+    return NodeContent;
+  },
 });
-export type Opening = __Infer<typeof Opening>;
+export type NewNode = __Infer<typeof NewNode>;
 
-export const Passage = __t.object("Passage", {
-  passageId: __t.u64(),
+export const Node = __t.object("Node", {
+  nodeId: __t.u64(),
   conversationId: __t.u64(),
-  title: __t.string(),
-  voiceId: __t.option(__t.u64()),
-  positionX: __t.f64(),
-  positionY: __t.f64(),
-  get created() {
-    return UserEditEvent;
+  name: __t.string(),
+  get position() {
+    return Position;
   },
-  get updated() {
-    return __t.option(UserEditEvent);
+  get within() {
+    return __t.option(StackPlace);
   },
-  get deleted() {
-    return __t.option(UserEditEvent);
-  },
-  targetPassageId: __t.option(__t.u64()),
-});
-export type Passage = __Infer<typeof Passage>;
-
-export const PassageAlternate = __t.object("PassageAlternate", {
-  passageAlternateId: __t.u64(),
-  passageId: __t.u64(),
-  place: __t.f64(),
-  get condition() {
-    return __t.option(Condition);
+  get content() {
+    return NodeContent;
   },
   get created() {
     return UserEditEvent;
@@ -614,120 +481,141 @@ export const PassageAlternate = __t.object("PassageAlternate", {
     return __t.option(UserEditEvent);
   },
 });
-export type PassageAlternate = __Infer<typeof PassageAlternate>;
+export type Node = __Infer<typeof Node>;
 
-// The tagged union or sum type for the algebraic type `PassageChange`.
-export const PassageChange = __t.enum("PassageChange", {
-  Create: __t.unit(),
+// The tagged union or sum type for the algebraic type `NodeChange`.
+export const NodeChange = __t.enum("NodeChange", {
+  get Create() {
+    return NewNode;
+  },
   Delete: __t.unit(),
   Restore: __t.unit(),
-  Title: __t.string(),
-  Voice: __t.option(__t.u64()),
+  Name: __t.string(),
   get Position() {
     return Position;
   },
+  get Within() {
+    return __t.option(StackPlace);
+  },
+  get Link() {
+    return NodeLink;
+  },
+  Exit: __t.u64(),
+  Voice: __t.option(__t.u64()),
   Text: __t.byteArray(),
-  Target: __t.option(__t.u64()),
+  Code: __t.string(),
+  Difficulty: __t.f64(),
+  OnceOnly: __t.bool(),
+  get Cases() {
+    return __t.array(BranchCase);
+  },
+  get Turns() {
+    return __t.array(SequenceTurn);
+  },
+  get AfterLast() {
+    return AfterLast;
+  },
+  get Mutations() {
+    return __t.array(StateMutation);
+  },
+  get Signals() {
+    return __t.array(Signal);
+  },
 });
-export type PassageChange = __Infer<typeof PassageChange>;
+export type NodeChange = __Infer<typeof NodeChange>;
 
-export const PassageCopy = __t.object("PassageCopy", {
-  passageCopyId: __t.u64(),
+// The tagged union or sum type for the algebraic type `NodeContent`.
+export const NodeContent = __t.enum("NodeContent", {
+  get Passage() {
+    return PassageNode;
+  },
+  Options: __t.unit(),
+  get Check() {
+    return CheckNode;
+  },
+  get Branch() {
+    return BranchNode;
+  },
+  get Sequence() {
+    return SequenceNode;
+  },
+  get Effect() {
+    return EffectNode;
+  },
+  get Stack() {
+    return StackNode;
+  },
+  get Portal() {
+    return PortalNode;
+  },
+  get Exit() {
+    return ExitNode;
+  },
+});
+export type NodeContent = __Infer<typeof NodeContent>;
+
+export const NodeCopy = __t.object("NodeCopy", {
+  nodeCopyId: __t.u64(),
   conversationCopyId: __t.u64(),
-  passageId: __t.u64(),
-  title: __t.string(),
-  voiceId: __t.option(__t.u64()),
-  positionX: __t.f64(),
-  positionY: __t.f64(),
+  nodeId: __t.u64(),
+  name: __t.string(),
+  get position() {
+    return Position;
+  },
+  get within() {
+    return __t.option(StackPlace);
+  },
+  get content() {
+    return NodeContent;
+  },
+  get options() {
+    return __t.array(ResponseOptionCopy);
+  },
+  text: __t.string(),
+  damaged: __t.bool(),
   createdAt: __t.timestamp(),
-  text: __t.string(),
-  damaged: __t.bool(),
-  get alternates() {
-    return __t.option(__t.array(AlternateCopy));
-  },
-  targetPassageId: __t.option(__t.u64()),
 });
-export type PassageCopy = __Infer<typeof PassageCopy>;
+export type NodeCopy = __Infer<typeof NodeCopy>;
 
-export const PassageEdit = __t.object("PassageEdit", {
-  passageId: __t.u64(),
+export const NodeEdit = __t.object("NodeEdit", {
+  nodeId: __t.u64(),
   get change() {
-    return PassageChange;
+    return NodeChange;
   },
 });
-export type PassageEdit = __Infer<typeof PassageEdit>;
+export type NodeEdit = __Infer<typeof NodeEdit>;
 
-export const PassageOption = __t.object("PassageOption", {
-  passageOptionId: __t.u64(),
-  passageId: __t.u64(),
-  place: __t.f64(),
-  get condition() {
-    return __t.option(Condition);
+export const NodeLink = __t.object("NodeLink", {
+  get outlet() {
+    return Outlet;
   },
-  get mutations() {
-    return __t.array(StateMutation);
-  },
-  get signals() {
-    return __t.array(Signal);
-  },
-  toneTag: __t.option(__t.string()),
-  targetPassageId: __t.option(__t.u64()),
-  get created() {
-    return UserEditEvent;
-  },
-  get updated() {
-    return __t.option(UserEditEvent);
-  },
-  get deleted() {
-    return __t.option(UserEditEvent);
-  },
-  hideWhenUnmet: __t.bool(),
+  target: __t.option(__t.u64()),
 });
-export type PassageOption = __Infer<typeof PassageOption>;
+export type NodeLink = __Infer<typeof NodeLink>;
 
-export const PassageOptionCopy = __t.object("PassageOptionCopy", {
-  passageOptionCopyId: __t.u64(),
-  conversationCopyId: __t.u64(),
-  passageOptionId: __t.u64(),
-  passageId: __t.u64(),
-  place: __t.f64(),
-  text: __t.string(),
-  damaged: __t.bool(),
-  get condition() {
-    return __t.option(Condition);
-  },
-  get mutations() {
-    return __t.array(StateMutation);
-  },
-  get signals() {
-    return __t.array(Signal);
-  },
-  toneTag: __t.option(__t.string()),
-  targetPassageId: __t.option(__t.u64()),
-  hideWhenUnmet: __t.bool(),
-});
-export type PassageOptionCopy = __Infer<typeof PassageOptionCopy>;
-
-export const PassageText = __t.object("PassageText", {
+export const NodeText = __t.object("NodeText", {
   updateId: __t.u64(),
-  passageId: __t.u64(),
-  passageOptionId: __t.option(__t.u64()),
-  passageAlternateId: __t.option(__t.u64()),
+  nodeId: __t.u64(),
+  responseOptionId: __t.option(__t.u64()),
   update: __t.byteArray(),
 });
-export type PassageText = __Infer<typeof PassageText>;
+export type NodeText = __Infer<typeof NodeText>;
 
-export const PassageTextUpdate = __t.object("PassageTextUpdate", {
-  updateId: __t.u64(),
-  passageId: __t.u64(),
-  passageOptionId: __t.option(__t.u64()),
-  update: __t.byteArray(),
-  get created() {
-    return UserEditEvent;
-  },
-  passageAlternateId: __t.option(__t.u64()),
+// The tagged union or sum type for the algebraic type `Outlet`.
+export const Outlet = __t.enum("Outlet", {
+  Next: __t.unit(),
+  Success: __t.unit(),
+  Failure: __t.unit(),
+  Otherwise: __t.unit(),
+  Way: __t.u64(),
 });
-export type PassageTextUpdate = __Infer<typeof PassageTextUpdate>;
+export type Outlet = __Infer<typeof Outlet>;
+
+export const PassageNode = __t.object("PassageNode", {
+  voiceId: __t.option(__t.u64()),
+  next: __t.option(__t.u64()),
+});
+export type PassageNode = __Infer<typeof PassageNode>;
 
 export const Place = __t.object("Place", {
   get subject() {
@@ -738,6 +626,11 @@ export const Place = __t.object("Place", {
   head: __t.u32(),
 });
 export type Place = __Infer<typeof Place>;
+
+export const PortalNode = __t.object("PortalNode", {
+  exitId: __t.u64(),
+});
+export type PortalNode = __Infer<typeof PortalNode>;
 
 // The tagged union or sum type for the algebraic type `PortraitChange`.
 export const PortraitChange = __t.enum("PortraitChange", {
@@ -767,7 +660,7 @@ export type Presence = __Infer<typeof Presence>;
 
 // The tagged union or sum type for the algebraic type `PresenceSubject`.
 export const PresenceSubject = __t.enum("PresenceSubject", {
-  Passage: __t.u64(),
+  Node: __t.u64(),
   Voice: __t.u64(),
   StateVariable: __t.u64(),
   Conversation: __t.u64(),
@@ -795,35 +688,80 @@ export const ReleasedDefinitions = __t.object("ReleasedDefinitions", {
 });
 export type ReleasedDefinitions = __Infer<typeof ReleasedDefinitions>;
 
+export const ResponseOption = __t.object("ResponseOption", {
+  responseOptionId: __t.u64(),
+  nodeId: __t.u64(),
+  place: __t.f64(),
+  get condition() {
+    return __t.option(Condition);
+  },
+  hideWhenUnmet: __t.bool(),
+  toneTag: __t.option(__t.string()),
+  next: __t.option(__t.u64()),
+  get created() {
+    return UserEditEvent;
+  },
+  get updated() {
+    return __t.option(UserEditEvent);
+  },
+  get deleted() {
+    return __t.option(UserEditEvent);
+  },
+});
+export type ResponseOption = __Infer<typeof ResponseOption>;
+
 // The tagged union or sum type for the algebraic type `ResponseOptionChange`.
 export const ResponseOptionChange = __t.enum("ResponseOptionChange", {
   Create: __t.u64(),
   Delete: __t.unit(),
   Restore: __t.unit(),
   Place: __t.f64(),
-  Target: __t.option(__t.u64()),
+  Next: __t.option(__t.u64()),
   ToneTag: __t.option(__t.string()),
   get Condition() {
     return __t.option(Condition);
-  },
-  get Mutations() {
-    return __t.array(StateMutation);
-  },
-  get Signals() {
-    return __t.array(Signal);
   },
   Text: __t.byteArray(),
   HideWhenUnmet: __t.bool(),
 });
 export type ResponseOptionChange = __Infer<typeof ResponseOptionChange>;
 
+export const ResponseOptionCopy = __t.object("ResponseOptionCopy", {
+  responseOptionId: __t.u64(),
+  text: __t.string(),
+  damaged: __t.bool(),
+  get condition() {
+    return __t.option(Condition);
+  },
+  hideWhenUnmet: __t.bool(),
+  toneTag: __t.option(__t.string()),
+  next: __t.option(__t.u64()),
+});
+export type ResponseOptionCopy = __Infer<typeof ResponseOptionCopy>;
+
 export const ResponseOptionEdit = __t.object("ResponseOptionEdit", {
-  passageOptionId: __t.u64(),
+  responseOptionId: __t.u64(),
   get change() {
     return ResponseOptionChange;
   },
 });
 export type ResponseOptionEdit = __Infer<typeof ResponseOptionEdit>;
+
+export const SequenceNode = __t.object("SequenceNode", {
+  get turns() {
+    return __t.array(SequenceTurn);
+  },
+  get afterLast() {
+    return AfterLast;
+  },
+});
+export type SequenceNode = __Infer<typeof SequenceNode>;
+
+export const SequenceTurn = __t.object("SequenceTurn", {
+  id: __t.u64(),
+  next: __t.option(__t.u64()),
+});
+export type SequenceTurn = __Infer<typeof SequenceTurn>;
 
 export const SharedTeam = __t.object("SharedTeam", {
   teamId: __t.u64(),
@@ -857,6 +795,17 @@ export const SinceLastRelease = __t.enum("SinceLastRelease", {
   Unchanged: __t.unit(),
 });
 export type SinceLastRelease = __Infer<typeof SinceLastRelease>;
+
+export const StackNode = __t.object("StackNode", {
+  next: __t.option(__t.u64()),
+});
+export type StackNode = __Infer<typeof StackNode>;
+
+export const StackPlace = __t.object("StackPlace", {
+  stackId: __t.u64(),
+  place: __t.f64(),
+});
+export type StackPlace = __Infer<typeof StackPlace>;
 
 // The tagged union or sum type for the algebraic type `StateChange`.
 export const StateChange = __t.enum("StateChange", {
@@ -1046,6 +995,17 @@ export const TeamRole = __t.enum("TeamRole", {
   Owner: __t.unit(),
 });
 export type TeamRole = __Infer<typeof TeamRole>;
+
+export const TextUpdate = __t.object("TextUpdate", {
+  updateId: __t.u64(),
+  nodeId: __t.u64(),
+  responseOptionId: __t.option(__t.u64()),
+  update: __t.byteArray(),
+  get created() {
+    return UserEditEvent;
+  },
+});
+export type TextUpdate = __Infer<typeof TextUpdate>;
 
 export const Unreleased = __t.object("Unreleased", {
   get content() {

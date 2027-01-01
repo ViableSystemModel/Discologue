@@ -44,10 +44,10 @@ describe("what an action can't have", () => {
     expect(refusal("undo", "Mod+W", true)).toMatch("Cmd+W");
     expect(refusal("focusCard", "Mod+Tab@card")).toMatch("for itself");
     expect(refusal("undo", "Mod+C")).toBe("“Ctrl+C” is needed for editing text.");
-    expect(refusal("copyPassages", "Mod+C")).toBeUndefined();
-    expect(refusal("copyPassages", "Mod+X")).toBe("“Ctrl+X” is needed for editing text.");
-    expect(refusal("cutPassages", "Mod+X")).toBeUndefined();
-    expect(refusal("cutPassages", "Mod+C")).toBe("“Ctrl+C” is needed for editing text.");
+    expect(refusal("copySelected", "Mod+C")).toBeUndefined();
+    expect(refusal("copySelected", "Mod+X")).toBe("“Ctrl+X” is needed for editing text.");
+    expect(refusal("cutSelected", "Mod+X")).toBeUndefined();
+    expect(refusal("cutSelected", "Mod+C")).toBe("“Ctrl+C” is needed for editing text.");
     expect(refusal("deleteSelected", "Mod+Backspace")).toMatch("editing text");
     expect(refusal("undo", "Mod+Shift+ArrowLeft")).toMatch("“Ctrl+Shift+Left arrow”");
     expect(refusal("undo", "Mod+Alt+C")).toBeUndefined();
@@ -68,7 +68,7 @@ describe("what an action can't have", () => {
   });
 
   it("is something in the wrong place", () => {
-    expect(refusal("selectCard", "RightClick@background")).toBe("This only works on a Passage.");
+    expect(refusal("selectCard", "RightClick@background")).toBe("This only works on a Node.");
     expect(refusal("drawLink", "RightDrag@card")).toBe("This only works on a link dot.");
     expect(refusal("selectCard", "K@card")).toBeUndefined();
     expect(refusal("createHere", "K")).toMatch("mouse or a finger");
@@ -88,7 +88,7 @@ describe("clashes", () => {
   });
 
   it("are pointed out, but not with the action itself", () => {
-    expect(clashesWith(DEFAULT_BINDINGS, "addPassage", "Mod+Y")).toEqual([{ action: "redo", input: "Mod+Y" }]);
+    expect(clashesWith(DEFAULT_BINDINGS, "addNode", "Mod+Y")).toEqual([{ action: "redo", input: "Mod+Y" }]);
     expect(clashesWith(DEFAULT_BINDINGS, "redo", "Mod+Y")).toEqual([]);
     expect(clashesWith(DEFAULT_BINDINGS, "moveView", "Drag").map(({ action }) => action)).toEqual(["selectBox", "moveCards", "drawLink"]);
   });
@@ -106,11 +106,11 @@ describe("changing inputs", () => {
   });
 
   it("takes an input from the action that had it, which gets it back once it's free", () => {
-    const taken = addInput({}, "addPassage", "Mod+Y");
+    const taken = addInput({}, "addNode", "Mod+Y");
     // Redo wasn't changed by the person, so it still gets new defaults.
-    expect(taken).toEqual({ addPassage: ["Mod+Y"] });
+    expect(taken).toEqual({ addNode: ["Mod+Y"] });
     expect(combine(taken).redo).toEqual(["Mod+Shift+Z"]);
-    expect(combine(resetAction(taken, "addPassage", "mouse")).redo).toEqual(DEFAULT_BINDINGS.redo);
+    expect(combine(resetAction(taken, "addNode", "mouse")).redo).toEqual(DEFAULT_BINDINGS.redo);
 
     const twice = addInput(addInput({}, "zoomIn", "K"), "zoomOut", "K");
     expect(twice).toEqual({ zoomOut: ["K"] });
@@ -156,7 +156,7 @@ describe("the last input", () => {
   const after = (choices: Choices) => whyKept(DEFAULT_BINDINGS, combine(choices));
 
   it("stays, separately for touch and for mouse and keyboard", () => {
-    expect(after(removeInput({}, "focusCard", "DoubleClick@card"))).toBe("“Zoom to a Passage” has no button, so it needs a way to do it with a mouse or keyboard.");
+    expect(after(removeInput({}, "focusCard", "DoubleClick@card"))).toBe("“Zoom to a Node” has no button, so it needs a way to do it with a mouse or keyboard.");
     expect(after(removeInput({}, "focusCard", "DoubleTap@card"))).toMatch("on a touch screen");
     expect(after(addInput({}, "focusCard", "MiddleClick@card", "DoubleTap@card"))).toMatch("on a touch screen");
     // Fingers can't hold Shift.
@@ -166,12 +166,12 @@ describe("the last input", () => {
   });
 
   it("can't be taken by another action either", () => {
-    expect(after(addInput({}, "clearSelection", "DoubleClick"))).toMatch("“Zoom to a Passage”");
+    expect(after(addInput({}, "clearSelection", "DoubleClick"))).toMatch("“Zoom to a Node”");
   });
 
   it("may go when another action covers for it, which then keeps its own", () => {
     expect(after(removeInput({}, "cancel", "Escape"))).toMatch("mouse or keyboard");
-    expect(after(removeInput({}, "pickCards", "LongPress@card"))).toMatch("“Start picking several Passages”");
+    expect(after(removeInput({}, "pickCards", "LongPress@card"))).toMatch("“Start picking several Nodes”");
     expect(after(removeInput({}, "pinchView", "Pinch"))).toMatch("on a touch screen");
     const extra = combine(addInput({}, "pickCards", "K@card"));
     expect(whyKept(extra, DEFAULT_BINDINGS)).toBeUndefined();
