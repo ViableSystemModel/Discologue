@@ -1,0 +1,487 @@
+{
+  "scene": {
+    "schemaVersion": 9,
+    "id": "effects",
+    "title": "Effects",
+    "identifier": "effects",
+    "start": "begin",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "effect",
+        "id": "begin",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "begin-m1",
+            "variableId": "ready",
+            "op": "set",
+            "value": true
+          }
+        ],
+        "signals": [
+          {
+            "id": "begin-s1",
+            "name": "began",
+            "fields": []
+          }
+        ],
+        "next": "hello"
+      },
+      {
+        "kind": "passage",
+        "id": "hello",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is hello.",
+        "next": "hub"
+      },
+      {
+        "kind": "options",
+        "id": "hub",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "options": [
+          {
+            "id": "horn",
+            "text": "horn",
+            "next": "horn"
+          },
+          {
+            "id": "twice",
+            "text": "twice",
+            "next": "one"
+          },
+          {
+            "id": "unnamed",
+            "text": "unnamed",
+            "next": "unnamed"
+          },
+          {
+            "id": "quiet",
+            "text": "quiet",
+            "next": "quiet"
+          },
+          {
+            "id": "out",
+            "text": "out",
+            "next": "goodbye"
+          }
+        ]
+      },
+      {
+        "kind": "effect",
+        "id": "horn",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "horn-m1",
+            "variableId": "trust",
+            "op": "increment",
+            "value": 1
+          }
+        ],
+        "signals": [
+          {
+            "id": "horn-s1",
+            "name": "play_sound",
+            "fields": [
+              {
+                "name": "file",
+                "value": "horn"
+              },
+              {
+                "name": "volume",
+                "value": 0.5
+              },
+              {
+                "name": "loop",
+                "value": false
+              }
+            ]
+          },
+          {
+            "id": "horn-s2",
+            "name": "shake",
+            "fields": []
+          }
+        ],
+        "next": "hub"
+      },
+      {
+        "kind": "effect",
+        "id": "one",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "one-m1",
+            "variableId": "trust",
+            "op": "set",
+            "value": 10
+          }
+        ],
+        "signals": [
+          {
+            "id": "one-s1",
+            "name": "first",
+            "fields": []
+          }
+        ],
+        "next": "two"
+      },
+      {
+        "kind": "effect",
+        "id": "two",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "two-m1",
+            "variableId": "trust",
+            "op": "increment",
+            "value": 1
+          }
+        ],
+        "signals": [
+          {
+            "id": "two-s1",
+            "name": "second",
+            "fields": []
+          }
+        ],
+        "next": "doubled"
+      },
+      {
+        "kind": "passage",
+        "id": "doubled",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is doubled.",
+        "next": "hub"
+      },
+      {
+        "kind": "effect",
+        "id": "unnamed",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [],
+        "signals": [
+          {
+            "id": "unnamed-s1",
+            "name": "  ",
+            "fields": []
+          },
+          {
+            "id": "unnamed-s2",
+            "name": " padded ",
+            "fields": [
+              {
+                "name": " a ",
+                "value": 1
+              },
+              {
+                "name": "",
+                "value": 2
+              },
+              {
+                "name": "a",
+                "value": 3
+              }
+            ]
+          }
+        ],
+        "next": "hub"
+      },
+      {
+        "kind": "effect",
+        "id": "quiet",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "quiet-m1",
+            "variableId": "trust",
+            "op": "increment",
+            "value": 1
+          }
+        ],
+        "signals": [],
+        "next": "hub"
+      },
+      {
+        "kind": "effect",
+        "id": "goodbye",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "goodbye-m1",
+            "variableId": "mood",
+            "op": "set",
+            "value": "tense"
+          }
+        ],
+        "signals": [
+          {
+            "id": "goodbye-s1",
+            "name": "left",
+            "fields": []
+          }
+        ],
+        "next": null
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "changes values and emits Signals on the way",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "open",
+            "passage": "hello",
+            "values": {
+              "ready": true
+            },
+            "emits": [
+              {
+                "name": "began",
+                "payload": {}
+              }
+            ]
+          }
+        },
+        {
+          "do": "choose",
+          "option": "horn",
+          "expect": {
+            "standing": "open",
+            "passage": "hello",
+            "options": "hub",
+            "values": {
+              "trust": 2
+            },
+            "emits": [
+              {
+                "name": "play_sound",
+                "payload": {
+                  "file": "horn",
+                  "volume": 0.5,
+                  "loop": false
+                }
+              },
+              {
+                "name": "shake",
+                "payload": {}
+              }
+            ]
+          }
+        },
+        {
+          "do": "choose",
+          "option": "quiet",
+          "expect": {
+            "values": {
+              "trust": 3
+            },
+            "emits": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "goes through several, in order",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "twice",
+          "expect": {
+            "passage": "doubled",
+            "values": {
+              "trust": 11
+            },
+            "emits": [
+              {
+                "name": "first",
+                "payload": {}
+              },
+              {
+                "name": "second",
+                "payload": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "leaves out Signals and fields that nobody named",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "unnamed",
+          "expect": {
+            "emits": [
+              {
+                "name": "padded",
+                "payload": {
+                  "a": 3
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "does it also when the Conversation ends after it",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "out",
+          "expect": {
+            "standing": "ended",
+            "passage": null,
+            "values": {
+              "mood": "tense"
+            },
+            "emits": [
+              {
+                "name": "left",
+                "payload": {}
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "does it again each time it's reached",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "quiet"
+        },
+        {
+          "do": "choose",
+          "option": "quiet"
+        },
+        {
+          "do": "choose",
+          "option": "quiet",
+          "expect": {
+            "values": {
+              "trust": 4
+            }
+          }
+        },
+        {
+          "do": "startAgain",
+          "expect": {
+            "values": {
+              "trust": 4,
+              "ready": true
+            },
+            "emits": [
+              {
+                "name": "began",
+                "payload": {}
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

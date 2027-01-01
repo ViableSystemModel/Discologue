@@ -80,8 +80,8 @@ impl Condition {
                 fits.then(|| op.compare(values.current(variable), value))
             }
             Condition::Check { check_id, result } => {
-                let check = conversation.check(check_id)?;
-                let latest = match values.result(&check.id) {
+                conversation.check(check_id)?;
+                let latest = match values.result(check_id) {
                     None => LatestResult::NotAttempted,
                     Some(true) => LatestResult::Succeeded,
                     Some(false) => LatestResult::Failed,

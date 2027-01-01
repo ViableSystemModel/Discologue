@@ -1,0 +1,452 @@
+{
+  "scene": {
+    "schemaVersion": 9,
+    "id": "branches",
+    "title": "Branches",
+    "identifier": "branches",
+    "start": "which",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "branch",
+        "id": "which",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "unfinished",
+            "next": "never"
+          },
+          {
+            "id": "high",
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "gte",
+              "value": 5
+            },
+            "next": "trusted"
+          },
+          {
+            "id": "is-ready",
+            "condition": {
+              "kind": "compare",
+              "variableId": "ready",
+              "op": "eq",
+              "value": true
+            },
+            "next": "prepared"
+          },
+          {
+            "id": "broken",
+            "condition": {
+              "kind": "compare",
+              "variableId": "gone",
+              "op": "eq",
+              "value": true
+            },
+            "next": "never"
+          },
+          {
+            "id": "not-broken",
+            "condition": {
+              "kind": "group",
+              "logic": "and",
+              "negate": true,
+              "rules": [
+                {
+                  "kind": "compare",
+                  "variableId": "gone",
+                  "op": "eq",
+                  "value": true
+                }
+              ]
+            },
+            "next": "never"
+          }
+        ],
+        "otherwise": "stranger"
+      },
+      {
+        "kind": "passage",
+        "id": "never",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is never.",
+        "next": null
+      },
+      {
+        "kind": "passage",
+        "id": "trusted",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is trusted.",
+        "next": "after"
+      },
+      {
+        "kind": "passage",
+        "id": "prepared",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is prepared.",
+        "next": "after"
+      },
+      {
+        "kind": "passage",
+        "id": "stranger",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is stranger.",
+        "next": "after"
+      },
+      {
+        "kind": "options",
+        "id": "after",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "options": [
+          {
+            "id": "again",
+            "text": "again",
+            "next": "which"
+          },
+          {
+            "id": "raise",
+            "text": "raise",
+            "next": "raise"
+          },
+          {
+            "id": "nowhere",
+            "text": "nowhere",
+            "next": "leads-nowhere"
+          },
+          {
+            "id": "round",
+            "text": "round",
+            "next": "loop-a"
+          }
+        ]
+      },
+      {
+        "kind": "effect",
+        "id": "raise",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "raise-m1",
+            "variableId": "trust",
+            "op": "increment",
+            "value": 4
+          }
+        ],
+        "signals": [],
+        "next": "which"
+      },
+      {
+        "kind": "branch",
+        "id": "leads-nowhere",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "met",
+            "condition": {
+              "kind": "group",
+              "logic": "and",
+              "negate": false,
+              "rules": []
+            },
+            "next": null
+          }
+        ],
+        "otherwise": "never"
+      },
+      {
+        "kind": "branch",
+        "id": "loop-a",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [],
+        "otherwise": "loop-b"
+      },
+      {
+        "kind": "branch",
+        "id": "loop-b",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "calm",
+            "condition": {
+              "kind": "compare",
+              "variableId": "mood",
+              "op": "eq",
+              "value": "calm"
+            },
+            "next": "loop-a"
+          }
+        ],
+        "otherwise": "trusted"
+      },
+      {
+        "kind": "passage",
+        "id": "before-two",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is before-two.",
+        "next": "two"
+      },
+      {
+        "kind": "branch",
+        "id": "two",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [],
+        "otherwise": "two-more"
+      },
+      {
+        "kind": "branch",
+        "id": "two-more",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "r",
+            "condition": {
+              "kind": "compare",
+              "variableId": "ready",
+              "op": "eq",
+              "value": true
+            },
+            "next": "after"
+          }
+        ],
+        "otherwise": "trusted"
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "goes the way of the first case whose Condition is met",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "open",
+            "passage": "stranger",
+            "options": "after"
+          }
+        },
+        {
+          "do": "set",
+          "variable": "ready",
+          "value": true,
+          "expect": {
+            "passage": "stranger"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "again",
+          "expect": {
+            "passage": "prepared"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "raise",
+          "expect": {
+            "passage": "trusted",
+            "values": {
+              "trust": 5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "decides anew when the Conversation starts again, after what's set to Auto-reset",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "passage": "stranger"
+          }
+        },
+        {
+          "do": "set",
+          "variable": "trust",
+          "value": 9
+        },
+        {
+          "do": "startAgain",
+          "expect": {
+            "passage": "trusted"
+          }
+        }
+      ]
+    },
+    {
+      "name": "can end the Conversation",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "nowhere",
+          "expect": {
+            "standing": "ended",
+            "passage": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "ends when it comes round without anything to read or choose",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "round",
+          "expect": {
+            "standing": "ended",
+            "passage": null
+          }
+        },
+        {
+          "do": "start"
+        },
+        {
+          "do": "set",
+          "variable": "mood",
+          "value": "tense"
+        },
+        {
+          "do": "choose",
+          "option": "round",
+          "expect": {
+            "standing": "open",
+            "passage": "trusted"
+          }
+        }
+      ]
+    },
+    {
+      "name": "isn't decided before it's reached",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "before-two",
+          "expect": {
+            "standing": "continue",
+            "passage": "before-two"
+          }
+        },
+        {
+          "do": "set",
+          "variable": "ready",
+          "value": true,
+          "expect": {
+            "standing": "continue"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "open",
+            "passage": "before-two",
+            "options": "after"
+          }
+        }
+      ]
+    }
+  ]
+}

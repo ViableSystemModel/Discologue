@@ -1,0 +1,449 @@
+{
+  "scene": {
+    "schemaVersion": 9,
+    "id": "sequences",
+    "title": "Sequences",
+    "identifier": "sequences",
+    "start": "bell",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "sequence",
+        "id": "bell",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "turns": [
+          {
+            "id": "bell-1",
+            "next": "first-time"
+          },
+          {
+            "id": "bell-2",
+            "next": "second-time"
+          },
+          {
+            "id": "bell-3",
+            "next": "every-time"
+          }
+        ],
+        "after": "stay"
+      },
+      {
+        "kind": "passage",
+        "id": "first-time",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is first-time.",
+        "next": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "second-time",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is second-time.",
+        "next": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "every-time",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is every-time.",
+        "next": "hub"
+      },
+      {
+        "kind": "options",
+        "id": "hub",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "options": [
+          {
+            "id": "ring",
+            "text": "ring",
+            "next": "bell"
+          },
+          {
+            "id": "ask",
+            "text": "ask",
+            "next": "gossip"
+          },
+          {
+            "id": "nothing",
+            "text": "nothing",
+            "next": "no-turns"
+          },
+          {
+            "id": "tail",
+            "text": "tail",
+            "next": "runs-out"
+          },
+          {
+            "id": "round",
+            "text": "round",
+            "next": "spin"
+          }
+        ]
+      },
+      {
+        "kind": "sequence",
+        "id": "gossip",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "turns": [
+          {
+            "id": "gossip-1",
+            "next": "one"
+          },
+          {
+            "id": "gossip-2",
+            "next": "two"
+          }
+        ],
+        "after": "loop"
+      },
+      {
+        "kind": "passage",
+        "id": "one",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is one.",
+        "next": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "two",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is two.",
+        "next": "hub"
+      },
+      {
+        "kind": "sequence",
+        "id": "no-turns",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "turns": [],
+        "after": "stay"
+      },
+      {
+        "kind": "sequence",
+        "id": "runs-out",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "turns": [
+          {
+            "id": "runs-out-1",
+            "next": "one"
+          },
+          {
+            "id": "runs-out-2",
+            "next": null
+          }
+        ],
+        "after": "stay"
+      },
+      {
+        "kind": "sequence",
+        "id": "spin",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "turns": [
+          {
+            "id": "spin-1",
+            "next": "spin-effect"
+          },
+          {
+            "id": "spin-2",
+            "next": "one"
+          }
+        ],
+        "after": "loop"
+      },
+      {
+        "kind": "effect",
+        "id": "spin-effect",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [],
+        "signals": [],
+        "next": "spin"
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "goes another way each time, and then the last one",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "passage": "first-time",
+            "visits": {
+              "bell": 1,
+              "gossip": 0
+            }
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ring",
+          "expect": {
+            "passage": "second-time",
+            "visits": {
+              "bell": 2
+            }
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ring",
+          "expect": {
+            "passage": "every-time"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ring",
+          "expect": {
+            "passage": "every-time",
+            "visits": {
+              "bell": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "can begin from the first again",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "ask",
+          "expect": {
+            "passage": "one"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ask",
+          "expect": {
+            "passage": "two"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ask",
+          "expect": {
+            "passage": "one",
+            "visits": {
+              "gossip": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "counts for the whole playthrough",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "ring",
+          "expect": {
+            "passage": "second-time"
+          }
+        },
+        {
+          "do": "startAgain",
+          "expect": {
+            "passage": "every-time"
+          }
+        },
+        {
+          "do": "start",
+          "expect": {
+            "passage": "first-time"
+          }
+        }
+      ]
+    },
+    {
+      "name": "is in saved games",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "passage": "first-time",
+            "visits": {
+              "bell": 1
+            }
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ring",
+          "expect": {
+            "passage": "second-time"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ends without any turns, or with one that leads nowhere",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "nothing",
+          "expect": {
+            "standing": "ended",
+            "visits": {
+              "no-turns": 1
+            }
+          }
+        },
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "tail",
+          "expect": {
+            "passage": "one"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "tail",
+          "expect": {
+            "standing": "ended"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ends when it comes round without anything to read or choose, and counts once",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "round",
+          "expect": {
+            "standing": "ended",
+            "visits": {
+              "spin": 1
+            }
+          }
+        },
+        {
+          "do": "startAgain"
+        },
+        {
+          "do": "choose",
+          "option": "round",
+          "expect": {
+            "passage": "one",
+            "visits": {
+              "spin": 2
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,311 +1,228 @@
 {
   "scene": {
-    "schemaVersion": 8,
+    "schemaVersion": 9,
     "id": "check-results",
-    "title": "Results of Checks in Conditions",
+    "title": "Check results",
     "identifier": "check_results",
-    "subtitle": "",
-    "startNodeId": "hub",
-    "stateVariables": [{"id": "courage", "name": "courage", "type": "number", "scope": "global", "defaultValue": 0}],
+    "start": "gate",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
     "voices": [
-      {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
-      {"id": "observation", "name": "Observation", "identifier": "observation", "color": "#e6bb62"}
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
     ],
     "nodes": [
       {
-        "id": "hub",
-        "title": "hub",
-        "voiceId": "narrator",
-        "text": "This is hub.",
-        "position": {"x": 0, "y": 0},
-        "options": [
-          {
-            "id": "ask",
-            "text": "ask",
-            "targetId": "hub",
-            "mutations": [],
-            "signals": [],
-            "check": {
-              "id": "ask-check",
-              "name": "ask",
-              "voiceId": "observation",
-              "difficulty": 5,
-              "success": {"mutations": [], "signals": []},
-              "failure": {"mutations": [{"id": "ask-m", "variableId": "courage", "op": "increment", "value": 1}], "signals": []},
-              "failureTargetId": "hub"
-            }
-          },
-          {
-            "id": "fresh",
-            "text": "fresh",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "ask-check", "result": "notAttempted"},
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "won",
-            "text": "won",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "ask-check", "result": "succeeded"},
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "lost",
-            "text": "lost",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "ask-check", "result": "failed"},
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "not-won",
-            "text": "not-won",
-            "targetId": "hub",
-            "condition": {"kind": "group", "logic": "and", "negate": true, "rules": [{"kind": "check", "checkId": "ask-check", "result": "succeeded"}]},
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "tried",
-            "text": "tried",
-            "targetId": "hub",
-            "condition": {
-              "kind": "group",
-              "logic": "or",
-              "negate": false,
-              "rules": [
-                {"kind": "check", "checkId": "ask-check", "result": "succeeded"},
-                {"kind": "check", "checkId": "ask-check", "result": "failed"}
-              ]
-            },
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "lost-twice",
-            "text": "lost-twice",
-            "targetId": "hub",
-            "condition": {
-              "kind": "group",
-              "logic": "and",
-              "negate": false,
-              "rules": [
-                {"kind": "check", "checkId": "ask-check", "result": "failed"},
-                {"kind": "compare", "variableId": "courage", "op": "gte", "value": 2}
-              ]
-            },
-            "mutations": [],
-            "signals": []
-          },
-          {"id": "go-watch", "text": "go-watch", "targetId": "watch", "mutations": [], "signals": []},
-          {"id": "go-odd", "text": "go-odd", "targetId": "odd", "mutations": [], "signals": []}
-        ]
+        "kind": "passage",
+        "id": "gate",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is gate.",
+        "next": "ways"
       },
       {
-        "id": "odd",
-        "title": "odd",
-        "voiceId": "narrator",
-        "text": "This is odd.",
-        "position": {"x": 0, "y": 0},
-        "options": [
-          {
-            "id": "gone",
-            "text": "gone",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "gone-check", "result": "notAttempted"},
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "gone-not",
-            "text": "gone-not",
-            "targetId": "hub",
-            "condition": {"kind": "group", "logic": "and", "negate": true, "rules": [{"kind": "check", "checkId": "gone-check", "result": "succeeded"}]},
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "gone-or",
-            "text": "gone-or",
-            "targetId": "hub",
-            "condition": {
-              "kind": "group",
-              "logic": "or",
-              "negate": false,
-              "rules": [
-                {"kind": "check", "checkId": "gone-check", "result": "succeeded"},
-                {"kind": "compare", "variableId": "courage", "op": "gte", "value": 0}
-              ]
-            },
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "blank",
-            "text": "blank",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "blank-check", "result": "notAttempted"},
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "blank-won",
-            "text": "blank-won",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "blank-check", "result": "succeeded"},
-            "hideWhenUnmet": true,
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "own",
-            "text": "own",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "own-check", "result": "notAttempted"},
-            "mutations": [],
-            "signals": [],
-            "check": {
-              "id": "own-check",
-              "name": "own",
-              "voiceId": "observation",
-              "difficulty": 5,
-              "success": {"mutations": [], "signals": []},
-              "failure": {"mutations": [], "signals": []},
-              "failureTargetId": "odd"
-            }
-          },
-          {
-            "id": "blank-check",
-            "text": "blank-check",
-            "targetId": "hub",
-            "mutations": [],
-            "signals": [],
-            "check": {
-              "id": "blank-check",
-              "name": "blank",
-              "voiceId": null,
-              "difficulty": 5,
-              "success": {"mutations": [], "signals": []},
-              "failure": {"mutations": [], "signals": []},
-              "failureTargetId": null
-            }
-          },
-          {"id": "home", "text": "home", "targetId": "hub", "mutations": [], "signals": []}
-        ]
-      },
-      {
-        "id": "watch",
-        "title": "watch",
-        "voiceId": "narrator",
-        "text": "This is watch.",
-        "position": {"x": 0, "y": 0},
-        "check": {
-          "id": "watch-check",
-          "name": "watch",
-          "passive": true,
-          "voiceId": "observation",
-          "difficulty": 5,
-          "success": {"mutations": [], "signals": []},
-          "failure": {"mutations": [], "signals": []},
-          "failureTargetId": "hub"
+        "kind": "options",
+        "id": "ways",
+        "position": {
+          "x": 0,
+          "y": 0
         },
         "options": [
           {
-            "id": "a",
-            "text": "a",
-            "targetId": "hub",
-            "mutations": [],
-            "signals": [],
-            "check": {
-              "id": "a-check",
-              "name": "a",
-              "passive": true,
-              "voiceId": "observation",
-              "difficulty": 5,
-              "success": {"mutations": [], "signals": []},
-              "failure": {"mutations": [{"id": "a-m", "variableId": "courage", "op": "set", "value": 5}], "signals": []}
-            }
+            "id": "try",
+            "text": "try",
+            "next": "try"
           },
           {
-            "id": "b",
-            "text": "b",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "a-check", "result": "succeeded"},
-            "mutations": [],
-            "signals": [],
-            "check": {
-              "id": "b-check",
-              "name": "b",
-              "passive": true,
-              "voiceId": "observation",
-              "difficulty": 5,
-              "success": {"mutations": [], "signals": []},
-              "failure": {"mutations": [], "signals": []}
-            }
+            "id": "try-not-yet",
+            "text": "try-not-yet",
+            "condition": {
+              "kind": "check",
+              "checkId": "try",
+              "result": "notAttempted"
+            },
+            "next": null
           },
           {
-            "id": "c",
-            "text": "c",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "a-check", "result": "failed"},
-            "hideWhenUnmet": true,
-            "mutations": [],
-            "signals": [],
-            "check": {
-              "id": "c-check",
-              "name": "c",
-              "passive": true,
-              "voiceId": "observation",
-              "difficulty": 5,
-              "success": {"mutations": [], "signals": []},
-              "failure": {"mutations": [], "signals": []}
-            }
+            "id": "try-good",
+            "text": "try-good",
+            "condition": {
+              "kind": "check",
+              "checkId": "try",
+              "result": "succeeded"
+            },
+            "next": null
           },
           {
-            "id": "d",
-            "text": "d",
-            "targetId": "hub",
+            "id": "try-bad",
+            "text": "try-bad",
+            "condition": {
+              "kind": "check",
+              "checkId": "try",
+              "result": "failed"
+            },
+            "next": null
+          },
+          {
+            "id": "not-good",
+            "text": "not-good",
             "condition": {
               "kind": "group",
               "logic": "and",
-              "negate": false,
+              "negate": true,
               "rules": [
-                {"kind": "check", "checkId": "watch-check", "result": "succeeded"},
-                {"kind": "check", "checkId": "a-check", "result": "notAttempted"}
+                {
+                  "kind": "check",
+                  "checkId": "try",
+                  "result": "succeeded"
+                }
               ]
             },
-            "mutations": [],
-            "signals": []
+            "next": null
           },
           {
-            "id": "e",
-            "text": "e",
-            "targetId": "hub",
-            "condition": {"kind": "check", "checkId": "d2-check", "result": "succeeded"},
-            "mutations": [],
-            "signals": []
+            "id": "about-deleted",
+            "text": "about-deleted",
+            "condition": {
+              "kind": "check",
+              "checkId": "nowhere",
+              "result": "notAttempted"
+            },
+            "next": null
           },
           {
-            "id": "f",
-            "text": "f",
-            "targetId": "hub",
-            "mutations": [],
-            "signals": [],
-            "check": {
-              "id": "d2-check",
-              "name": "d2",
-              "passive": true,
-              "voiceId": "observation",
-              "difficulty": 5,
-              "success": {"mutations": [], "signals": []},
-              "failure": {"mutations": [], "signals": []}
-            }
-          },
-          {"id": "rewatch", "text": "rewatch", "targetId": "watch", "mutations": [], "signals": []},
-          {"id": "off", "text": "off", "targetId": "hub", "mutations": [], "signals": []}
+            "id": "not-deleted",
+            "text": "not-deleted",
+            "condition": {
+              "kind": "group",
+              "logic": "and",
+              "negate": true,
+              "rules": [
+                {
+                  "kind": "check",
+                  "checkId": "nowhere",
+                  "result": "succeeded"
+                }
+              ]
+            },
+            "next": null
+          }
         ]
+      },
+      {
+        "kind": "check",
+        "id": "try",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "code": "try",
+        "voiceId": null,
+        "difficulty": 10,
+        "success": "which",
+        "failure": "which"
+      },
+      {
+        "kind": "branch",
+        "id": "which",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "good",
+            "condition": {
+              "kind": "check",
+              "checkId": "try",
+              "result": "succeeded"
+            },
+            "next": "good"
+          },
+          {
+            "id": "bad",
+            "condition": {
+              "kind": "check",
+              "checkId": "try",
+              "result": "failed"
+            },
+            "next": "bad"
+          }
+        ],
+        "otherwise": null
+      },
+      {
+        "kind": "passage",
+        "id": "good",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is good.",
+        "next": "ways"
+      },
+      {
+        "kind": "passage",
+        "id": "bad",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is bad.",
+        "next": "ways"
       }
     ]
   },
@@ -315,273 +232,122 @@
       "steps": [
         {
           "do": "start",
-          "expect": {"available": ["ask", "fresh", "not-won", "go-watch", "go-odd"], "locked": ["won", "lost", "tried", "lost-twice"]}
+          "expect": {
+            "available": [
+              "try",
+              "try-not-yet",
+              "not-good"
+            ],
+            "results": {
+              "try": null
+            }
+          }
         }
       ]
     },
     {
-      "name": "knows that one succeeded",
+      "name": "goes by the latest result, and knows it right away",
       "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
         {
-          "do": "answer",
-          "check": "ask-check",
-          "succeeded": true,
-          "expect": {"available": ["ask", "won", "tried", "go-watch", "go-odd"], "locked": ["fresh", "lost", "not-won", "lost-twice"]}
-        }
-      ]
-    },
-    {
-      "name": "knows that one failed",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
-        {
-          "do": "answer",
-          "check": "ask-check",
-          "succeeded": false,
-          "expect": {"available": ["ask", "lost", "not-won", "tried", "go-watch", "go-odd"], "locked": ["fresh", "won", "lost-twice"]}
-        }
-      ]
-    },
-    {
-      "name": "goes by the latest result",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
-        {"do": "answer", "check": "ask-check", "succeeded": false},
-        {"do": "choose", "option": "ask"},
-        {
-          "do": "answer",
-          "check": "ask-check",
-          "succeeded": false,
-          "expect": {"available": ["ask", "lost", "not-won", "tried", "lost-twice", "go-watch", "go-odd"]}
+          "do": "start"
         },
-        {"do": "choose", "option": "ask"},
-        {"do": "answer", "check": "ask-check", "succeeded": true, "expect": {"available": ["ask", "won", "tried", "go-watch", "go-odd"]}},
-        {"do": "choose", "option": "ask"},
+        {
+          "do": "choose",
+          "option": "try"
+        },
         {
           "do": "answer",
-          "check": "ask-check",
-          "succeeded": false,
-          "expect": {"available": ["ask", "lost", "not-won", "tried", "lost-twice", "go-watch", "go-odd"]}
-        }
-      ]
-    },
-    {
-      "name": "doesn't change while it waits",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
-        {"do": "answer", "check": "ask-check", "succeeded": true},
-        {"do": "choose", "option": "ask", "expect": {"standing": "waiting", "results": {"ask-check": true}}},
-        {"do": "startAt", "passage": "hub", "expect": {"available": ["ask", "won", "tried", "go-watch", "go-odd"]}}
-      ]
-    },
-    {
-      "name": "stays the same when it's locked",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
-        {"do": "answer", "check": "ask-check", "succeeded": true},
+          "check": "try",
+          "succeeded": true,
+          "expect": {
+            "passage": "good",
+            "available": [
+              "try",
+              "try-good"
+            ]
+          }
+        },
         {
-          "do": "lock",
-          "check": "ask-check",
-          "expect": {"available": ["won", "tried", "go-watch", "go-odd"], "locked": ["ask", "fresh", "lost", "not-won", "lost-twice"]}
+          "do": "choose",
+          "option": "try",
+          "expect": {
+            "standing": "waiting",
+            "results": {
+              "try": true
+            }
+          }
+        },
+        {
+          "do": "answer",
+          "check": "try",
+          "succeeded": false,
+          "expect": {
+            "passage": "bad",
+            "available": [
+              "try",
+              "try-bad",
+              "not-good"
+            ]
+          }
         }
       ]
     },
     {
       "name": "can't be worked out for a deleted one, not even when negated",
       "steps": [
-        {"do": "start"},
+        {
+          "do": "start",
+          "expect": {
+            "locked": [
+              "try-good",
+              "try-bad",
+              "about-deleted",
+              "not-deleted"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "stays when the Conversation starts again and in saved games, but not in a new playthrough",
+      "steps": [
+        {
+          "do": "start"
+        },
         {
           "do": "choose",
-          "option": "go-odd",
-          "expect": {"available": ["blank", "own", "blank-check", "home"], "locked": ["gone", "gone-not", "gone-or"], "hidden": ["blank-won"]}
-        }
-      ]
-    },
-    {
-      "name": "can be about the one of the same Response Option",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "go-odd"},
-        {"do": "choose", "option": "own", "expect": {"standing": "waiting"}},
-        {
-          "do": "answer",
-          "check": "own-check",
-          "succeeded": false,
-          "expect": {"passage": "odd", "locked": ["gone", "gone-not", "gone-or", "own"]}
-        },
-        {"do": "choose", "option": "own", "expect": {"refused": "unavailable"}}
-      ]
-    },
-    {
-      "name": "knows the result of the one before, when one succeeds",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "go-watch"},
-        {
-          "do": "answer",
-          "check": "watch-check",
-          "succeeded": true,
-          "expect": {"asks": {"check": "a-check", "name": "a", "passive": true, "voice": "observation", "difficulty": 5}}
+          "option": "try"
         },
         {
           "do": "answer",
-          "check": "a-check",
-          "succeeded": true,
-          "expect": {"standing": "waiting", "asks": {"check": "b-check", "name": "b", "passive": true, "voice": "observation", "difficulty": 5}}
+          "check": "try",
+          "succeeded": true
         },
         {
-          "do": "answer",
-          "check": "b-check",
-          "succeeded": true,
-          "expect": {"standing": "waiting", "asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "observation", "difficulty": 5}}
-        },
-        {
-          "do": "answer",
-          "check": "d2-check",
-          "succeeded": false,
+          "do": "startAgain",
           "expect": {
-            "standing": "open",
-            "passage": "watch",
-            "available": ["a", "b", "rewatch", "off"],
-            "locked": ["d", "e", "f"],
-            "hidden": ["c"],
-            "results": {"c-check": null}
+            "available": [
+              "try",
+              "try-good"
+            ]
+          }
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "results": {
+              "try": true
+            }
+          }
+        },
+        {
+          "do": "start",
+          "expect": {
+            "results": {
+              "try": null
+            }
           }
         }
-      ]
-    },
-    {
-      "name": "knows the result of the one before, when one fails",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "go-watch"},
-        {"do": "answer", "check": "watch-check", "succeeded": true},
-        {
-          "do": "answer",
-          "check": "a-check",
-          "succeeded": false,
-          "expect": {
-            "standing": "waiting",
-            "asks": {"check": "c-check", "name": "c", "passive": true, "voice": "observation", "difficulty": 5},
-            "values": {"courage": 5}
-          }
-        },
-        {
-          "do": "answer",
-          "check": "c-check",
-          "succeeded": true,
-          "expect": {"asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "observation", "difficulty": 5}}
-        },
-        {
-          "do": "answer",
-          "check": "d2-check",
-          "succeeded": true,
-          "expect": {
-            "standing": "open",
-            "available": ["c", "e", "f", "rewatch", "off"],
-            "locked": ["a", "b", "d"],
-            "hidden": [],
-            "results": {"b-check": null}
-          }
-        }
-      ]
-    },
-    {
-      "name": "looks at a Passage's own first",
-      "steps": [
-        {"do": "start"},
-        {"do": "lock", "check": "a-check"},
-        {"do": "choose", "option": "go-watch"},
-        {
-          "do": "answer",
-          "check": "watch-check",
-          "succeeded": true,
-          "expect": {"asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "observation", "difficulty": 5}}
-        },
-        {
-          "do": "answer",
-          "check": "d2-check",
-          "succeeded": true,
-          "expect": {"standing": "open", "passage": "watch", "available": ["d", "e", "f", "rewatch", "off"], "locked": ["a", "b"], "hidden": ["c"]}
-        },
-        {
-          "do": "unlock",
-          "check": "a-check",
-          "expect": {
-            "standing": "waiting",
-            "passage": "watch",
-            "asks": {"check": "a-check", "name": "a", "passive": true, "voice": "observation", "difficulty": 5}
-          }
-        },
-        {
-          "do": "answer",
-          "check": "a-check",
-          "succeeded": true,
-          "expect": {
-            "standing": "waiting",
-            "passage": "watch",
-            "asks": {"check": "b-check", "name": "b", "passive": true, "voice": "observation", "difficulty": 5}
-          }
-        },
-        {
-          "do": "answer",
-          "check": "b-check",
-          "succeeded": false,
-          "expect": {"standing": "open", "available": ["a", "e", "f", "rewatch", "off"], "locked": ["b", "d"], "hidden": ["c"]}
-        }
-      ]
-    },
-    {
-      "name": "still has the result from the visit before, until it's attempted again",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "go-watch"},
-        {"do": "answer", "check": "watch-check", "succeeded": true},
-        {"do": "answer", "check": "a-check", "succeeded": true},
-        {"do": "answer", "check": "b-check", "succeeded": true},
-        {"do": "answer", "check": "d2-check", "succeeded": true},
-        {"do": "choose", "option": "rewatch"},
-        {
-          "do": "answer",
-          "check": "watch-check",
-          "succeeded": true,
-          "expect": {"asks": {"check": "a-check", "name": "a", "passive": true, "voice": "observation", "difficulty": 5}}
-        },
-        {
-          "do": "answer",
-          "check": "a-check",
-          "succeeded": false,
-          "expect": {
-            "asks": {"check": "c-check", "name": "c", "passive": true, "voice": "observation", "difficulty": 5},
-            "results": {"a-check": false, "b-check": true}
-          }
-        }
-      ]
-    },
-    {
-      "name": "is in saved games, and forgotten by one from before",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
-        {"do": "answer", "check": "ask-check", "succeeded": false},
-        {"do": "reload", "expect": {"available": ["ask", "lost", "not-won", "tried", "go-watch", "go-odd"]}},
-        {"do": "loadOld", "passage": "hub", "expect": {"available": ["ask", "fresh", "not-won", "go-watch", "go-odd"]}}
-      ]
-    },
-    {
-      "name": "stays when the Conversation starts again, but not in a new playthrough",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
-        {"do": "answer", "check": "ask-check", "succeeded": true},
-        {"do": "startAgain", "expect": {"available": ["ask", "won", "tried", "go-watch", "go-odd"]}},
-        {"do": "start", "expect": {"available": ["ask", "fresh", "not-won", "go-watch", "go-odd"]}}
       ]
     }
   ]

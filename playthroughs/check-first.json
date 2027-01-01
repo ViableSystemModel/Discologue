@@ -1,0 +1,136 @@
+{
+  "scene": {
+    "schemaVersion": 9,
+    "id": "check-first",
+    "title": "A Check first",
+    "identifier": "check_first",
+    "start": "notice",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "check",
+        "id": "notice",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "code": "notice",
+        "voiceId": null,
+        "difficulty": 10,
+        "success": "seen",
+        "failure": "unseen"
+      },
+      {
+        "kind": "passage",
+        "id": "seen",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is seen.",
+        "next": null
+      },
+      {
+        "kind": "passage",
+        "id": "unseen",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is unseen.",
+        "next": null
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "has no line while the first thing is a Check",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "waiting",
+            "passage": null,
+            "asks": {
+              "check": "notice",
+              "code": "notice",
+              "voice": null,
+              "difficulty": 10
+            },
+            "available": []
+          }
+        },
+        {
+          "do": "answer",
+          "check": "notice",
+          "succeeded": true,
+          "expect": {
+            "standing": "ended",
+            "passage": "seen",
+            "reachedBy": [
+              {
+                "check": "notice",
+                "succeeded": true
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

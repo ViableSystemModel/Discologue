@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use discologue_rules::{
-    Availability, Conversation, Emitted, Game, Obstacle, Opening, Passage, Place, Refusal, Standing, StateVariable, Value, Values, Verdict, Voice,
-    answer, begin, choose, look, proceed, settle,
+    Availability, Conversation, Game, Node, Obstacle, Place, Refusal, Standing, StateVariable, Target, Value, Values, Verdict, Voice, Way,
+    advance, answer, begin, choose, look, proceed,
 };
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -18,18 +18,15 @@ use serde::{Deserialize, Serialize, Serializer};
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Script {
-    start_node_id: String,
-    #[serde(default)]
-    openings: Vec<Opening>,
+    start: Target,
     state_variables: Vec<StateVariable>,
     voices: Vec<Voice>,
-    nodes: Vec<Passage>,
+    nodes: Vec<Node>,
 }
 
 #[derive(Deserialize)]
 struct Request {
-    /// Null when it's about to start.
-    at: Option<Place>,
+    at: Place,
     state: Values,
     step: Step,
 }
@@ -39,11 +36,11 @@ struct Request {
 enum Step {
     Look,
     Choose { option_id: String },
-    /// Goes on to the Passage that comes next without a choice.
+    /// Goes on from a line that has nothing to choose.
     Proceed,
     Answer { check_id: String, succeeded: bool },
-    /// Goes straight to a Passage.
-    GoTo { passage_id: String },
+    /// Goes straight to a Node.
+    GoTo { node_id: String },
     Set { variable_id: String, value: Value },
     SetLocked { check_id: String, locked: bool },
     /// Puts every value back at its default, and forgets the results and Check Locks.
@@ -56,7 +53,7 @@ enum Step {
 #[serde(untagged)]
 enum Reply<'a> {
     Look(Seen<'a>),
-    Took { at: Place, state: Values, emitted: Vec<Signal> },
+    Took { at: Place, state: Values, ways: Vec<Way>, emitted: Vec<Signal> },
     Refused { refused: Reason },
 }
 
@@ -69,7 +66,10 @@ enum Reason {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Signal {
+    /// The Effect that it's from.
+    node_id: String,
     name: String,
     /// In the writer's order.
     #[serde(serialize_with = "as_object")]
@@ -79,35 +79,28 @@ struct Signal {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Seen<'a> {
-    /// Settled.
-    at: &'a Place,
     standing: Standing,
-    /// Also when it's missing.
-    passage_id: Option<&'a str>,
-    /// Null when it shows the Passage's own text.
-    alternate_id: Option<&'a str>,
-    /// In the order of the Passage's Response Options.
-    choices: Vec<Choice>,
-    asked: Option<Asked<'a>>,
+    /// What was said last, unless that's gone.
+    line_id: Option<&'a str>,
+    /// The Options that the choices are from.
+    options_id: Option<&'a str>,
+    /// In the order of those.
+    choices: Vec<Choice<'a>>,
+    /// The Check that it waits for.
+    asked_id: Option<&'a str>,
     /// By id, of every State Variable that isn't deleted.
     values: HashMap<&'a str, &'a Value>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Choice {
+struct Choice<'a> {
     hidden: bool,
     obstacle: Option<Obstacle>,
     /// When its Condition is what's in the way.
     verdict: Option<Verdict>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Asked<'a> {
-    check_id: &'a str,
-    passage_id: &'a str,
-    option_id: Option<&'a str>,
+    /// The Check that it attempts.
+    check_id: Option<&'a str>,
 }
 
 struct Loaded {
@@ -169,64 +162,57 @@ fn as_object<S: Serializer>(fields: &[(String, Value)], serializer: S) -> Result
     serializer.collect_map(fields.iter().map(|(name, value)| (name, value)))
 }
 
-fn read(Script { start_node_id, openings, state_variables, voices, nodes }: Script) -> Loaded {
+fn read(Script { start, state_variables, voices, nodes }: Script) -> Loaded {
     let mut game = Game::default();
     game.add(&voices, &state_variables);
     let (id, title, identifier) = Default::default();
-    Loaded { conversation: Conversation { id, title, identifier, start_node_id, openings, state_variables, voices, passages: nodes }, game }
+    Loaded { conversation: Conversation { id, title, identifier, start, state_variables, voices, nodes }, game }
 }
 
 fn respond(Request { at, state: mut values, step }: Request, Loaded { conversation, game }: &Loaded) -> usize {
-    let at = settle(conversation, at.unwrap_or_else(|| begin(conversation, game, &values)), game, &values);
-    let mut emitted = vec![];
     let refuse = |why| give(&Reply::Refused { refused: why });
     let to = match step {
         Step::Look => return give(&Reply::Look(seen(&at, &values, conversation, game))),
-        Step::Choose { option_id } => match choose(conversation, &at, &option_id, game, &mut values) {
-            Ok(step) => {
-                emitted = step.emitted;
-                step.to
-            }
-            Err(refusal) => return refuse(Reason::Rules(refusal)),
-        },
-        Step::Proceed => match proceed(conversation, &at, game, &values) {
-            Ok(step) => step.to,
-            Err(refusal) => return refuse(Reason::Rules(refusal)),
-        },
-        Step::Answer { check_id, succeeded } => match answer(conversation, &at, &check_id, succeeded, game, &mut values) {
-            Ok(step) => {
-                emitted = step.emitted;
-                step.to
-            }
-            Err(refusal) => return refuse(Reason::Rules(refusal)),
-        },
-        // Settled only when it's looked at, so that it follows edits until something else happens.
-        Step::GoTo { passage_id } => return give(&Reply::Took { at: at.going_to(&passage_id), state: values, emitted: vec![] }),
+        Step::Choose { option_id } => choose(conversation, &at, &option_id, game, &values),
+        Step::Proceed => proceed(conversation, &at, game, &values),
+        Step::Answer { check_id, succeeded } => answer(conversation, &at, &check_id, succeeded, &mut values),
+        Step::GoTo { node_id } => Ok(at.going_to(&node_id)),
         Step::Set { variable_id, value } => {
             if !game.variable(&variable_id).is_some_and(|variable| values.set(variable, value)) {
                 return refuse(Reason::Value("value"));
             }
-            at
+            Ok(at)
         }
         Step::SetLocked { check_id, locked } => {
             values.set_locked(&check_id, locked);
-            at
+            Ok(at)
         }
         Step::Reset => {
             values = Values::default();
-            at
+            Ok(at)
         }
         Step::Start => {
             values.start(conversation);
-            begin(conversation, game, &values)
+            Ok(begin(conversation))
         }
     };
-    let at = settle(conversation, to, game, &values);
-    let emitted = emitted.into_iter().map(|Emitted { name, fields }| Signal { name, payload: fields }).collect();
-    give(&Reply::Took { at, state: values, emitted })
+    let mut at = match to {
+        Ok(to) => to,
+        Err(refusal) => return refuse(Reason::Rules(refusal)),
+    };
+    let (mut ways, mut emitted) = (vec![], vec![]);
+    while at.is_on_its_way() {
+        let step = advance(conversation, at, game, &mut values);
+        ways.extend(step.ways);
+        // It stops right after the Effect that they're from.
+        let node_id = ways.last().map(|way| way.node_id.clone()).unwrap_or_default();
+        emitted.extend(step.emitted.into_iter().map(|each| Signal { node_id: node_id.clone(), name: each.name, payload: each.fields }));
+        at = step.to;
+    }
+    give(&Reply::Took { at, state: values, ways, emitted })
 }
 
-fn seen<'a>(at: &'a Place, values: &'a Values, conversation: &'a Conversation, game: &'a Game) -> Seen<'a> {
+fn seen<'a>(at: &Place, values: &'a Values, conversation: &'a Conversation, game: &'a Game) -> Seen<'a> {
     let look = look(conversation, at, game, values);
     let choices = look.choices.iter().map(|choice| Choice {
         hidden: choice.availability == Availability::Hidden,
@@ -235,22 +221,14 @@ fn seen<'a>(at: &'a Place, values: &'a Values, conversation: &'a Conversation, g
             Some(condition) if choice.obstacle == Some(Obstacle::Condition) => Some(condition.work_out(conversation, game, values)),
             _ => None,
         },
+        check_id: choice.check.map(|asked| asked.id),
     });
-    let asked = match (&look.asked, at) {
-        (Some(asked), Place::Passage(visit)) => Some(Asked {
-            check_id: &asked.check.id,
-            passage_id: &visit.passage_id,
-            option_id: asked.option.map(|option| option.id.as_str()),
-        }),
-        _ => None,
-    };
     Seen {
-        at,
         standing: look.standing,
-        passage_id: at.passage_id(),
-        alternate_id: look.alternate.map(|alternate| alternate.id.as_str()),
+        line_id: look.line.map(|line| line.node.id.as_str()),
+        options_id: look.options_id,
         choices: choices.collect(),
-        asked,
+        asked_id: look.asked.map(|asked| asked.id),
         values: game.variables().map(|variable| (variable.id.as_str(), values.current(variable))).collect(),
     }
 }

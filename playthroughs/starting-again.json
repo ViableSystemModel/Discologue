@@ -1,93 +1,218 @@
 {
   "scene": {
-    "schemaVersion": 8,
-    "id": "starting_again",
+    "schemaVersion": 9,
+    "id": "starting-again",
     "title": "Starting again",
     "identifier": "starting_again",
-    "subtitle": "",
-    "startNodeId": "greeting",
+    "start": "which",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
     "stateVariables": [
-      {"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1},
-      {"id": "days", "name": "days", "type": "number", "scope": "global", "defaultValue": 0, "autoReset": true},
-      {"id": "met", "name": "met", "type": "boolean", "scope": "conversation", "defaultValue": false},
-      {"id": "asked", "name": "asked", "type": "boolean", "scope": "conversation", "defaultValue": false, "autoReset": true}
+      {
+        "id": "counted",
+        "name": "counted",
+        "type": "number",
+        "scope": "conversation",
+        "defaultValue": 0,
+        "autoReset": true
+      },
+      {
+        "id": "kept",
+        "name": "kept",
+        "type": "number",
+        "scope": "conversation",
+        "defaultValue": 0
+      },
+      {
+        "id": "shared",
+        "name": "shared",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 0
+      }
     ],
-    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
     "nodes": [
       {
-        "id": "greeting",
-        "title": "greeting",
+        "kind": "branch",
+        "id": "which",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "seen",
+            "condition": {
+              "kind": "compare",
+              "variableId": "counted",
+              "op": "gt",
+              "value": 0
+            },
+            "next": "wrong"
+          }
+        ],
+        "otherwise": "hello"
+      },
+      {
+        "kind": "passage",
+        "id": "wrong",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "voiceId": "mara",
-        "text": "This is greeting.",
-        "position": {"x": 0, "y": 0},
+        "text": "This is wrong.",
+        "next": null
+      },
+      {
+        "kind": "passage",
+        "id": "hello",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is hello.",
+        "next": "hub"
+      },
+      {
+        "kind": "options",
+        "id": "hub",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "options": [
           {
-            "id": "ask",
-            "text": "ask",
-            "targetId": "answer",
-            "mutations": [
-              {"id": "ask-m1", "variableId": "trust", "op": "increment", "value": 1},
-              {"id": "ask-m2", "variableId": "met", "op": "set", "value": true},
-              {"id": "ask-m3", "variableId": "asked", "op": "set", "value": true}
-            ],
-            "signals": [{"id": "ask-s1", "name": "asked", "fields": []}]
+            "id": "count",
+            "text": "count",
+            "next": "count"
           }
         ]
       },
       {
-        "id": "answer",
-        "title": "answer",
-        "voiceId": "mara",
-        "text": "This is answer.",
-        "position": {"x": 0, "y": 0},
-        "options": [{"id": "bye", "text": "bye", "targetId": null, "mutations": [], "signals": []}]
-      },
-      {
-        "id": "aside",
-        "title": "aside",
-        "voiceId": "mara",
-        "text": "This is aside.",
-        "position": {"x": 0, "y": 0},
-        "options": [{"id": "back", "text": "back", "targetId": "answer", "mutations": [], "signals": []}]
+        "kind": "effect",
+        "id": "count",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "count-m1",
+            "variableId": "counted",
+            "op": "increment",
+            "value": 1
+          },
+          {
+            "id": "count-m2",
+            "variableId": "kept",
+            "op": "increment",
+            "value": 1
+          },
+          {
+            "id": "count-m3",
+            "variableId": "shared",
+            "op": "increment",
+            "value": 1
+          }
+        ],
+        "signals": [],
+        "next": "hub"
       }
     ]
   },
   "playthroughs": [
     {
-      "name": "puts back only what's set to Auto-reset when the Conversation starts again",
+      "name": "puts back only what's set to Auto-reset, before anything else",
       "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask", "expect": {"passage": "answer", "values": {"trust": 2, "met": true, "asked": true}}},
-        {"do": "choose", "option": "bye", "expect": {"standing": "ended"}},
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "count",
+          "expect": {
+            "values": {
+              "counted": 1,
+              "kept": 1,
+              "shared": 1
+            }
+          }
+        },
         {
           "do": "startAgain",
-          "expect": {"standing": "open", "passage": "greeting", "values": {"trust": 2, "met": true, "asked": false}, "emits": []}
+          "expect": {
+            "passage": "hello",
+            "values": {
+              "counted": 0,
+              "kept": 1,
+              "shared": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "puts everything back in a new playthrough",
+      "steps": [
+        {
+          "do": "start"
         },
-        {"do": "choose", "option": "ask", "expect": {"values": {"trust": 3}}},
-        {"do": "start", "expect": {"passage": "greeting", "values": {"trust": 1, "met": false, "asked": false}}}
+        {
+          "do": "choose",
+          "option": "count"
+        },
+        {
+          "do": "start",
+          "expect": {
+            "values": {
+              "counted": 0,
+              "kept": 0,
+              "shared": 0
+            }
+          }
+        }
       ]
     },
     {
-      "name": "only puts back what belongs to the Conversation",
+      "name": "keeps every value when going straight somewhere",
       "steps": [
-        {"do": "start"},
-        {"do": "set", "variable": "days", "value": 3},
-        {"do": "set", "variable": "asked", "value": true},
-        {"do": "startAgain", "expect": {"values": {"days": 3, "asked": false}}},
-        {"do": "start", "expect": {"values": {"days": 0}}}
-      ]
-    },
-    {
-      "name": "keeps every value when going straight to a Passage",
-      "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ask"},
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "count"
+        },
         {
           "do": "startAt",
-          "passage": "aside",
-          "expect": {"standing": "open", "passage": "aside", "available": ["back"], "values": {"trust": 2, "met": true, "asked": true}}
+          "node": "hello",
+          "expect": {
+            "values": {
+              "counted": 1,
+              "kept": 1,
+              "shared": 1
+            }
+          }
         },
-        {"do": "startAt", "passage": "greeting", "expect": {"passage": "greeting", "values": {"asked": true}}}
+        {
+          "do": "startAt",
+          "node": "which",
+          "expect": {
+            "passage": "wrong"
+          }
+        }
       ]
     }
   ]

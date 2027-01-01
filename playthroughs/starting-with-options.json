@@ -1,0 +1,156 @@
+{
+  "scene": {
+    "schemaVersion": 9,
+    "id": "starting-with-options",
+    "title": "Starting with options",
+    "identifier": "starting_with_options",
+    "start": "what-now",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "options",
+        "id": "what-now",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "options": [
+          {
+            "id": "ask",
+            "text": "ask",
+            "next": "reply"
+          },
+          {
+            "id": "go",
+            "text": "go",
+            "next": null
+          }
+        ]
+      },
+      {
+        "kind": "passage",
+        "id": "reply",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is reply.",
+        "next": "what-now"
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "has no line until there's one",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "open",
+            "passage": null,
+            "options": "what-now",
+            "available": [
+              "ask",
+              "go"
+            ]
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ask",
+          "expect": {
+            "standing": "open",
+            "passage": "reply",
+            "options": "what-now"
+          }
+        }
+      ]
+    },
+    {
+      "name": "has none again in a new playthrough, or when it starts again",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "ask",
+          "expect": {
+            "passage": "reply"
+          }
+        },
+        {
+          "do": "startAgain",
+          "expect": {
+            "standing": "open",
+            "passage": null
+          }
+        },
+        {
+          "do": "choose",
+          "option": "ask"
+        },
+        {
+          "do": "start",
+          "expect": {
+            "passage": null
+          }
+        }
+      ]
+    }
+  ]
+}
