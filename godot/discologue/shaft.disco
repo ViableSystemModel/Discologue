@@ -1,10 +1,9 @@
 {
-  "schemaVersion": 8,
+  "schemaVersion": 9,
   "id": "13",
   "title": "Shaft",
   "identifier": "shaft",
-  "subtitle": "",
-  "startNodeId": "top",
+  "start": "light",
   "stateVariables": [
     {
       "id": "42",
@@ -25,79 +24,64 @@
   ],
   "nodes": [
     {
-      "id": "top",
-      "title": "top",
-      "voiceId": null,
-      "text": "A ladder leads down.",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "options": [
+      "id": "light",
+      "kind": "branch",
+      "cases": [
         {
-          "id": "look",
-          "text": "Look down.",
-          "targetId": "bottom",
-          "mutations": [],
-          "signals": [],
+          "id": "light_0",
           "condition": {
             "kind": "compare",
             "variableId": "42",
             "op": "eq",
             "value": true
           },
-          "check": {
-            "id": "55",
-            "name": "see_bottom",
-            "passive": true,
-            "voiceId": "3",
-            "difficulty": 8,
-            "success": {
-              "mutations": [],
-              "signals": []
-            },
-            "failure": {
-              "mutations": [],
-              "signals": []
-            },
-            "failureTargetId": null
-          }
-        },
+          "next": "55"
+        }
+      ],
+      "otherwise": "top"
+    },
+    {
+      "id": "55",
+      "kind": "check",
+      "code": "see_bottom",
+      "voiceId": "3",
+      "difficulty": 8,
+      "success": "top",
+      "failure": "top"
+    },
+    {
+      "id": "top",
+      "kind": "passage",
+      "voiceId": null,
+      "text": "A ladder leads down.",
+      "next": "top_options"
+    },
+    {
+      "id": "top_options",
+      "kind": "options",
+      "options": [
         {
           "id": "climb",
           "text": "Climb down.",
-          "targetId": "bottom",
-          "mutations": [],
-          "signals": []
+          "next": "56"
         }
       ]
     },
     {
+      "id": "56",
+      "kind": "check",
+      "code": "find_footing",
+      "voiceId": "3",
+      "difficulty": 8,
+      "success": "bottom",
+      "failure": null
+    },
+    {
       "id": "bottom",
-      "title": "bottom",
+      "kind": "passage",
       "voiceId": null,
       "text": "Mud.",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "check": {
-        "id": "56",
-        "name": "find_footing",
-        "passive": true,
-        "voiceId": "3",
-        "difficulty": 8,
-        "success": {
-          "mutations": [],
-          "signals": []
-        },
-        "failure": {
-          "mutations": [],
-          "signals": []
-        },
-        "failureTargetId": null
-      },
-      "options": []
+      "next": null
     }
   ]
 }

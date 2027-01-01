@@ -91,7 +91,9 @@ const game = `extends SceneTree
 
 func _initialize() -> void:
 	await process_frame
-	var passage := Discologue.start(load("res://discologue/conversations/dockside.disco")).passage
+	var run := Discologue.start(load("res://discologue/conversations/dockside.disco"))
+	await process_frame
+	var passage := run.passage
 	print("GAME ", JSON.stringify([passage.text, passage.voice.name, passage.voice.portrait.get_width(), Discologue.get_value(load("res://discologue/disco_state.gd").Voices.mara.TRUST)]))
 	quit()
 `;

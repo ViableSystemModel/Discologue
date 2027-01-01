@@ -438,6 +438,11 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
 }
 
 impl<'a> Asked<'a> {
+    /// One that was asked before. None when it was deleted since.
+    pub fn find(conversation: &'a Conversation, id: &str, game: &'a Game) -> Option<Self> {
+        conversation.checks().find(|(node, _)| node.id == id).map(|(node, check)| Asked::new(node, check, game))
+    }
+
     fn new(node: &'a Node, check: &'a Check, game: &'a Game) -> Self {
         Asked { id: &node.id, check, voice: check.voice_id.as_deref().and_then(|id| game.voice(id)) }
     }

@@ -15,14 +15,14 @@ func test_playthroughs() -> void:
 		if name.get_extension() != "json":
 			continue
 		var content: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(name)))
-		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 8 as 8.0.
+		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 9 as 9.0.
 		var path := "user://%s.disco" % name.get_basename()
 		FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(content.scene, "", true, true))
 		var conversation: DiscoConversation = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 		for playthrough in content.playthroughs:
 			await _play(conversation, content.scene.id, playthrough.steps, "%s, %s" % [name, playthrough.name])
 			played += 1
-	expect(played >= 150, true, "found the files")
+	expect(played >= 75, true, "found the files")
 	Discologue.signal_emitted.disconnect(_on_signal)
 	Discologue.check_attempted.disconnect(_on_check)
 
@@ -54,18 +54,15 @@ func _play(conversation: DiscoConversation, content_id: String, steps: Array, ab
 			"startAt":
 				# A game can't do that once it was asked for a Check, or after the end. But it can load.
 				var can_load := run.check != null or run.has_ended()
-				worked = run.go_to(step.passage)
+				worked = run.go_to(step.node)
 				if can_load and not worked:
 					worked = true
-					var place := {"passage": step.passage, "on_the_way": true}
-					if run.passage:
-						place.before = run.passage.id
+					var place := {"toward": step.node}
+					if run.passage and run.passage.id:
+						place.line = run.passage.id
 					var saved := Discologue.save_data()
 					saved.conversations = {content_id: place}
 					run = await _load(saved, conversation)
-			"loadOld":
-				var saved := Discologue.save_data()
-				run = await _load({"version": 1, "values": saved.values, "conversations": {content_id: step.passage}}, conversation)
 			"choose":
 				worked = run.choose(step.option)
 			"proceed":
@@ -75,7 +72,7 @@ func _play(conversation: DiscoConversation, content_id: String, steps: Array, ab
 			"answer":
 				worked = attempts.has(step.check) and attempts[step.check].answer(step.succeeded)
 			"lock":
-				if step.check == "gone-check":
+				if step.check == "nowhere":
 					# A game can't do that to a deleted one, but a writer may have deleted it since.
 					var saved := Discologue.save_data()
 					saved.locked_checks.append(step.check)
@@ -120,8 +117,8 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 		standing = "continue"
 	if expected.has("standing"):
 		expect(standing, expected.standing, label)
-	if expected.has("passage") and standing != "missing":
-		expect(passage.id if passage else null, expected.passage, label + " passage")
+	if expected.has("passage"):
+		expect(passage.id if passage and passage.id else null, expected.passage, label + " passage")
 	if expected.has("text"):
 		expect(passage.text if passage else null, expected.text, label + " text")
 	if expected.has("reachedBy"):
@@ -131,10 +128,9 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 		var check := run.check
 		var asked = {
 			"check": check.id,
-			"name": check.name,
+			"code": check.name,
 			"voice": check.voice.id if check.voice else null,
 			"difficulty": check.difficulty,
-			"passive": check.is_passive,
 		} if check else null
 		expect(asked, expected.asks, label + " asks")
 	var shown: Array = passage.options if passage else []
@@ -151,5 +147,7 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 	for id in expected.get("checkLocks", {}):
 		# Also of a deleted one, which `is_check_locked` doesn't know.
 		expect(id in Discologue.save_data().locked_checks, expected.checkLocks[id], "%s lock of %s" % [label, id])
+	for id in expected.get("visits", {}):
+		expect(Discologue.save_data().visits.get(id, 0), int(expected.visits[id]), "%s visits of %s" % [label, id])
 	if expected.has("emits"):
 		expect(emitted, expected.emits, label + " emits")

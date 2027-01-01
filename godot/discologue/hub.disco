@@ -1,31 +1,9 @@
 {
-  "schemaVersion": 8,
+  "schemaVersion": 9,
   "id": "15",
   "title": "Hub",
   "identifier": "hub",
-  "subtitle": "",
-  "startNodeId": "hub",
-  "openings": [
-    {
-      "id": "first_visit",
-      "condition": {
-        "kind": "check",
-        "checkId": "70",
-        "result": "notAttempted"
-      },
-      "targetId": "known"
-    },
-    {
-      "id": "closed",
-      "condition": {
-        "kind": "compare",
-        "variableId": "44",
-        "op": "eq",
-        "value": true
-      },
-      "targetId": "street"
-    }
-  ],
+  "start": "arriving",
   "stateVariables": [
     {
       "id": "43",
@@ -53,120 +31,154 @@
   ],
   "nodes": [
     {
+      "id": "arriving",
+      "kind": "branch",
+      "cases": [
+        {
+          "id": "arriving_0",
+          "next": "street"
+        },
+        {
+          "id": "arriving_1",
+          "condition": {
+            "kind": "check",
+            "checkId": "70",
+            "result": "notAttempted"
+          },
+          "next": "70"
+        },
+        {
+          "id": "arriving_2",
+          "condition": {
+            "kind": "compare",
+            "variableId": "44",
+            "op": "eq",
+            "value": true
+          },
+          "next": "street"
+        }
+      ],
+      "otherwise": "greeting"
+    },
+    {
+      "id": "70",
+      "kind": "check",
+      "code": "recognize_her",
+      "voiceId": "3",
+      "difficulty": 8,
+      "success": "known",
+      "failure": "stranger"
+    },
+    {
       "id": "known",
-      "title": "known",
+      "kind": "passage",
       "voiceId": null,
       "text": "It's you, isn't it?",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "check": {
-        "id": "70",
-        "name": "recognize_her",
-        "passive": true,
-        "voiceId": "3",
-        "difficulty": 8,
-        "success": {
-          "mutations": [],
-          "signals": []
-        },
-        "failure": {
-          "mutations": [],
-          "signals": []
-        },
-        "failureTargetId": "stranger"
-      },
-      "options": [
-        {
-          "id": "on",
-          "text": "Go on.",
-          "targetId": "hub",
-          "mutations": [],
-          "signals": []
-        }
-      ]
+      "next": "hub_options"
     },
     {
       "id": "stranger",
-      "title": "stranger",
+      "kind": "passage",
       "voiceId": null,
       "text": "Can I help you?",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "options": [
-        {
-          "id": "on",
-          "text": "Go on.",
-          "targetId": "hub",
-          "mutations": [],
-          "signals": []
-        }
-      ]
+      "next": "hub_options"
     },
     {
-      "id": "hub",
-      "title": "hub",
-      "voiceId": null,
-      "text": "Anything else?",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "alternates": [
+      "id": "greeting",
+      "kind": "branch",
+      "cases": [
         {
-          "id": "unfinished",
-          "text": "Nobody reads this."
-        },
-        {
-          "id": "friend",
-          "text": "Anything for you.",
+          "id": "greeting_0",
           "condition": {
             "kind": "check",
             "checkId": "70",
             "result": "succeeded"
-          }
+          },
+          "next": "friend"
         },
         {
-          "id": "wet",
-          "text": "You're dripping.",
+          "id": "greeting_1",
           "condition": {
             "kind": "compare",
             "variableId": "43",
             "op": "eq",
             "value": true
-          }
+          },
+          "next": "wet"
         }
       ],
+      "otherwise": "small_talk"
+    },
+    {
+      "id": "friend",
+      "kind": "passage",
+      "voiceId": null,
+      "text": "Anything for you.",
+      "next": "hub_options"
+    },
+    {
+      "id": "wet",
+      "kind": "passage",
+      "voiceId": null,
+      "text": "You're dripping.",
+      "next": "hub_options"
+    },
+    {
+      "id": "small_talk",
+      "kind": "sequence",
+      "turns": [
+        {
+          "id": "small_talk_0",
+          "next": "else"
+        },
+        {
+          "id": "small_talk_1",
+          "next": "still"
+        }
+      ],
+      "after": "stay"
+    },
+    {
+      "id": "else",
+      "kind": "passage",
+      "voiceId": null,
+      "text": "Anything else?",
+      "next": "hub_options"
+    },
+    {
+      "id": "still",
+      "kind": "passage",
+      "voiceId": null,
+      "text": "Still here?",
+      "next": "hub_options"
+    },
+    {
+      "id": "hub_options",
+      "kind": "options",
       "options": [
         {
           "id": "ask",
           "text": "Ask.",
-          "targetId": "hub",
-          "mutations": [],
-          "signals": []
+          "next": "greeting"
+        },
+        {
+          "id": "wait",
+          "text": "Say nothing.",
+          "next": "hub_options"
         },
         {
           "id": "leave",
           "text": "Leave.",
-          "targetId": null,
-          "mutations": [],
-          "signals": []
+          "next": null
         }
       ]
     },
     {
       "id": "street",
-      "title": "street",
+      "kind": "passage",
       "voiceId": null,
       "text": "The door is boarded up.",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "options": []
+      "next": null
     }
   ]
 }

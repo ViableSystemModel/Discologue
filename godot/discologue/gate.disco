@@ -1,10 +1,9 @@
 {
-  "schemaVersion": 8,
+  "schemaVersion": 9,
   "id": "10",
   "title": "Gate",
   "identifier": "gate",
-  "subtitle": "",
-  "startNodeId": "gate",
+  "start": "gate",
   "stateVariables": [
     {
       "id": "20",
@@ -61,292 +60,283 @@
   "nodes": [
     {
       "id": "gate",
-      "title": "gate",
+      "name": "At the gate",
+      "kind": "passage",
       "voiceId": "1",
       "text": "Who goes there?",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
+      "next": "gate_options"
+    },
+    {
+      "id": "gate_options",
+      "kind": "options",
       "options": [
         {
           "id": "lie",
           "text": "Nobody.",
-          "targetId": "after",
-          "mutations": [
-            {
-              "id": "m",
-              "variableId": "20",
-              "op": "increment",
-              "value": 2
-            },
-            {
-              "id": "n",
-              "variableId": "22",
-              "op": "set",
-              "value": true
-            }
-          ],
-          "signals": [
-            {
-              "id": "s",
-              "name": "lied",
-              "fields": [
-                {
-                  "name": "to",
-                  "value": "guard"
-                },
-                {
-                  "name": "times",
-                  "value": 1
-                }
-              ]
-            }
-          ],
-          "toneTag": "Persuasion"
+          "toneTag": "Persuasion",
+          "next": "lying"
         },
         {
           "id": "bribe",
           "text": "[Bribe]",
-          "targetId": "after",
-          "mutations": [],
-          "signals": [
-            {
-              "id": "s1",
-              "name": "paid",
-              "fields": []
-            },
-            {
-              "id": "s2",
-              "name": "looked_away",
-              "fields": []
-            }
-          ],
           "condition": {
             "kind": "compare",
             "variableId": "20",
             "op": "gte",
             "value": 5
-          }
+          },
+          "next": "bribing"
         },
         {
           "id": "secret",
           "text": "I know you.",
-          "targetId": "after",
-          "mutations": [],
-          "signals": [],
           "condition": {
             "kind": "compare",
             "variableId": "23",
             "op": "eq",
             "value": "tense"
           },
-          "hideWhenUnmet": true
+          "hideWhenUnmet": true,
+          "next": "after"
         },
         {
           "id": "lost",
           "text": "Lost.",
-          "targetId": "deleted",
-          "mutations": [],
-          "signals": []
+          "next": "deleted"
         },
         {
           "id": "leave",
           "text": "",
-          "targetId": null,
-          "mutations": [],
-          "signals": []
+          "next": null
         }
       ]
     },
     {
+      "id": "lying",
+      "kind": "effect",
+      "mutations": [
+        {
+          "op": "increment",
+          "variableId": "20",
+          "value": 2
+        },
+        {
+          "op": "set",
+          "variableId": "22",
+          "value": true
+        }
+      ],
+      "signals": [
+        {
+          "name": "lied",
+          "fields": [
+            {
+              "name": "to",
+              "value": "guard"
+            },
+            {
+              "name": "times",
+              "value": 1
+            }
+          ]
+        }
+      ],
+      "next": "after"
+    },
+    {
+      "id": "bribing",
+      "kind": "effect",
+      "mutations": [],
+      "signals": [
+        {
+          "name": "paid",
+          "fields": []
+        },
+        {
+          "name": "looked_away",
+          "fields": []
+        }
+      ],
+      "next": "after"
+    },
+    {
       "id": "after",
-      "title": "after",
+      "kind": "passage",
       "voiceId": "1",
       "text": "Hm.",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
+      "next": "after_options"
+    },
+    {
+      "id": "after_options",
+      "kind": "options",
       "options": [
         {
           "id": "pass",
           "text": "It worked.",
-          "targetId": "last",
-          "mutations": [],
-          "signals": [],
           "condition": {
             "kind": "compare",
             "variableId": "21",
             "op": "eq",
             "value": true
-          }
+          },
+          "next": "last"
         },
         {
           "id": "fail",
           "text": "It didn't.",
-          "targetId": "last",
-          "mutations": [],
-          "signals": [],
           "condition": {
             "kind": "compare",
             "variableId": "21",
             "op": "eq",
             "value": false
           },
-          "hideWhenUnmet": true
+          "hideWhenUnmet": true,
+          "next": "last"
         }
       ]
     },
     {
       "id": "last",
-      "title": "last",
+      "kind": "passage",
       "voiceId": null,
       "text": "Move along.",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "options": []
+      "next": null
     },
     {
       "id": "wall",
-      "title": "wall",
+      "kind": "passage",
       "voiceId": "1",
       "text": "...",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
+      "next": "wall_options"
+    },
+    {
+      "id": "wall_options",
+      "kind": "options",
       "options": [
         {
           "id": "w",
           "text": "Wait.",
-          "targetId": "last",
-          "mutations": [],
-          "signals": [],
           "condition": {
             "kind": "compare",
             "variableId": "20",
             "op": "gt",
             "value": 100
-          }
+          },
+          "next": "last"
         }
       ]
     },
     {
       "id": "door",
-      "title": "door",
+      "kind": "passage",
       "voiceId": null,
       "text": "It's locked.",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
+      "next": "door_options"
+    },
+    {
+      "id": "door_options",
+      "kind": "options",
       "options": [
         {
           "id": "force",
           "text": "[Force it]",
-          "targetId": "last",
-          "mutations": [
-            {
-              "id": "a",
-              "variableId": "20",
-              "op": "increment",
-              "value": 2
-            }
-          ],
-          "signals": [
-            {
-              "id": "b",
-              "name": "braced",
-              "fields": []
-            }
-          ],
-          "check": {
-            "id": "30",
-            "name": "force_door",
-            "voiceId": "2",
-            "difficulty": 12,
-            "success": {
-              "mutations": [
-                {
-                  "id": "c",
-                  "variableId": "20",
-                  "op": "increment",
-                  "value": 10
-                }
-              ],
-              "signals": [
-                {
-                  "id": "d",
-                  "name": "opened",
-                  "fields": []
-                }
-              ]
-            },
-            "failure": {
-              "mutations": [
-                {
-                  "id": "e",
-                  "variableId": "20",
-                  "op": "increment",
-                  "value": -2
-                }
-              ],
-              "signals": [
-                {
-                  "id": "f",
-                  "name": "bruised",
-                  "fields": []
-                }
-              ]
-            },
-            "failureTargetId": "door"
-          }
+          "next": "bracing"
         },
         {
           "id": "listen",
           "text": "Listen.",
-          "targetId": "door",
-          "mutations": [],
-          "signals": [],
           "condition": {
             "kind": "compare",
             "variableId": "20",
             "op": "lt",
             "value": 0
           },
-          "check": {
-            "id": "31",
-            "name": "listen",
-            "voiceId": null,
-            "difficulty": 6,
-            "success": {
-              "mutations": [],
-              "signals": []
-            },
-            "failure": {
-              "mutations": [],
-              "signals": []
-            },
-            "failureTargetId": null
-          }
+          "next": "31"
         },
         {
           "id": "knock",
           "text": "Knock.",
-          "targetId": "after",
-          "mutations": [],
-          "signals": [],
           "condition": {
             "kind": "compare",
             "variableId": "20",
             "op": "gte",
             "value": 5
-          }
+          },
+          "next": "after"
         }
       ]
+    },
+    {
+      "id": "bracing",
+      "kind": "effect",
+      "mutations": [
+        {
+          "op": "increment",
+          "variableId": "20",
+          "value": 2
+        }
+      ],
+      "signals": [
+        {
+          "name": "braced",
+          "fields": []
+        }
+      ],
+      "next": "30"
+    },
+    {
+      "id": "30",
+      "kind": "check",
+      "code": "force_door",
+      "voiceId": "2",
+      "difficulty": 12,
+      "success": "opening",
+      "failure": "bruising"
+    },
+    {
+      "id": "opening",
+      "kind": "effect",
+      "mutations": [
+        {
+          "op": "increment",
+          "variableId": "20",
+          "value": 10
+        }
+      ],
+      "signals": [
+        {
+          "name": "opened",
+          "fields": []
+        }
+      ],
+      "next": "last"
+    },
+    {
+      "id": "bruising",
+      "kind": "effect",
+      "mutations": [
+        {
+          "op": "increment",
+          "variableId": "20",
+          "value": -2
+        }
+      ],
+      "signals": [
+        {
+          "name": "bruised",
+          "fields": []
+        }
+      ],
+      "next": "door"
+    },
+    {
+      "id": "31",
+      "kind": "check",
+      "code": "listen",
+      "voiceId": null,
+      "difficulty": 6,
+      "success": "door",
+      "failure": null
     }
   ]
 }

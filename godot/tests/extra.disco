@@ -1,23 +1,18 @@
 {
-  "schemaVersion": 8,
+  "schemaVersion": 9,
   "id": "12",
   "title": "Extra",
   "identifier": "extra",
-  "subtitle": "",
-  "startNodeId": "1",
+  "start": "1",
   "stateVariables": [],
   "voices": [],
   "nodes": [
     {
       "id": "1",
-      "title": "",
+      "kind": "passage",
       "voiceId": null,
       "text": "Not in the discologue folder.",
-      "position": {
-        "x": 0,
-        "y": 0
-      },
-      "options": []
+      "next": null
     }
   ]
 }
