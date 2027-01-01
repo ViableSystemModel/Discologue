@@ -13,8 +13,8 @@ class _Game:
 
 class _Voices:
 	const guard1 = _Voice_guard1
-	const perception = _Voice_perception
-	const strength = _Voice_strength
+	const observation = _Voice_observation
+	const vigor = _Voice_vigor
 
 
 class _Voice_guard1:
@@ -23,11 +23,11 @@ class _Voice_guard1:
 	const TRUST = "20"
 
 
-class _Voice_perception:
+class _Voice_observation:
 	const Id = "3"
 
 
-class _Voice_strength:
+class _Voice_vigor:
 	const Id = "2"
 
 

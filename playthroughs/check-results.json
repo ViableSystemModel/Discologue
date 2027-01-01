@@ -9,7 +9,7 @@
     "stateVariables": [{"id": "courage", "name": "courage", "type": "number", "scope": "global", "defaultValue": 0}],
     "voices": [
       {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
-      {"id": "perception", "name": "Perception", "identifier": "perception", "color": "#e6bb62"}
+      {"id": "observation", "name": "Observation", "identifier": "observation", "color": "#e6bb62"}
     ],
     "nodes": [
       {
@@ -28,7 +28,7 @@
             "check": {
               "id": "ask-check",
               "name": "ask",
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [{"id": "ask-m", "variableId": "courage", "op": "increment", "value": 1}], "signals": []},
@@ -169,7 +169,7 @@
             "check": {
               "id": "own-check",
               "name": "own",
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -205,7 +205,7 @@
           "id": "watch-check",
           "name": "watch",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -222,7 +222,7 @@
               "id": "a-check",
               "name": "a",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [{"id": "a-m", "variableId": "courage", "op": "set", "value": 5}], "signals": []}
@@ -239,7 +239,7 @@
               "id": "b-check",
               "name": "b",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -257,7 +257,7 @@
               "id": "c-check",
               "name": "c",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -297,7 +297,7 @@
               "id": "d2-check",
               "name": "d2",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -427,19 +427,19 @@
           "do": "answer",
           "check": "watch-check",
           "succeeded": true,
-          "expect": {"asks": {"check": "a-check", "name": "a", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "a-check", "name": "a", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
           "check": "a-check",
           "succeeded": true,
-          "expect": {"standing": "waiting", "asks": {"check": "b-check", "name": "b", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "b-check", "name": "b", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
           "check": "b-check",
           "succeeded": true,
-          "expect": {"standing": "waiting", "asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -468,7 +468,7 @@
           "succeeded": false,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "c-check", "name": "c", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "c-check", "name": "c", "passive": true, "voice": "observation", "difficulty": 5},
             "values": {"courage": 5}
           }
         },
@@ -476,7 +476,7 @@
           "do": "answer",
           "check": "c-check",
           "succeeded": true,
-          "expect": {"asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -502,7 +502,7 @@
           "do": "answer",
           "check": "watch-check",
           "succeeded": true,
-          "expect": {"asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "d2-check", "name": "d2", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -516,7 +516,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "watch",
-            "asks": {"check": "a-check", "name": "a", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "a-check", "name": "a", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -526,7 +526,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "watch",
-            "asks": {"check": "b-check", "name": "b", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "b-check", "name": "b", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -551,14 +551,14 @@
           "do": "answer",
           "check": "watch-check",
           "succeeded": true,
-          "expect": {"asks": {"check": "a-check", "name": "a", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "a-check", "name": "a", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
           "check": "a-check",
           "succeeded": false,
           "expect": {
-            "asks": {"check": "c-check", "name": "c", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "c-check", "name": "c", "passive": true, "voice": "observation", "difficulty": 5},
             "results": {"a-check": false, "b-check": true}
           }
         }

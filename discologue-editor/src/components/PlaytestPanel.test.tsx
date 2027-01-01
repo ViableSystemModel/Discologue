@@ -15,7 +15,7 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 const { answer, choose, look, setLocked } = await loadRules();
 
 const nothing = { mutations: [], signals: [] };
-const voices = [{ id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" }];
+const voices = [{ id: "v", name: "Reasoning", identifier: "reasoning", color: "#5cb0d6" }];
 const at = { voiceId: null, text: "", position: { x: 0, y: 0 } };
 
 it("says how a Check went as the button says", () => {
@@ -131,7 +131,7 @@ it("shows which Checks are locked, and unlocks and locks them", () => {
   expect(button("Unlock the Check sway")).toBeUndefined();
 
   press("1 locked");
-  expect(text()).toContain("Logic · not attempted");
+  expect(text()).toContain("Reasoning · not attempted");
   expect(["enter", "sway"].map((name) => button(`Check Lock of ${name}`).getAttribute("aria-pressed"))).toEqual(["true", "false"]);
   press("Check Lock of sway");
   press("Check Lock of enter");

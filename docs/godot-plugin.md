@@ -163,7 +163,7 @@ Failure can lead round to a Passage that already failed, or whose Check is still
 
 ### What led to a Passage
 
-`passage.checks` has the Checks that led there from the Passage before, in order: the Active one that the player chose, those of Passages that failed on the way, and the Passage's own. An interface can use it to show "Rhetoric: Success". It's empty when none did.
+`passage.checks` has the Checks that led there from the Passage before, in order: the Active one that the player chose, those of Passages that failed on the way, and the Passage's own. An interface can use it to show "Persuasion: Success". It's empty when none did.
 
 ```gdscript
 for check in passage.checks:
@@ -206,14 +206,14 @@ Other locks come from two places:
 
 They reach the Checks that the project's files have at that moment. A Conversation that a Pull left out, because you have no Access to it, isn't among them. Those that take an id print an error and return false when nothing has it.
 
-For example, while the lights are out, nothing that takes Perception can be attempted:
+For example, while the lights are out, nothing that takes Observation can be attempted:
 
 ```gdscript
 func turn_lights_off() -> void:
-	Discologue.lock_checks_of(DiscoState.Voices.perception.Id)
+	Discologue.lock_checks_of(DiscoState.Voices.observation.Id)
 
 func turn_lights_on() -> void:
-	Discologue.unlock_checks_of(DiscoState.Voices.perception.Id)
+	Discologue.unlock_checks_of(DiscoState.Voices.observation.Id)
 ```
 
 A Check is either locked or not, and the plugin doesn't remember who locked it. So `turn_lights_on` also unlocks one that a writer had locked. It doesn't give the player another attempt at a Once Only one. After locking several at once, a single one can be unlocked:

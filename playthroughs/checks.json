@@ -13,7 +13,7 @@
     ],
     "voices": [
       {"id": "guard", "name": "Guard", "identifier": "guard", "color": "#5cb0d6"},
-      {"id": "rhetoric", "name": "Rhetoric", "identifier": "rhetoric", "color": "#e6bb62"},
+      {"id": "persuasion", "name": "Persuasion", "identifier": "persuasion", "color": "#e6bb62"},
       {"id": "forgotten", "name": "Forgotten", "identifier": "forgotten", "color": "#aabbcc", "deleted": true}
     ],
     "nodes": [
@@ -33,7 +33,7 @@
             "check": {
               "id": "persuade-check",
               "name": "persuade",
-              "voiceId": "rhetoric",
+              "voiceId": "persuasion",
               "difficulty": 8,
               "success": {
                 "mutations": [{"id": "won-m", "variableId": "trust", "op": "increment", "value": 5}],
@@ -55,7 +55,7 @@
             "check": {
               "id": "force-check",
               "name": "force",
-              "voiceId": "rhetoric",
+              "voiceId": "persuasion",
               "difficulty": -1.5,
               "success": {
                 "mutations": [{"id": "force-m", "variableId": "trust", "op": "set", "value": 0}],
@@ -74,7 +74,7 @@
             "check": {
               "id": "sneak-check",
               "name": "sneak",
-              "voiceId": "rhetoric",
+              "voiceId": "persuasion",
               "difficulty": 0,
               "success": {"mutations": [], "signals": []},
               "failure": {
@@ -94,7 +94,7 @@
             "check": {
               "id": "once-check",
               "name": "once",
-              "voiceId": "rhetoric",
+              "voiceId": "persuasion",
               "difficulty": 3,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -214,7 +214,7 @@
             "check": {
               "id": "jump-check",
               "name": "jump",
-              "voiceId": "rhetoric",
+              "voiceId": "persuasion",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -230,7 +230,7 @@
             "check": {
               "id": "climb-check",
               "name": "climb",
-              "voiceId": "rhetoric",
+              "voiceId": "persuasion",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -252,7 +252,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "persuasion", "difficulty": 8},
             "values": {"trust": 10},
             "results": {"persuade-check": null},
             "emits": [{"name": "spoke", "payload": {}}]
@@ -299,7 +299,7 @@
       "name": "can end the Conversation by succeeding",
       "steps": [
         {"do": "start"},
-        {"do": "choose", "option": "force", "expect": {"asks": {"check": "force-check", "name": "force", "passive": false, "voice": "rhetoric", "difficulty": -1.5}}},
+        {"do": "choose", "option": "force", "expect": {"asks": {"check": "force-check", "name": "force", "passive": false, "voice": "persuasion", "difficulty": -1.5}}},
         {
           "do": "answer",
           "check": "force-check",
@@ -398,7 +398,7 @@
           "value": 100,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "persuasion", "difficulty": 8},
             "values": {"trust": 100}
           }
         },
@@ -484,7 +484,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "rhetoric", "difficulty": 8},
+            "asks": {"check": "persuade-check", "name": "persuade", "passive": false, "voice": "persuasion", "difficulty": 8},
             "values": {"trust": 10},
             "emits": []
           }
@@ -529,7 +529,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "ledge",
-            "asks": {"check": "jump-check", "name": "jump", "passive": false, "voice": "rhetoric", "difficulty": 5}
+            "asks": {"check": "jump-check", "name": "jump", "passive": false, "voice": "persuasion", "difficulty": 5}
           }
         },
         {"do": "answer", "check": "jump-check", "succeeded": true, "expect": {"passage": "inside", "results": {"jump-check": true}}}

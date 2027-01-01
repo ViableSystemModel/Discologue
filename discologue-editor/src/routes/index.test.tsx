@@ -155,7 +155,7 @@ it("links the outcome whose dot was pulled", async () => {
   expect(leads()).toEqual(["c", "a"]);
 });
 
-const logic = { id: "v", name: "Logic", identifier: "logic", color: "#5cb0d6" };
+const reasoning = { id: "v", name: "Reasoning", identifier: "reasoning", color: "#5cb0d6" };
 const check = (id: string, change: Partial<Check> = {}): Check =>
   ({ id, name: id, passive: true, voiceId: "v", difficulty: 1, success: nothing, failure: nothing, failureTargetId: null, ...change });
 
@@ -201,7 +201,7 @@ it("asks once whether an unavailable Response Option is hidden, and forgets it w
 
 it("duplicates a Passage with a Check of its own", async () => {
   graph = {
-    ...graph, startNodeId: "a", voices: [logic],
+    ...graph, startNodeId: "a", voices: [reasoning],
     nodes: [{ ...passage("a", 0, [{ id: "o", text: "Go", targetId: "a", ...nothing, check: check("ask") }]), check: check("notice", { failureTargetId: "a" }) }],
   };
   await load();
@@ -224,7 +224,7 @@ it("shows on the canvas where the playtest is, and what led there", async () => 
   let now = 0;
   vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
   graph = {
-    ...graph, startNodeId: "a", voices: [logic],
+    ...graph, startNodeId: "a", voices: [reasoning],
     nodes: [
       passage("a", 0, [{ id: "go", text: "Go", targetId: "b", ...nothing }, { id: "see", text: "See", targetId: null, ...nothing, check: check("see") }]),
       { ...passage("b", 600), check: check("enter", { failureTargetId: "c" }) },

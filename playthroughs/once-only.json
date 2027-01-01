@@ -9,7 +9,7 @@
     "stateVariables": [{"id": "courage", "name": "courage", "type": "number", "scope": "global", "defaultValue": 0}],
     "voices": [
       {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
-      {"id": "perception", "name": "Perception", "identifier": "perception", "color": "#e6bb62"}
+      {"id": "observation", "name": "Observation", "identifier": "observation", "color": "#e6bb62"}
     ],
     "nodes": [
       {
@@ -29,7 +29,7 @@
               "id": "talk-check",
               "name": "talk",
               "onceOnly": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {
                 "mutations": [{"id": "talk-m", "variableId": "courage", "op": "increment", "value": 1}],
@@ -53,7 +53,7 @@
               "id": "beg-check",
               "name": "beg",
               "onceOnly": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [{"id": "beg-unlock", "checkId": "beg-check", "op": "unlock"}], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -70,7 +70,7 @@
               "id": "sing-check",
               "name": "sing",
               "onceOnly": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {
@@ -113,7 +113,7 @@
               "name": "spot",
               "passive": true,
               "onceOnly": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {
                 "mutations": [{"id": "spot-m", "variableId": "courage", "op": "increment", "value": 10}],
@@ -137,7 +137,7 @@
           "name": "tent",
           "passive": true,
           "onceOnly": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": [{"id": "cosy-s", "name": "cosy", "fields": []}]},
           "failure": {
@@ -159,7 +159,7 @@
           "name": "maze_1",
           "passive": true,
           "onceOnly": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -178,7 +178,7 @@
           "name": "maze_2",
           "passive": true,
           "onceOnly": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {
@@ -214,7 +214,7 @@
             "results": {"talk-check": true},
             "emits": [{"name": "liked", "payload": {}}],
             "checkLocks": {"talk-check": false},
-            "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {"do": "answer", "check": "spot-check", "succeeded": true},
@@ -318,7 +318,7 @@
         {
           "do": "choose",
           "option": "go",
-          "expect": {"standing": "waiting", "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -371,7 +371,7 @@
         {
           "do": "choose",
           "option": "enter",
-          "expect": {"standing": "waiting", "asks": {"check": "tent-check", "name": "tent", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "tent-check", "name": "tent", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -397,7 +397,7 @@
         {
           "do": "choose",
           "option": "enter",
-          "expect": {"standing": "waiting", "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "spot-check", "name": "spot", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {"do": "answer", "check": "spot-check", "succeeded": true, "expect": {"passage": "path", "reachedBy": []}}
       ]
@@ -469,7 +469,7 @@
           "succeeded": false,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "maze-2-check", "name": "maze_2", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "maze-2-check", "name": "maze_2", "passive": true, "voice": "observation", "difficulty": 5},
             "checkLocks": {"maze-1-check": false}
           }
         },

@@ -11,7 +11,7 @@ vi.mock("@lucide/solid", () => new Proxy({}, { has: () => true, get: (_icons, na
 // Their ids come from different places, so they can be the same.
 const variables = buildVariableMap({ voices: [], stateVariables: [{ id: "1", name: "trust", type: "number", scope: "global", defaultValue: 0 }] });
 const checks: References["checks"] = new Map([
-  ["1", { id: "1", name: "sway", voiceName: "Rhetoric" }], ["2", { id: "2", name: "charm" }], ["3", { id: "3", name: "old", deleted: true }],
+  ["1", { id: "1", name: "sway", voiceName: "Persuasion" }], ["2", { id: "2", name: "charm" }], ["3", { id: "3", name: "old", deleted: true }],
 ]);
 
 const [condition, setCondition] = createSignal<ConditionExpr>();
@@ -38,12 +38,12 @@ it("compares a State Variable or the result of a Check, whichever is picked", ()
   show({ variables, checks });
   press("+ if");
   expect(rules()).toEqual([{ kind: "compare", variableId: "1", op: "eq", value: 0 }]);
-  expect([...picker().options].map((each) => each.text)).toEqual(["trust (num)", "sway (Rhetoric)", "charm"]);
+  expect([...picker().options].map((each) => each.text)).toEqual(["trust (num)", "sway (Persuasion)", "charm"]);
 
   const before = picker();
-  pick(picker(), "sway (Rhetoric)");
+  pick(picker(), "sway (Persuasion)");
   expect(rules()).toEqual([{ kind: "check", checkId: "1", result: "succeeded" }]);
-  expect(picker().selectedOptions[0].text).toBe("sway (Rhetoric)");
+  expect(picker().selectedOptions[0].text).toBe("sway (Persuasion)");
   // So whoever got there with the keyboard can go on from there.
   expect(picker()).toBe(before);
   pick(select("Latest result"), "not attempted");
@@ -68,7 +68,7 @@ it("still shows a deleted Check, which can't be picked again", () => {
   setCondition({ kind: "check", checkId: "3", result: "failed" });
   flush();
   expect(picker().selectedOptions[0].text).toBe("old (deleted)");
-  pick(picker(), "sway (Rhetoric)");
+  pick(picker(), "sway (Persuasion)");
   expect(rules()).toEqual([{ kind: "check", checkId: "1", result: "failed" }]);
   expect([...picker().options].map((each) => each.text)).not.toContain("old (deleted)");
 });

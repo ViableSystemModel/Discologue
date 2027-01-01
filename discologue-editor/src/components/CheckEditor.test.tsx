@@ -19,8 +19,8 @@ const graph = (): ConversationGraph => ({
     id, title: id, voiceId: null, text: "", position: { x: 0, y: 0 }, ...(id === "a" ? { check: own(), options: [option()] } : { options: [] }),
   })),
   voices: [
-    { id: "7", name: "Rhetoric", identifier: "rhetoric", color: "#5cb0d6" },
-    { id: "8", name: "Logic", identifier: "logic", color: "#5cb0d6", deleted: true },
+    { id: "7", name: "Persuasion", identifier: "persuasion", color: "#5cb0d6" },
+    { id: "8", name: "Reasoning", identifier: "reasoning", color: "#5cb0d6", deleted: true },
   ],
   stateVariables: [{ id: "1", name: "trust", type: "number", scope: "global", defaultValue: 0 }],
 });
@@ -78,7 +78,7 @@ it("adds one, which can have a Voice, and keeps one that's deleted", () => {
 
   setOption({ ...option(), check: { ...option().check!, voiceId: "8" } });
   flush();
-  expect(shown()).toBe("Logic (deleted)");
+  expect(shown()).toBe("Reasoning (deleted)");
 
   // Success keeps leading where the Response Option did, and so does the option without it.
   press("Remove Check");

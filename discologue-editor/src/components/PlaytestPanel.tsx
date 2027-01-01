@@ -203,7 +203,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
         </section>
       </Show>
 
-      {/* Scrollable Disco Elysium-style dialogue column */}
+      {/* Scrollable dialogue column */}
       <div ref={scroller} class="relative min-h-0 flex-1 overflow-y-auto px-5 py-4 space-y-5">
         {/* Prior transcript beats */}
         <Show when={props.path.length > 0}>

@@ -167,7 +167,7 @@ mod tests {
                 "stateVariables": [{}], "voices": [
                     {{"id": "7", "name": "Guard", "identifier": "guard1", "color": "#ffffff"}},
                     {{"id": "8", "name": "Self", "identifier": "self", "color": "#ffffff"}},
-                    {{"id": "10", "name": "Rhetoric", "identifier": "rhetoric", "color": "#ffffff"}},
+                    {{"id": "10", "name": "Persuasion", "identifier": "persuasion", "color": "#ffffff"}},
                     {{"id": "14", "name": "Gone", "identifier": "gone", "color": "#ffffff", "deleted": true}}
                 ]}}"##,
             checks.iter().skip(1).map(option).collect::<Vec<_>>().join(","),
@@ -215,7 +215,7 @@ class _Game:
 
 class _Voices:
 	const guard1 = _Voice_guard1
-	const rhetoric = _Voice_rhetoric
+	const persuasion = _Voice_persuasion
 	const self_ = _Voice_self
 
 
@@ -224,7 +224,7 @@ class _Voice_guard1:
 	const TRUST = "2"
 
 
-class _Voice_rhetoric:
+class _Voice_persuasion:
 	const Id = "10"
 
 

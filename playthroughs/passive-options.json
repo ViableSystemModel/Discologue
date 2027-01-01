@@ -12,7 +12,7 @@
     ],
     "voices": [
       {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
-      {"id": "perception", "name": "Perception", "identifier": "perception", "color": "#e6bb62"},
+      {"id": "observation", "name": "Observation", "identifier": "observation", "color": "#e6bb62"},
       {"id": "forgotten", "name": "Forgotten", "identifier": "forgotten", "color": "#aabbcc", "deleted": true}
     ],
     "nodes": [
@@ -34,7 +34,7 @@
               "id": "clue-check",
               "name": "clue",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {
                 "mutations": [{"id": "clue-m", "variableId": "trust", "op": "increment", "value": 1}],
@@ -56,7 +56,7 @@
               "id": "smell-check",
               "name": "smell",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 6,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -73,7 +73,7 @@
               "id": "hear-check",
               "name": "hear",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 8,
               "success": {"mutations": [{"id": "hear-m", "variableId": "quiet", "op": "set", "value": false}], "signals": []},
               "failure": {"mutations": [], "signals": [{"id": "deaf-s", "name": "deaf", "fields": []}]}
@@ -111,7 +111,7 @@
           "id": "desk-check",
           "name": "desk",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [{"id": "desk-m", "variableId": "quiet", "op": "set", "value": true}], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -128,7 +128,7 @@
               "id": "read-check",
               "name": "read",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -144,7 +144,7 @@
               "id": "decode-check",
               "name": "decode",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 9,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -159,7 +159,7 @@
             "check": {
               "id": "force-check",
               "name": "force",
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -185,7 +185,7 @@
               "id": "slip-check",
               "name": "slip",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -211,7 +211,7 @@
               "id": "first-check",
               "name": "first",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -227,7 +227,7 @@
               "id": "second-check",
               "name": "second",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [{"id": "second-m", "variableId": "quiet", "op": "set", "value": true}], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -247,7 +247,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "observation", "difficulty": 5},
             "available": [],
             "locked": [],
             "hidden": [],
@@ -261,7 +261,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "perception", "difficulty": 6},
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "observation", "difficulty": 6},
             "values": {"trust": 2},
             "emits": [{"name": "spotted", "payload": {}}]
           }
@@ -344,7 +344,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "perception", "difficulty": 8},
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "observation", "difficulty": 8},
             "available": [],
             "locked": [],
             "hidden": [],
@@ -410,7 +410,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "perception", "difficulty": 8}
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "observation", "difficulty": 8}
           }
         },
         {
@@ -418,7 +418,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "perception", "difficulty": 8},
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "observation", "difficulty": 8},
             "values": {"quiet": false}
           }
         },
@@ -436,7 +436,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -446,7 +446,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "perception", "difficulty": 6}
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "observation", "difficulty": 6}
           }
         },
         {
@@ -455,7 +455,7 @@
           "value": 0,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "perception", "difficulty": 6}
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "observation", "difficulty": 6}
           }
         },
         {
@@ -473,7 +473,7 @@
         {
           "do": "startAt",
           "passage": "pair",
-          "expect": {"asks": {"check": "second-check", "name": "second", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "second-check", "name": "second", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -482,7 +482,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "first-check", "name": "first", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "first-check", "name": "first", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -504,7 +504,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "observation", "difficulty": 5},
             "results": {"clue-check": false}
           }
         },
@@ -514,7 +514,7 @@
           "succeeded": true,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "perception", "difficulty": 6},
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "observation", "difficulty": 6},
             "results": {"clue-check": true}
           }
         },
@@ -536,7 +536,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "perception", "difficulty": 6},
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "observation", "difficulty": 6},
             "values": {"trust": 2},
             "results": {"clue-check": true},
             "emits": []
@@ -567,7 +567,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "perception", "difficulty": 8}
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "observation", "difficulty": 8}
           }
         },
         {
@@ -575,7 +575,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "perception", "difficulty": 8}
+            "asks": {"check": "hear-check", "name": "hear", "passive": true, "voice": "observation", "difficulty": 8}
           }
         },
         {"do": "answer", "check": "hear-check", "succeeded": true, "expect": {"standing": "open", "available": ["look", "clue", "leave"]}}
@@ -590,7 +590,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "desk-check", "name": "desk", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "desk-check", "name": "desk", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -601,7 +601,7 @@
             "standing": "waiting",
             "passage": null,
             "reachedBy": [],
-            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "observation", "difficulty": 5},
             "values": {"quiet": true}
           }
         },
@@ -610,7 +610,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -619,7 +619,7 @@
           "succeeded": false,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "decode-check", "name": "decode", "passive": true, "voice": "perception", "difficulty": 9}
+            "asks": {"check": "decode-check", "name": "decode", "passive": true, "voice": "observation", "difficulty": 9}
           }
         },
         {
@@ -667,7 +667,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "desk",
-            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -675,7 +675,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "desk",
-            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -685,7 +685,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "desk",
-            "asks": {"check": "desk-check", "name": "desk", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "desk-check", "name": "desk", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -695,14 +695,14 @@
           "expect": {
             "standing": "waiting",
             "passage": "desk",
-            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
           "do": "answer",
           "check": "read-check",
           "succeeded": true,
-          "expect": {"asks": {"check": "decode-check", "name": "decode", "passive": true, "voice": "perception", "difficulty": 9}}
+          "expect": {"asks": {"check": "decode-check", "name": "decode", "passive": true, "voice": "observation", "difficulty": 9}}
         },
         {
           "do": "answer",
@@ -740,7 +740,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -750,7 +750,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "room",
-            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "perception", "difficulty": 6}
+            "asks": {"check": "smell-check", "name": "smell", "passive": true, "voice": "observation", "difficulty": 6}
           }
         },
         {
@@ -771,7 +771,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "desk",
-            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "read-check", "name": "read", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -780,7 +780,7 @@
           "succeeded": true,
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "decode-check", "name": "decode", "passive": true, "voice": "perception", "difficulty": 9},
+            "asks": {"check": "decode-check", "name": "decode", "passive": true, "voice": "observation", "difficulty": 9},
             "results": {"desk-check": null}
           }
         },
@@ -802,7 +802,7 @@
           "expect": {
             "standing": "waiting",
             "passage": null,
-            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "clue-check", "name": "clue", "passive": true, "voice": "observation", "difficulty": 5},
             "values": {"trust": 2}
           }
         },
@@ -818,7 +818,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "found",
-            "asks": {"check": "desk-check", "name": "desk", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "desk-check", "name": "desk", "passive": true, "voice": "observation", "difficulty": 5}
           }
         }
       ]

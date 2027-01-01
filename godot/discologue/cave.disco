@@ -24,8 +24,8 @@
   "voices": [
     {
       "id": "3",
-      "name": "Perception",
-      "identifier": "perception",
+      "name": "Observation",
+      "identifier": "observation",
       "title": "",
       "color": "#c9a24b"
     }

@@ -9,7 +9,7 @@
     "stateVariables": [{"id": "courage", "name": "courage", "type": "number", "scope": "global", "defaultValue": 0}],
     "voices": [
       {"id": "narrator", "name": "Narrator", "identifier": "narrator", "color": "#5cb0d6"},
-      {"id": "perception", "name": "Perception", "identifier": "perception", "color": "#e6bb62"}
+      {"id": "observation", "name": "Observation", "identifier": "observation", "color": "#e6bb62"}
     ],
     "nodes": [
       {
@@ -28,7 +28,7 @@
             "check": {
               "id": "force-check",
               "name": "force",
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {
                 "mutations": [{"id": "force-m", "variableId": "courage", "op": "increment", "value": 1}],
@@ -51,7 +51,7 @@
             "check": {
               "id": "sneak-check",
               "name": "sneak",
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -134,7 +134,7 @@
             "check": {
               "id": "dare-check",
               "name": "dare",
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []},
@@ -160,7 +160,7 @@
               "id": "stone-check",
               "name": "stone",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": [{"id": "seen-s", "name": "seen", "fields": []}]},
               "failure": {"mutations": [], "signals": [{"id": "overlooked-s", "name": "overlooked", "fields": []}]}
@@ -177,7 +177,7 @@
               "id": "bone-check",
               "name": "bone",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [{"id": "dust-lock", "checkId": "dust-check", "op": "lock"}], "signals": []},
               "failure": {"mutations": [{"id": "dust-unlock", "checkId": "dust-check", "op": "unlock"}], "signals": []}
@@ -193,7 +193,7 @@
               "id": "dust-check",
               "name": "dust",
               "passive": true,
-              "voiceId": "perception",
+              "voiceId": "observation",
               "difficulty": 5,
               "success": {"mutations": [], "signals": []},
               "failure": {"mutations": [], "signals": []}
@@ -212,7 +212,7 @@
           "id": "well-check",
           "name": "well",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": [{"id": "echo-s", "name": "echo", "fields": []}]},
           "failure": {
@@ -236,7 +236,7 @@
           "id": "tunnel-check",
           "name": "tunnel",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {
@@ -265,7 +265,7 @@
           "id": "ring-1-check",
           "name": "ring_1",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -283,7 +283,7 @@
           "id": "ring-2-check",
           "name": "ring_2",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -319,7 +319,7 @@
           "id": "pond-check",
           "name": "pond",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -337,7 +337,7 @@
           "id": "cliff-check",
           "name": "cliff",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -355,7 +355,7 @@
           "id": "edge-check",
           "name": "edge",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []}
@@ -372,7 +372,7 @@
           "id": "bridge-check",
           "name": "bridge",
           "passive": true,
-          "voiceId": "perception",
+          "voiceId": "observation",
           "difficulty": 5,
           "success": {"mutations": [], "signals": []},
           "failure": {"mutations": [], "signals": []},
@@ -438,7 +438,7 @@
           "option": "force",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -494,7 +494,7 @@
           "check": "force-check",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "observation", "difficulty": 5},
             "checkLocks": {"force-check": true}
           }
         },
@@ -525,7 +525,7 @@
           "option": "dare",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "dare-check", "name": "dare", "passive": false, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "dare-check", "name": "dare", "passive": false, "voice": "observation", "difficulty": 5},
             "checkLocks": {"dare-check": true}
           }
         },
@@ -589,14 +589,14 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "bone-check", "name": "bone", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "bone-check", "name": "bone", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
           "do": "answer",
           "check": "bone-check",
           "succeeded": false,
-          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -633,7 +633,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "ruin",
-            "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "observation", "difficulty": 5},
             "available": []
           }
         },
@@ -648,7 +648,7 @@
           "check": "stone-check",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "stone-check", "name": "stone", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "stone-check", "name": "stone", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -678,14 +678,14 @@
           "do": "answer",
           "check": "stone-check",
           "succeeded": false,
-          "expect": {"locked": [], "asks": {"check": "bone-check", "name": "bone", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"locked": [], "asks": {"check": "bone-check", "name": "bone", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
           "check": "bone-check",
           "succeeded": false,
           "expect": {
-            "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "observation", "difficulty": 5},
             "checkLocks": {"dust-check": false}
           }
         },
@@ -701,26 +701,26 @@
         {
           "do": "startAt",
           "passage": "ruin",
-          "expect": {"asks": {"check": "stone-check", "name": "stone", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "stone-check", "name": "stone", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "lock",
           "check": "bone-check",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "stone-check", "name": "stone", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "stone-check", "name": "stone", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
           "do": "answer",
           "check": "stone-check",
           "succeeded": true,
-          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "unlock",
           "check": "bone-check",
-          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "dust-check", "name": "dust", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -729,7 +729,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "gate",
-            "asks": {"check": "bone-check", "name": "bone", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "bone-check", "name": "bone", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -752,7 +752,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "tunnel-check", "name": "tunnel", "passive": true, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "tunnel-check", "name": "tunnel", "passive": true, "voice": "observation", "difficulty": 5},
             "results": {"well-check": null},
             "values": {"courage": 0},
             "emits": [],
@@ -832,7 +832,7 @@
         {
           "do": "choose",
           "option": "listen",
-          "expect": {"standing": "waiting", "asks": {"check": "well-check", "name": "well", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"standing": "waiting", "asks": {"check": "well-check", "name": "well", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "lock",
@@ -840,7 +840,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "well-check", "name": "well", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "well-check", "name": "well", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -867,7 +867,7 @@
         {
           "do": "startAt",
           "passage": "well",
-          "expect": {"asks": {"check": "tunnel-check", "name": "tunnel", "passive": true, "voice": "perception", "difficulty": 5}}
+          "expect": {"asks": {"check": "tunnel-check", "name": "tunnel", "passive": true, "voice": "observation", "difficulty": 5}}
         },
         {
           "do": "answer",
@@ -925,7 +925,7 @@
           "option": "circle",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "ring-1-check", "name": "ring_1", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "ring-1-check", "name": "ring_1", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {
@@ -948,7 +948,7 @@
           "option": "circle",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "ring-2-check", "name": "ring_2", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "ring-2-check", "name": "ring_2", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {"do": "unlock", "check": "ring-1-check"},
@@ -959,7 +959,7 @@
           "expect": {
             "standing": "waiting",
             "passage": "yard",
-            "asks": {"check": "ring-1-check", "name": "ring_1", "passive": true, "voice": "perception", "difficulty": 5}
+            "asks": {"check": "ring-1-check", "name": "ring_1", "passive": true, "voice": "observation", "difficulty": 5}
           }
         },
         {"do": "answer", "check": "ring-1-check", "succeeded": false, "expect": {"standing": "ended", "passage": null}}
@@ -1034,7 +1034,7 @@
           "do": "reload",
           "expect": {
             "standing": "waiting",
-            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "perception", "difficulty": 5},
+            "asks": {"check": "force-check", "name": "force", "passive": false, "voice": "observation", "difficulty": 5},
             "checkLocks": {"force-check": true}
           }
         },
