@@ -1,5 +1,7 @@
 # Conditions choose Openings and Alternates, not branch nodes
 
+> Superseded by ADR-0009, which replaces Openings and Alternates with Branches and Sequences.
+
 A **Conversation** often has to go differently depending on what happened before: a first visit and a later one begin in different places, and a hub that the player keeps returning to says something else each time. Two things choose by **Condition**:
 
 - **Openings** choose where a Conversation begins. They're on a card of their own called Start, with the **Entry Point** as the last line.
