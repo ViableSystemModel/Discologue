@@ -140,7 +140,7 @@ pub fn update_voice(ctx: &ReducerContext, voice_id: u64, change: VoiceChange) ->
     Ok(())
 }
 
-/// Passages keep pointing at it, and the State Variables that belong to it go away with it, until
+/// Nodes keep pointing at it, and the State Variables that belong to it go away with it, until
 /// it's restored.
 #[reducer]
 pub fn delete_voice(ctx: &ReducerContext, voice_id: u64) -> Result<(), String> {
@@ -161,7 +161,7 @@ pub fn restore_voice(ctx: &ReducerContext, voice_id: u64) -> Result<(), String> 
     Ok(())
 }
 
-/// All of the Voices of a Conversation's Game. Includes deleted ones, since Passages may still use
+/// All of the Voices of a Conversation's Game. Includes deleted ones, since Nodes may still use
 /// them and they can be restored.
 #[view(accessor = conversation_voices, public)]
 pub fn conversation_voices(ctx: &ViewContext, conversation_id: u64) -> Vec<ConversationVoice> {

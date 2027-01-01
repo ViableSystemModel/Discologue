@@ -1,15 +1,17 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 
 use spacetimedb::{ReducerContext, SpacetimeType, Table, reducer};
 
-use super::alternate::{PassageAlternate, passage_alternate};
 use super::access::{NO_ACCESS, Writing, game_of, write_conversation};
-use super::passage::{Passage, passage};
-use super::passage_option::{Condition, ConditionRule, PassageOption, Signal, StateChange, StateMutation, passage_option};
-use super::scene::{Conversation, Opening, Position, conversation};
-use super::check::{FailureTarget, Check, CheckOwner, check};
-use super::text::{PassageTextUpdate, passage_text_update};
-use crate::identifier::{checked_identifier, free_identifier, identifier_from};
+use super::node::{
+    AfterLast, BranchCase, BranchNode, CheckNode, EffectNode, ExitNode, Node, NodeContent, PassageNode, PortalNode,
+    ResponseOption, SequenceNode, SequenceTurn, StackNode, StackPlace, node, response_option,
+};
+use super::rules::{Condition, ConditionRule, Signal, StateChange, StateMutation};
+use super::scene::{Conversation, Position, conversation};
+use super::text::{TextUpdate, text_update};
+use crate::identifier::{checked_identifier, free_identifier};
 use crate::state_variable::{StateValue, StateVariableOwner, find_state_variable};
 use crate::user_edit_event::UserEditEvent;
 use crate::voice::find_voice;
@@ -17,9 +19,8 @@ use crate::voice::find_voice;
 // No real scene should come near these. They keep a broken or hostile editor from filling the
 // database.
 const MAX_LABEL_CHARS: usize = 200;
-const MAX_OPTIONS: usize = 50;
-const MAX_ALTERNATES: usize = 50;
-const MAX_OPENINGS: usize = 50;
+/// Response Options in one list, cases of a Branch, and turns of a Sequence.
+const MAX_WAYS: usize = 50;
 const MAX_CONDITION_PARTS: usize = 100;
 const MAX_EFFECTS: usize = 50;
 /// The server can't read what's in an update, so the editor limits the length of the text itself.
@@ -31,111 +32,94 @@ const MAX_TEXT_UPDATE_BYTES: usize = 100_000;
 #[derive(SpacetimeType, Clone, Debug)]
 pub enum Edit {
     Rename(String),
-    SetEntryPoint(u64),
-    Passage(PassageEdit),
-    ResponseOption(ResponseOptionEdit),
-    Check(CheckEdit),
-    /// All of them, in the order they're tried.
-    SetOpenings(Vec<Opening>),
+    /// The Node that it starts with. Without one, it ends at once.
+    SetStart(Option<u64>),
     /// Where its start is on the canvas.
-    SetStartPosition(Option<Position>),
-    Alternate(AlternateEdit),
+    SetStartPosition(Position),
+    Node(NodeEdit),
+    ResponseOption(ResponseOptionEdit),
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
-pub struct PassageEdit {
-    pub passage_id: u64,
-    pub change: PassageChange,
+pub struct NodeEdit {
+    pub node_id: u64,
+    pub change: NodeChange,
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
-pub enum PassageChange {
-    /// An empty one, under an id that the editor made up.
-    Create,
+pub enum NodeChange {
+    /// Under an id that the editor made up.
+    Create(NewNode),
     Delete,
     Restore,
-    Title(String),
-    Voice(Option<u64>),
+    Name(String),
     Position(Position),
-    /// A Yjs update.
+    /// Puts a Passage or Effect in a Stack, moves it in there, or takes it out.
+    Within(Option<StackPlace>),
+    Link(NodeLink),
+    /// Of a Passage or Check.
+    Voice(Option<u64>),
+    /// A Yjs update to the text of a Passage.
     Text(Vec<u8>),
-    /// The Passage that comes next when it has no Response Options.
-    Target(Option<u64>),
+    /// What game code calls a Check. Gets a number when another in this Conversation has it.
+    Code(String),
+    Difficulty(f64),
+    OnceOnly(bool),
+    /// All of a Branch's, in the order they're tried.
+    Cases(Vec<BranchCase>),
+    /// All of a Sequence's, in order.
+    Turns(Vec<SequenceTurn>),
+    AfterLast(AfterLast),
+    Mutations(Vec<StateMutation>),
+    Signals(Vec<Signal>),
+}
+
+#[derive(SpacetimeType, Clone, Debug)]
+pub struct NewNode {
+    pub position: Position,
+    pub within: Option<StackPlace>,
+    pub content: NodeContent,
+}
+
+/// Where one of a Node's outlets leads. Those of Options are their Response Options'.
+#[derive(SpacetimeType, Clone, Debug)]
+pub struct NodeLink {
+    pub outlet: Outlet,
+    pub target: Option<u64>,
+}
+
+#[derive(SpacetimeType, Clone, Copy, Debug, PartialEq)]
+pub enum Outlet {
+    /// The only one of a Passage, Effect, Stack or exit.
+    Next,
+    Success,
+    Failure,
+    Otherwise,
+    /// A case of a Branch or a turn of a Sequence.
+    Way(u64),
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
 pub struct ResponseOptionEdit {
-    pub passage_option_id: u64,
+    pub response_option_id: u64,
     pub change: ResponseOptionChange,
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
 pub enum ResponseOptionChange {
-    /// An empty one in this Passage, under an id that the editor made up.
+    /// An empty one in these Options, under an id that the editor made up.
     Create(u64),
     Delete,
     Restore,
-    /// Where it comes among the Passage's others, lowest first.
+    /// Where it comes among the others, lowest first.
     Place(f64),
-    Target(Option<u64>),
+    Next(Option<u64>),
     ToneTag(Option<String>),
     Condition(Option<Condition>),
-    Mutations(Vec<StateMutation>),
-    Signals(Vec<Signal>),
     /// A Yjs update.
     Text(Vec<u8>),
     /// Whether players don't see it at all while it's unavailable, or see it as locked.
     HideWhenUnmet(bool),
-}
-
-#[derive(SpacetimeType, Clone, Debug)]
-pub struct AlternateEdit {
-    pub passage_alternate_id: u64,
-    pub change: AlternateChange,
-}
-
-#[derive(SpacetimeType, Clone, Debug)]
-pub enum AlternateChange {
-    /// An empty one in this Passage, under an id that the editor made up.
-    Create(u64),
-    Delete,
-    Restore,
-    /// Where it comes among the Passage's others, lowest first.
-    Place(f64),
-    Condition(Option<Condition>),
-    /// A Yjs update.
-    Text(Vec<u8>),
-}
-
-#[derive(SpacetimeType, Clone, Debug)]
-pub struct CheckEdit {
-    pub check_id: u64,
-    pub change: CheckChange,
-}
-
-#[derive(SpacetimeType, Clone, Debug)]
-pub enum CheckChange {
-    /// An empty one, under an id that the editor made up. Replaces any that's there. It's Passive
-    /// on a Passage, and Active on a Response Option.
-    Create(CheckOwner),
-    Delete,
-    /// Replaces any that's there now.
-    Restore,
-    /// Gets a number when another in this Conversation has it.
-    Name(String),
-    Voice(Option<u64>),
-    Difficulty(f64),
-    SuccessMutations(Vec<StateMutation>),
-    SuccessSignals(Vec<Signal>),
-    FailureMutations(Vec<StateMutation>),
-    FailureSignals(Vec<Signal>),
-    FailureTarget(FailureTarget),
-    /// Only a Passage's own Check has one. Nothing is wrong with a Response Option's Check not having one.
-    SuccessTarget(Option<u64>),
-    /// Whether it's attempted without anyone choosing it. A Passage's own always is.
-    Passive(bool),
-    /// Whether it can be attempted only once in a playthrough, whatever unlocks it.
-    OnceOnly(bool),
 }
 
 /// The only way to change what's in a Conversation. Makes all of the edits, or none if any is
@@ -143,21 +127,33 @@ pub enum CheckChange {
 #[reducer]
 pub fn edit_conversation(ctx: &ReducerContext, conversation_id: u64, edits: Vec<Edit>) -> Result<(), String> {
     let Writing { item: conversation, edit } = write_conversation(ctx, conversation_id)?;
-    let editing = Editing { ctx, conversation_id, game_id: game_of(ctx, &conversation).ok_or(NO_ACCESS)?, now: edit };
+    let editing = Editing {
+        ctx,
+        conversation_id,
+        game_id: game_of(ctx, &conversation).ok_or(NO_ACCESS)?,
+        now: edit,
+        mentioned: RefCell::default(),
+    };
     edits.into_iter().try_for_each(|edit| match edit {
         Edit::Rename(name) => editing.rename(name),
-        Edit::SetEntryPoint(passage_id) => editing.set_entry_point(passage_id),
-        Edit::Passage(PassageEdit { passage_id, change }) => editing.change_passage(passage_id, change),
-        Edit::ResponseOption(ResponseOptionEdit { passage_option_id, change }) => {
-            editing.change_option(passage_option_id, change)
-        }
-        Edit::Check(CheckEdit { check_id, change }) => editing.change_check(check_id, change),
-        Edit::SetOpenings(openings) => editing.set_openings(openings),
+        Edit::SetStart(target) => editing.set_start(target),
         Edit::SetStartPosition(position) => editing.set_start_position(position),
-        Edit::Alternate(AlternateEdit { passage_alternate_id, change }) => {
-            editing.change_alternate(passage_alternate_id, change)
+        Edit::Node(NodeEdit { node_id, change }) => editing.change_node(node_id, change),
+        Edit::ResponseOption(ResponseOptionEdit { response_option_id, change }) => {
+            editing.change_option(response_option_id, change)
         }
-    })
+    })?;
+    editing.check_mentioned()
+}
+
+/// What one Node needs another to be.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Role {
+    /// Something to lead to.
+    Target,
+    Check,
+    Exit,
+    Stack,
 }
 
 /// Someone with Write changing one Conversation.
@@ -166,6 +162,9 @@ struct Editing<'a> {
     conversation_id: u64,
     game_id: u64,
     now: UserEditEvent,
+    /// The Nodes that others now refer to. Looked up only once all edits are made, as Nodes that come
+    /// together can refer to each other.
+    mentioned: RefCell<HashSet<(u64, Role)>>,
 }
 
 impl Editing<'_> {
@@ -182,27 +181,49 @@ impl Editing<'_> {
             .update(Conversation { updated: Some(self.now.clone()), ..conversation });
     }
 
-    /// One of this Conversation's Passages, deleted or not.
-    fn passage(&self, passage_id: u64) -> Result<Passage, String> {
+    /// One of this Conversation's Nodes, deleted or not.
+    fn node(&self, node_id: u64) -> Result<Node, String> {
         self.ctx
             .db
-            .passage()
-            .passage_id()
-            .find(passage_id)
-            .filter(|passage| passage.conversation_id == self.conversation_id)
-            .ok_or_else(|| "This Passage isn't in this Conversation.".to_string())
+            .node()
+            .node_id()
+            .find(node_id)
+            .filter(|node| node.conversation_id == self.conversation_id)
+            .ok_or_else(|| "This Node isn't in this Conversation.".to_string())
     }
 
-    fn option(&self, passage_option_id: u64) -> Result<PassageOption, String> {
+    fn option(&self, response_option_id: u64) -> Result<ResponseOption, String> {
         let option = self
             .ctx
             .db
-            .passage_option()
-            .passage_option_id()
-            .find(passage_option_id)
+            .response_option()
+            .response_option_id()
+            .find(response_option_id)
             .ok_or("This Response Option doesn't exist.")?;
-        self.passage(option.passage_id)?;
+        self.node(option.node_id)?;
         Ok(option)
+    }
+
+    fn mention(&self, node_id: u64, role: Role) {
+        self.mentioned.borrow_mut().insert((node_id, role));
+    }
+
+    /// Deleted ones will do, as they can be restored.
+    fn check_mentioned(&self) -> Result<(), String> {
+        for (node_id, role) in self.mentioned.borrow().iter() {
+            let content = self.node(*node_id)?.content;
+            let fits = match role {
+                // An exit is only led to by its portals.
+                Role::Target => !matches!(content, NodeContent::Exit(_)),
+                Role::Check => matches!(content, NodeContent::Check(_)),
+                Role::Exit => matches!(content, NodeContent::Exit(_)),
+                Role::Stack => matches!(content, NodeContent::Stack(_)),
+            };
+            if !fits {
+                return Err("This Node can't be used like that.".to_string());
+            }
+        }
+        Ok(())
     }
 
     fn rename(&self, name: String) -> Result<(), String> {
@@ -213,101 +234,147 @@ impl Editing<'_> {
         Ok(())
     }
 
-    fn set_entry_point(&self, passage_id: u64) -> Result<(), String> {
-        if self.passage(passage_id)?.deleted.is_some() {
-            return Err("A deleted Passage can't be the Entry Point.".to_string());
-        }
-        self.update_conversation(Conversation { entry_point: passage_id, ..self.conversation()? });
+    fn set_start(&self, start: Option<u64>) -> Result<(), String> {
+        self.check_target(start);
+        self.update_conversation(Conversation { start, ..self.conversation()? });
         Ok(())
     }
 
-    fn set_openings(&self, openings: Vec<Opening>) -> Result<(), String> {
-        if openings.len() > MAX_OPENINGS {
-            return Err(format!("A Conversation can have up to {MAX_OPENINGS} Openings."));
-        }
-        for Opening { id, condition, target_passage_id } in &openings {
-            check_label("id", id)?;
-            if let Some(condition) = condition {
-                self.check_condition(condition)?;
-            }
-            if let Some(target) = target_passage_id {
-                self.passage(*target)?;
-            }
-        }
-        let openings = (!openings.is_empty()).then_some(openings);
-        self.update_conversation(Conversation { openings, ..self.conversation()? });
-        Ok(())
-    }
-
-    fn set_start_position(&self, start_position: Option<Position>) -> Result<(), String> {
-        if start_position.as_ref().is_some_and(|Position { x, y }| !x.is_finite() || !y.is_finite()) {
-            return Err("The start has to be somewhere.".to_string());
-        }
+    fn set_start_position(&self, start_position: Position) -> Result<(), String> {
+        check_position(&start_position)?;
         self.update_conversation(Conversation { start_position, ..self.conversation()? });
         Ok(())
     }
 
-    fn change_passage(&self, passage_id: u64, change: PassageChange) -> Result<(), String> {
-        if let PassageChange::Create = change {
-            return self.create_passage(passage_id);
+    fn change_node(&self, node_id: u64, change: NodeChange) -> Result<(), String> {
+        if let NodeChange::Create(new) = change {
+            return self.create_node(node_id, new);
         }
         // Deleted ones too: they can be restored, and what someone changed before seeing it go
         // should then still be there.
-        let mut passage = self.passage(passage_id)?;
-        let restored = matches!(change, PassageChange::Restore);
+        let mut node = self.node(node_id)?;
+        let content = &mut node.content;
         match change {
-            PassageChange::Create => {}
-            PassageChange::Delete => {
-                if passage.deleted.is_some() {
-                    return Ok(());
+            NodeChange::Create(_) => {}
+            NodeChange::Delete => {
+                if node.deleted.is_none() {
+                    node.deleted = Some(self.now.clone());
                 }
-                // So a Conversation always has a start, and never loses its last Passage.
-                if self.conversation()?.entry_point == passage_id {
-                    return Err("This Passage is the Entry Point. Choose another before deleting it.".to_string());
+            }
+            NodeChange::Restore => {
+                // Its name may have been given away.
+                if let (Some(_), NodeContent::Check(check)) = (&node.deleted, content) {
+                    check.code = self.free_code(node_id, check.code.clone());
                 }
-                passage.deleted = Some(self.now.clone());
+                node.deleted = None;
             }
-            PassageChange::Restore => passage.deleted = None,
-            PassageChange::Title(title) => passage.title = label("title", title)?,
-            PassageChange::Voice(voice_id) => {
-                self.check_voice(voice_id)?;
-                passage.voice_id = voice_id;
+            NodeChange::Name(name) => node.name = label("name", name)?,
+            NodeChange::Position(position) => {
+                check_position(&position)?;
+                node.position = position;
             }
-            PassageChange::Position(Position { x, y }) => {
-                if !x.is_finite() || !y.is_finite() {
-                    return Err("A Passage has to be somewhere.".to_string());
+            NodeChange::Within(within) => {
+                self.check_within(content, &within)?;
+                node.within = within;
+            }
+            NodeChange::Link(NodeLink { outlet, target }) => {
+                self.check_target(target);
+                set_outlet(content, outlet, target)?;
+            }
+            NodeChange::Voice(voice) => {
+                self.check_voice(voice)?;
+                match content {
+                    NodeContent::Passage(PassageNode { voice_id, .. }) | NodeContent::Check(CheckNode { voice_id, .. }) => {
+                        *voice_id = voice;
+                    }
+                    _ => return Err(wrong_kind()),
                 }
-                (passage.position_x, passage.position_y) = (x, y);
             }
-            PassageChange::Target(target) => {
-                if let Some(target) = target {
-                    self.passage(target)?;
+            NodeChange::Text(update) => {
+                if !matches!(content, NodeContent::Passage(_)) {
+                    return Err(wrong_kind());
                 }
-                passage.target_passage_id = target;
+                return self.add_text(node_id, None, update);
             }
-            PassageChange::Text(update) => return self.add_text(passage_id, None, None, update),
+            NodeChange::Code(code) => check_in(content)?.code = self.free_code(node_id, checked_identifier(&code)?),
+            NodeChange::Difficulty(difficulty) => {
+                check_value(&StateValue::Number(difficulty))?;
+                check_in(content)?.difficulty = difficulty;
+            }
+            NodeChange::OnceOnly(once_only) => check_in(content)?.once_only = once_only,
+            NodeChange::Cases(all) => {
+                self.check_cases(&all)?;
+                let NodeContent::Branch(BranchNode { cases, .. }) = content else { return Err(wrong_kind()) };
+                *cases = all;
+            }
+            NodeChange::Turns(all) => {
+                self.check_turns(&all)?;
+                let NodeContent::Sequence(SequenceNode { turns, .. }) = content else { return Err(wrong_kind()) };
+                *turns = all;
+            }
+            NodeChange::AfterLast(then) => {
+                let NodeContent::Sequence(SequenceNode { after_last, .. }) = content else { return Err(wrong_kind()) };
+                *after_last = then;
+            }
+            NodeChange::Mutations(all) => {
+                self.check_mutations(&all)?;
+                let NodeContent::Effect(EffectNode { mutations, .. }) = content else { return Err(wrong_kind()) };
+                *mutations = all;
+            }
+            NodeChange::Signals(all) => {
+                check_signals(&all)?;
+                let NodeContent::Effect(EffectNode { signals, .. }) = content else { return Err(wrong_kind()) };
+                *signals = all;
+            }
         }
-        self.ctx.db.passage().passage_id().update(Passage { updated: Some(self.now.clone()), ..passage });
-        if restored {
-            self.free_names(passage_id);
-        }
+        self.ctx.db.node().node_id().update(Node { updated: Some(self.now.clone()), ..node });
         Ok(())
     }
 
-    fn create_passage(&self, passage_id: u64) -> Result<(), String> {
-        if self.ctx.db.passage().passage_id().find(passage_id).is_some() {
-            return self.passage(passage_id).map(|_| ());
+    fn create_node(&self, node_id: u64, NewNode { position, within, mut content }: NewNode) -> Result<(), String> {
+        if self.ctx.db.node().node_id().find(node_id).is_some() {
+            return self.node(node_id).map(|_| ());
         }
-        self.ctx.db.passage().insert(Passage::empty(passage_id, self.conversation_id, self.now.clone()));
+        check_position(&position)?;
+        self.check_within(&content, &within)?;
+        self.check_voice(content.voice_id())?;
+        content.retarget(|target| {
+            self.check_target(target);
+            target
+        });
+        match &mut content {
+            NodeContent::Check(check) => {
+                check_value(&StateValue::Number(check.difficulty))?;
+                check.code = self.free_code(node_id, checked_identifier(&check.code)?);
+            }
+            NodeContent::Branch(branch) => self.check_cases(&branch.cases)?,
+            NodeContent::Sequence(sequence) => self.check_turns(&sequence.turns)?,
+            NodeContent::Effect(effect) => {
+                self.check_mutations(&effect.mutations)?;
+                check_signals(&effect.signals)?;
+            }
+            NodeContent::Portal(PortalNode { exit_id }) => self.mention(*exit_id, Role::Exit),
+            NodeContent::Passage(_) | NodeContent::Options | NodeContent::Stack(_) | NodeContent::Exit(_) => {}
+        }
+        self.ctx.db.node().insert(Node {
+            node_id,
+            conversation_id: self.conversation_id,
+            name: String::new(),
+            position,
+            within,
+            content,
+            created: self.now.clone(),
+            updated: None,
+            deleted: None,
+        });
         Ok(())
     }
 
-    fn change_option(&self, passage_option_id: u64, change: ResponseOptionChange) -> Result<(), String> {
-        if let ResponseOptionChange::Create(passage_id) = change {
-            return self.create_option(passage_option_id, passage_id);
+    fn change_option(&self, response_option_id: u64, change: ResponseOptionChange) -> Result<(), String> {
+        if let ResponseOptionChange::Create(node_id) = change {
+            return self.create_option(response_option_id, node_id);
         }
-        let restored = matches!(change, ResponseOptionChange::Restore);
-        let mut option = self.option(passage_option_id)?;
+        let mut option = self.option(response_option_id)?;
         match change {
             ResponseOptionChange::Create(_) => {}
             ResponseOptionChange::Delete => {
@@ -317,21 +384,17 @@ impl Editing<'_> {
             }
             ResponseOptionChange::Restore => {
                 if option.deleted.is_some() {
-                    self.require_room(option.passage_id)?;
+                    self.require_room(option.node_id)?;
                 }
                 option.deleted = None;
             }
             ResponseOptionChange::Place(place) => {
-                if !place.is_finite() {
-                    return Err("A Response Option has to be somewhere.".to_string());
-                }
+                check_place(place)?;
                 option.place = place;
             }
-            ResponseOptionChange::Target(target) => {
-                if let Some(target) = target {
-                    self.passage(target)?;
-                }
-                option.target_passage_id = target;
+            ResponseOptionChange::Next(next) => {
+                self.check_target(next);
+                option.next = next;
             }
             ResponseOptionChange::ToneTag(tag) => {
                 option.tone_tag = tag.map(|tag| label("Tone Tag", tag)).transpose()?;
@@ -343,119 +406,29 @@ impl Editing<'_> {
                 option.condition = condition;
             }
             ResponseOptionChange::HideWhenUnmet(hide) => option.hide_when_unmet = hide,
-            ResponseOptionChange::Mutations(mutations) => {
-                self.check_mutations(&mutations)?;
-                option.mutations = mutations;
-            }
-            ResponseOptionChange::Signals(signals) => {
-                check_signals(&signals)?;
-                option.signals = signals;
-            }
-            ResponseOptionChange::Text(update) => {
-                return self.add_text(option.passage_id, Some(passage_option_id), None, update);
-            }
+            ResponseOptionChange::Text(update) => return self.add_text(option.node_id, Some(response_option_id), update),
         }
         let updated = Some(self.now.clone());
-        let option = self.ctx.db.passage_option().passage_option_id().update(PassageOption { updated, ..option });
-        if restored {
-            self.free_names(option.passage_id);
-        }
+        self.ctx.db.response_option().response_option_id().update(ResponseOption { updated, ..option });
         Ok(())
     }
 
-    fn create_option(&self, passage_option_id: u64, passage_id: u64) -> Result<(), String> {
-        self.passage(passage_id)?;
-        if self.ctx.db.passage_option().passage_option_id().find(passage_option_id).is_some() {
-            return self.option(passage_option_id).map(|_| ());
+    fn create_option(&self, response_option_id: u64, node_id: u64) -> Result<(), String> {
+        if self.node(node_id)?.content != NodeContent::Options {
+            return Err(wrong_kind());
         }
-        self.require_room(passage_id)?;
-        self.ctx.db.passage_option().insert(PassageOption {
-            passage_option_id,
-            passage_id,
+        if self.ctx.db.response_option().response_option_id().find(response_option_id).is_some() {
+            return self.option(response_option_id).map(|_| ());
+        }
+        self.require_room(node_id)?;
+        self.ctx.db.response_option().insert(ResponseOption {
+            response_option_id,
+            node_id,
             place: 0.0,
             condition: None,
-            mutations: vec![],
-            signals: vec![],
-            tone_tag: None,
-            target_passage_id: None,
-            created: self.now.clone(),
-            updated: None,
-            deleted: None,
             hide_when_unmet: false,
-        });
-        Ok(())
-    }
-
-    fn require_room(&self, passage_id: u64) -> Result<(), String> {
-        let options = self.ctx.db.passage_option().passage_id().filter(passage_id);
-        if options.filter(|option| option.deleted.is_none()).count() >= MAX_OPTIONS {
-            return Err(format!("A Passage can have up to {MAX_OPTIONS} Response Options."));
-        }
-        Ok(())
-    }
-
-    fn alternate(&self, passage_alternate_id: u64) -> Result<PassageAlternate, String> {
-        let alternate = self
-            .ctx
-            .db
-            .passage_alternate()
-            .passage_alternate_id()
-            .find(passage_alternate_id)
-            .ok_or("This Alternate doesn't exist.")?;
-        self.passage(alternate.passage_id)?;
-        Ok(alternate)
-    }
-
-    fn change_alternate(&self, passage_alternate_id: u64, change: AlternateChange) -> Result<(), String> {
-        if let AlternateChange::Create(passage_id) = change {
-            return self.create_alternate(passage_alternate_id, passage_id);
-        }
-        let mut alternate = self.alternate(passage_alternate_id)?;
-        match change {
-            AlternateChange::Create(_) => {}
-            AlternateChange::Delete => {
-                if alternate.deleted.is_none() {
-                    alternate.deleted = Some(self.now.clone());
-                }
-            }
-            AlternateChange::Restore => {
-                if alternate.deleted.is_some() {
-                    self.require_room_for_alternate(alternate.passage_id)?;
-                }
-                alternate.deleted = None;
-            }
-            AlternateChange::Place(place) => {
-                if !place.is_finite() {
-                    return Err("An Alternate has to be somewhere.".to_string());
-                }
-                alternate.place = place;
-            }
-            AlternateChange::Condition(condition) => {
-                if let Some(condition) = &condition {
-                    self.check_condition(condition)?;
-                }
-                alternate.condition = condition;
-            }
-            AlternateChange::Text(update) => {
-                return self.add_text(alternate.passage_id, None, Some(passage_alternate_id), update);
-            }
-        }
-        let updated = Some(self.now.clone());
-        self.ctx.db.passage_alternate().passage_alternate_id().update(PassageAlternate { updated, ..alternate });
-        Ok(())
-    }
-
-    fn create_alternate(&self, passage_alternate_id: u64, passage_id: u64) -> Result<(), String> {
-        self.passage(passage_id)?;
-        if self.ctx.db.passage_alternate().passage_alternate_id().find(passage_alternate_id).is_some() {
-            return self.alternate(passage_alternate_id).map(|_| ());
-        }
-        self.require_room_for_alternate(passage_id)?;
-        self.ctx.db.passage_alternate().insert(PassageAlternate {
-            passage_alternate_id,
-            passage_id,
-            place: 0.0,
-            condition: None,
+            tone_tag: None,
+            next: None,
             created: self.now.clone(),
             updated: None,
             deleted: None,
@@ -463,186 +436,57 @@ impl Editing<'_> {
         Ok(())
     }
 
-    fn require_room_for_alternate(&self, passage_id: u64) -> Result<(), String> {
-        let alternates = self.ctx.db.passage_alternate().passage_id().filter(passage_id);
-        if alternates.filter(|alternate| alternate.deleted.is_none()).count() >= MAX_ALTERNATES {
-            return Err(format!("A Passage can have up to {MAX_ALTERNATES} Alternates."));
+    fn require_room(&self, node_id: u64) -> Result<(), String> {
+        let options = self.ctx.db.response_option().node_id().filter(node_id);
+        check_count(options.filter(|option| option.deleted.is_none()).count() + 1, "Response Options")
+    }
+
+    fn check_target(&self, target: Option<u64>) {
+        if let Some(target) = target {
+            self.mention(target, Role::Target);
+        }
+    }
+
+    fn check_within(&self, content: &NodeContent, within: &Option<StackPlace>) -> Result<(), String> {
+        let Some(StackPlace { stack_id, place }) = within else { return Ok(()) };
+        if !content.stacks() {
+            return Err("Only Passages and Effects can be in a Stack.".to_string());
+        }
+        self.mention(*stack_id, Role::Stack);
+        check_place(*place)
+    }
+
+    fn check_cases(&self, cases: &[BranchCase]) -> Result<(), String> {
+        check_count(cases.len(), "cases")?;
+        check_different(cases.iter().map(|case| case.id))?;
+        for case in cases {
+            self.check_target(case.next);
+            if let Some(condition) = &case.condition {
+                self.check_condition(condition)?;
+            }
         }
         Ok(())
     }
 
-    fn check(&self, check_id: u64) -> Result<Check, String> {
-        let check = self
-            .ctx
-            .db
-            .check()
-            .check_id()
-            .find(check_id)
-            .ok_or("This Check doesn't exist.")?;
-        self.passage(check.passage_id)?;
-        Ok(check)
-    }
-
-    fn change_check(&self, check_id: u64, change: CheckChange) -> Result<(), String> {
-        if let CheckChange::Create(owner) = change {
-            return self.create_check(check_id, owner);
-        }
-        let mut check = self.check(check_id)?;
-        match change {
-            CheckChange::Create(_) => {}
-            CheckChange::Delete => {
-                if check.deleted.is_none() {
-                    check.deleted = Some(self.now.clone());
-                }
-            }
-            CheckChange::Restore => {
-                self.make_way(&check);
-                check.name = self.free_name(&check, check.name.clone());
-                check.deleted = None;
-                check.replaced_by = None;
-            }
-            CheckChange::Name(name) => check.name = self.free_name(&check, checked_identifier(&name)?),
-            CheckChange::Voice(voice_id) => {
-                self.check_voice(voice_id)?;
-                check.voice_id = voice_id;
-            }
-            CheckChange::Difficulty(difficulty) => {
-                check_value(&StateValue::Number(difficulty))?;
-                check.difficulty = difficulty;
-            }
-            CheckChange::SuccessMutations(mutations) => {
-                self.check_mutations(&mutations)?;
-                check.success_mutations = mutations;
-            }
-            CheckChange::SuccessSignals(signals) => {
-                check_signals(&signals)?;
-                check.success_signals = signals;
-            }
-            CheckChange::FailureMutations(mutations) => {
-                self.check_mutations(&mutations)?;
-                check.failure_mutations = mutations;
-            }
-            CheckChange::FailureSignals(signals) => {
-                check_signals(&signals)?;
-                check.failure_signals = signals;
-            }
-            CheckChange::FailureTarget(target) => {
-                if let FailureTarget::Passage(target) = target {
-                    self.passage(target)?;
-                }
-                check.failure_target = target;
-            }
-            CheckChange::SuccessTarget(target) => {
-                if check.passage_option_id.is_some() {
-                    return Err("Only a Passage's own Check has a success target.".into());
-                }
-                if let Some(target) = target {
-                    self.passage(target)?;
-                }
-                check.success_target = target;
-            }
-            CheckChange::Passive(passive) => {
-                if !passive && check.passage_option_id.is_none() {
-                    return Err("A Passage's own Check is always Passive.".into());
-                }
-                check.passive = passive;
-            }
-            CheckChange::OnceOnly(once_only) => check.once_only = once_only,
-        }
-        self.ctx.db.check().check_id().update(Check { updated: Some(self.now.clone()), ..check });
+    fn check_turns(&self, turns: &[SequenceTurn]) -> Result<(), String> {
+        check_count(turns.len(), "turns")?;
+        check_different(turns.iter().map(|turn| turn.id))?;
+        turns.iter().for_each(|turn| self.check_target(turn.next));
         Ok(())
-    }
-
-    fn create_check(&self, check_id: u64, owner: CheckOwner) -> Result<(), String> {
-        let (passage_id, passage_option_id) = match owner {
-            CheckOwner::Passage(id) => (self.passage(id)?.passage_id, None),
-            CheckOwner::ResponseOption(id) => (self.option(id)?.passage_id, Some(id)),
-        };
-        if self.ctx.db.check().check_id().find(check_id).is_some() {
-            return self.check(check_id).map(|_| ());
-        }
-        let taken = self.taken_check_names(check_id);
-        let check = Check {
-            check_id,
-            passage_id,
-            passage_option_id,
-            name: identifier_from("", "check", |each| taken.contains(&each.to_ascii_lowercase())),
-            voice_id: None,
-            passive: passage_option_id.is_none(),
-            once_only: false,
-            difficulty: 0.0,
-            success_mutations: vec![],
-            success_signals: vec![],
-            failure_mutations: vec![],
-            failure_signals: vec![],
-            failure_target: if passage_option_id.is_none() { FailureTarget::Unchosen } else { FailureTarget::End },
-            success_target: None,
-            created: self.now.clone(),
-            updated: None,
-            deleted: None,
-            replaced_by: None,
-        };
-        self.make_way(&check);
-        self.ctx.db.check().insert(check);
-        Ok(())
-    }
-
-    /// Deletes the other Check of the same Passage or Response Option, as it can have only one. Refusing
-    /// instead would cost whoever was second everything they did since. The editor tells whoever made
-    /// the other one.
-    fn make_way(&self, check: &Check) {
-        for other in self.ctx.db.check().passage_id().filter(check.passage_id).collect::<Vec<_>>() {
-            let same_owner = other.passage_option_id == check.passage_option_id;
-            if same_owner && other.check_id != check.check_id && other.deleted.is_none() {
-                self.ctx.db.check().check_id().update(Check {
-                    deleted: Some(self.now.clone()),
-                    replaced_by: Some(check.check_id),
-                    ..other
-                });
-            }
-        }
     }
 
     /// Two people may pick the same name at once, or restore something whose name was given away. That
-    /// shouldn't cost them their edit either.
-    fn free_name(&self, check: &Check, name: String) -> String {
-        let taken = self.taken_check_names(check.check_id);
-        free_identifier(name, |each| taken.contains(&each.to_ascii_lowercase()))
-    }
-
-    /// For the Checks that came back with a Passage or Response Option.
-    fn free_names(&self, passage_id: u64) {
-        for check in self.live_checks(passage_id) {
-            let name = self.free_name(&check, check.name.clone());
-            if name != check.name {
-                self.ctx.db.check().check_id().update(Check { name, ..check });
-            }
-        }
-    }
-
-    /// In lowercase, as names that differ only in that are the same.
-    fn taken_check_names(&self, by_other_than: u64) -> HashSet<String> {
-        let passages = self.ctx.db.passage().conversation_id().filter(self.conversation_id);
-        passages
-            .flat_map(|passage| self.live_checks(passage.passage_id))
-            .filter(|check| check.check_id != by_other_than)
-            .map(|check| check.name.to_ascii_lowercase())
-            .collect()
-    }
-
-    /// Those that a player could meet.
-    fn live_checks(&self, passage_id: u64) -> Vec<Check> {
-        if self.passage(passage_id).map_or(true, |passage| passage.deleted.is_some()) {
-            return vec![];
-        }
-        let checks = self.ctx.db.check().passage_id().filter(passage_id);
-        checks
-            .filter(|check| check.deleted.is_none())
-            .filter(|check| {
-                let option = check.passage_option_id.and_then(|id| self.ctx.db.passage_option().passage_option_id().find(id));
-                option.is_none_or(|option| option.deleted.is_none())
+    /// shouldn't cost them their edit. Names that differ only in case are the same.
+    fn free_code(&self, node_id: u64, code: String) -> String {
+        let nodes = self.ctx.db.node().conversation_id().filter(self.conversation_id);
+        let taken: HashSet<String> = nodes
+            .filter(|node| node.node_id != node_id && node.deleted.is_none())
+            .filter_map(|node| match node.content {
+                NodeContent::Check(check) => Some(check.code.to_ascii_lowercase()),
+                _ => None,
             })
-            .collect()
+            .collect();
+        free_identifier(code, |each| taken.contains(&each.to_ascii_lowercase()))
     }
 
     /// One of this Game's, deleted or not, or none.
@@ -654,30 +498,17 @@ impl Editing<'_> {
             .ok_or_else(|| "This Voice isn't in this Game.".to_string())
     }
 
-    /// To the Passage's own, unless it's that of a Response Option or an Alternate.
-    fn add_text(
-        &self,
-        passage_id: u64,
-        passage_option_id: Option<u64>,
-        passage_alternate_id: Option<u64>,
-        update: Vec<u8>,
-    ) -> Result<(), String> {
-        // No Yjs update is empty, and this would damage the text. An editor from before Checks
-        // that's still connected sends one when someone moves a Passage, as its changes are numbered otherwise.
+    /// To the text of a Passage, or that of a Response Option.
+    fn add_text(&self, node_id: u64, response_option_id: Option<u64>, update: Vec<u8>) -> Result<(), String> {
+        // No Yjs update is empty, and this would damage the text.
         if update.is_empty() {
             return Err("That isn't a text.".to_string());
         }
         if update.len() > MAX_TEXT_UPDATE_BYTES {
             return Err("That's too much text at once.".to_string());
         }
-        self.ctx.db.passage_text_update().insert(PassageTextUpdate {
-            update_id: 0,
-            passage_id,
-            passage_option_id,
-            update,
-            created: self.now.clone(),
-            passage_alternate_id,
-        });
+        let created = self.now.clone();
+        self.ctx.db.text_update().insert(TextUpdate { update_id: 0, node_id, response_option_id, update, created });
         Ok(())
     }
 
@@ -718,10 +549,7 @@ impl Editing<'_> {
                     self.check_state_variable(comparison.state_variable_id)?;
                     check_value(&comparison.value)?;
                 }
-                // One of this Conversation's, deleted or not.
-                ConditionRule::Check(rule) => {
-                    self.check(rule.check_id)?;
-                }
+                ConditionRule::Check(rule) => self.mention(rule.check_id, Role::Check),
             }
         }
         Ok(())
@@ -738,13 +566,65 @@ impl Editing<'_> {
                 StateChange::Set(value) => check_value(value)?,
                 StateChange::Increment(by) => check_value(&StateValue::Number(*by))?,
                 StateChange::Toggle => {}
-                StateChange::Lock(check_id) | StateChange::Unlock(check_id) => {
-                    self.check(*check_id)?;
-                }
+                StateChange::Lock(check_id) | StateChange::Unlock(check_id) => self.mention(*check_id, Role::Check),
             }
         }
         Ok(())
     }
+}
+
+fn wrong_kind() -> String {
+    "This kind of Node doesn't have that.".to_string()
+}
+
+fn check_in(content: &mut NodeContent) -> Result<&mut CheckNode, String> {
+    if let NodeContent::Check(check) = content { Ok(check) } else { Err(wrong_kind()) }
+}
+
+/// Does nothing when someone else just deleted the case or turn.
+fn set_outlet(content: &mut NodeContent, outlet: Outlet, target: Option<u64>) -> Result<(), String> {
+    match (content, outlet) {
+        (
+            NodeContent::Passage(PassageNode { next, .. })
+            | NodeContent::Effect(EffectNode { next, .. })
+            | NodeContent::Stack(StackNode { next })
+            | NodeContent::Exit(ExitNode { next, .. }),
+            Outlet::Next,
+        ) => *next = target,
+        (NodeContent::Check(check), Outlet::Success) => check.success = target,
+        (NodeContent::Check(check), Outlet::Failure) => check.failure = target,
+        (NodeContent::Branch(branch), Outlet::Otherwise) => branch.otherwise = target,
+        (NodeContent::Branch(branch), Outlet::Way(id)) => {
+            branch.cases.iter_mut().filter(|case| case.id == id).for_each(|case| case.next = target);
+        }
+        (NodeContent::Sequence(sequence), Outlet::Way(id)) => {
+            sequence.turns.iter_mut().filter(|turn| turn.id == id).for_each(|turn| turn.next = target);
+        }
+        _ => return Err(wrong_kind()),
+    }
+    Ok(())
+}
+
+fn check_count(count: usize, what: &str) -> Result<(), String> {
+    if count > MAX_WAYS { Err(format!("There can be up to {MAX_WAYS} {what}.")) } else { Ok(()) }
+}
+
+fn check_different(ids: impl Iterator<Item = u64>) -> Result<(), String> {
+    let mut seen = HashSet::new();
+    for id in ids {
+        if !seen.insert(id) {
+            return Err("Each way needs an id of its own.".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn check_place(place: f64) -> Result<(), String> {
+    if place.is_finite() { Ok(()) } else { Err("It has to come somewhere.".to_string()) }
+}
+
+fn check_position(Position { x, y }: &Position) -> Result<(), String> {
+    if x.is_finite() && y.is_finite() { Ok(()) } else { Err("It has to be somewhere.".to_string()) }
 }
 
 fn check_signals(signals: &[Signal]) -> Result<(), String> {

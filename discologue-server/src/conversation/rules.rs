@@ -1,9 +1,8 @@
-use spacetimedb::{SpacetimeType, ViewContext, table, view};
+//! What Nodes say about a playthrough: Conditions, State Mutations and Signals.
 
-use super::access::read_conversation;
-use super::passage::passage__view;
+use spacetimedb::SpacetimeType;
+
 use crate::state_variable::StateValue;
-use crate::user_edit_event::UserEditEvent;
 
 /// Whether all of a group's rules have to hold, or any one of them.
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
@@ -25,7 +24,7 @@ pub enum CompareOperator {
 
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct ConditionComparison {
-    /// Empty while unfinished, which leaves the Response Option unavailable.
+    /// Empty while unfinished, which is never met.
     pub state_variable_id: Option<u64>,
     pub operator: CompareOperator,
     pub value: StateValue,
@@ -41,7 +40,7 @@ pub enum CheckResult {
 /// How a Check of the same Conversation went the last time.
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub struct ConditionCheck {
-    /// It may be a deleted one, which leaves the Response Option unavailable until it's restored.
+    /// It may be a deleted one, and then this is never met until that's restored.
     pub check_id: u64,
     pub result: CheckResult,
 }
@@ -103,57 +102,4 @@ pub struct Signal {
     pub id: String,
     pub name: String,
     pub fields: Vec<SignalField>,
-}
-
-/// One Response Option, without its text, which lives in `passage_text_update`.
-#[derive(Clone)]
-#[table(accessor = passage_option)]
-pub struct PassageOption {
-    /// Made up at random by whoever creates it, like a Passage's.
-    #[primary_key]
-    pub passage_option_id: u64,
-
-    #[index(btree)]
-    pub passage_id: u64,
-
-    /// Where it comes among the Passage's others, lowest first.
-    pub place: f64,
-
-    pub condition: Option<Condition>,
-
-    pub mutations: Vec<StateMutation>,
-
-    pub signals: Vec<Signal>,
-
-    /// Only shown.
-    pub tone_tag: Option<String>,
-
-    /// Where success leads when it has a Check. Empty when it ends the Conversation. It stays when the Passage it leads to is deleted, so that
-    /// restoring that one repairs it.
-    pub target_passage_id: Option<u64>,
-
-    pub created: UserEditEvent,
-
-    pub updated: Option<UserEditEvent>,
-
-    pub deleted: Option<UserEditEvent>,
-
-    /// While it's unavailable, players don't see it at all. Otherwise they see it as locked.
-    #[default(false)]
-    pub hide_when_unmet: bool,
-}
-
-/// The Response Options of all of a Conversation's Passages. Includes deleted ones, since they can
-/// be restored.
-#[view(accessor = conversation_passage_options, public)]
-pub fn conversation_passage_options(ctx: &ViewContext, conversation_id: u64) -> Vec<PassageOption> {
-    if read_conversation(ctx, conversation_id).is_none() {
-        return vec![];
-    }
-    ctx.db
-        .passage()
-        .conversation_id()
-        .filter(conversation_id)
-        .flat_map(|passage| ctx.db.passage_option().passage_id().filter(passage.passage_id))
-        .collect()
 }

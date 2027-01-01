@@ -5,7 +5,6 @@ mod conversation;
 mod game;
 mod helpers;
 mod identifier;
-mod migration;
 mod presence;
 mod release;
 mod state_variable;

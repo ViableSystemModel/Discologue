@@ -1,7 +1,7 @@
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
 
 use crate::access::Access;
-use crate::conversation::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_conversation, write_passage};
+use crate::conversation::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_conversation, write_node};
 use crate::state_variable::{StateVariableOwner, write_state_variable};
 use crate::team::TeamReadable;
 use crate::user::{UserFindBy, UserReadable};
@@ -12,10 +12,10 @@ const MAX_FIELD_CHARS: usize = 40;
 /// Something with fields that people edit.
 #[derive(SpacetimeType, Clone, Debug, PartialEq)]
 pub enum PresenceSubject {
-    Passage(u64),
+    Node(u64),
     Voice(u64),
     StateVariable(u64),
-    /// How it begins. What's in it has subjects of its own.
+    /// What it is as a whole. What's in it has subjects of its own.
     Conversation(u64),
 }
 
@@ -80,8 +80,8 @@ pub fn publish_presence(ctx: &ReducerContext, conversation_id: u64, place: Optio
         .ok_or(NO_ACCESS)?;
     let game_id = game_of(ctx, &conversation).ok_or(NO_ACCESS)?;
     let (game_wide, belongs_here) = match place.subject {
-        PresenceSubject::Passage(passage_id) => {
-            (false, write_passage(ctx, passage_id)?.item.conversation_id == conversation_id)
+        PresenceSubject::Node(node_id) => {
+            (false, write_node(ctx, node_id)?.item.conversation_id == conversation_id)
         }
         PresenceSubject::Conversation(id) => {
             (false, write_conversation(ctx, id)?.item.conversation_id == conversation_id)

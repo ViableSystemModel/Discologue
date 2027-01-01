@@ -100,7 +100,7 @@ pub struct VoiceCopy {
     /// The same file as the Voice had. It stays for as long as this does.
     pub portrait: Option<FileId>,
 
-    /// It was already deleted then, but a Passage or Check still had it.
+    /// It was already deleted then, but a Node still had it.
     pub deleted: bool,
 }
 
@@ -275,12 +275,11 @@ pub fn make_game_release(
 }
 
 /// Keeps the Game's Voices and State Variables as they are. As in a Pull, deleted Voices only come
-/// along while a Passage or Check still has them.
+/// along while a Node still has them.
 fn copy_shared(ctx: &ReducerContext, game_id: u64, game_release_id: u64, conversation_copy_ids: &[u64]) {
     let mut used: HashSet<u64> = HashSet::new();
     for content in conversation_copy_ids.iter().filter_map(|id| copy_of(ctx, *id)) {
-        used.extend(content.passages.iter().filter_map(|passage| passage.voice_id));
-        used.extend(content.checks.iter().filter_map(|check| check.voice_id));
+        used.extend(content.nodes.iter().filter_map(|node| node.content.voice_id()));
     }
     let mut voices = voices_of_game(ctx, game_id);
     voices.sort_by_key(|voice| voice.voice_id);
