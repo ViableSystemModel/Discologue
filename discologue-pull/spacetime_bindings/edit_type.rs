@@ -4,8 +4,11 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::alternate_edit_type::AlternateEdit;
 use super::check_edit_type::CheckEdit;
+use super::opening_type::Opening;
 use super::passage_edit_type::PassageEdit;
+use super::position_type::Position;
 use super::response_option_edit_type::ResponseOptionEdit;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
@@ -20,6 +23,12 @@ pub enum Edit {
     ResponseOption(ResponseOptionEdit),
 
     Check(CheckEdit),
+
+    SetOpenings(Vec<Opening>),
+
+    SetStartPosition(Option<Position>),
+
+    Alternate(AlternateEdit),
 }
 
 impl __sdk::InModule for Edit {

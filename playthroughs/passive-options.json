@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "id": "passive-options",
     "title": "Passive Checks of Response Options",
     "identifier": "passive_options",

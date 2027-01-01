@@ -3,7 +3,7 @@ import { createRouter } from "@solidjs/router";
 import { render } from "@solidjs/web";
 import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ConversationGraph, PassageNode, ResponseOption, Check } from "~/domain/schema";
+import { type ConversationGraph, type PassageNode, type ResponseOption, type Check, START_ID } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
 import Editor from "./index";
 
@@ -67,6 +67,15 @@ const load = async () => {
     expect([...document.querySelectorAll("input")].map(({ value }) => value)).toContain("Harbor");
   });
 };
+const drag = (on: string, from: number, to: number) => {
+  const send = (type: string, clientX: number) => find(on).dispatchEvent(
+    Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse", button: 0, clientX, clientY: 160 }));
+  send("pointerdown", from);
+  send("pointermove", to);
+  send("pointerup", to);
+  flush();
+};
+const click = (on: string) => drag(on, 80, 80);
 const passages = () => graph.nodes.length;
 const passage = (id: string, x: number, options: ResponseOption[] = []): PassageNode =>
   ({ id, title: id, voiceId: null, text: "", position: { x, y: 0 }, options });
@@ -137,14 +146,7 @@ it("links the outcome whose dot was pulled", async () => {
     nodes: [passage("a", 0, [{ id: "o", text: "Go", targetId: null, ...nothing, check }]), passage("b", 600), passage("c", 1200)],
   };
   await load();
-  const pull = (dot: string, x: number) => {
-    const send = (type: string, clientX: number) => find(dot).dispatchEvent(
-      Object.assign(new Event(type, { bubbles: true, cancelable: true }), { pointerId: 1, pointerType: "mouse", button: 0, clientX, clientY: 160 }));
-    send("pointerdown", 290);
-    send("pointermove", x);
-    send("pointerup", x);
-    flush();
-  };
+  const pull = (dot: string, x: number) => drag(`[data-node-id=a] ${dot}`, 290, x);
   const leads = () => { const [option] = graph.nodes[0].options; return [option.targetId, option.check!.failureTargetId]; };
   // The view begins at 56 pixels from the left, at 56%.
   pull("[data-dot][data-failure]", 56 + 0.56 * 700);
@@ -153,6 +155,89 @@ it("links the outcome whose dot was pulled", async () => {
   expect(leads()).toEqual(["c", "b"]);
   pull("[data-dot][data-failure]", 56 + 0.56 * 100);
   expect(leads()).toEqual(["c", "a"]);
+});
+
+const met = { id: "1", name: "met", type: "boolean" as const, scope: "global" as const, defaultValue: false };
+const choose = (label: string, value: string) => {
+  const select = find(`[aria-label="${label}"]`) as HTMLSelectElement;
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  flush();
+};
+
+it("sets up how a Conversation begins, in the panel of its start", async () => {
+  graph = { ...graph, startNodeId: "a", stateVariables: [met], nodes: [passage("a", 0), passage("b", 600), passage("c", 1200)] };
+  await load();
+  click(`[data-node-id=${START_ID}]`);
+  expect(find("[role=tablist]").textContent).toContain("Start");
+  press("Add Opening");
+  press("Add Opening");
+  expect(graph.openings).toMatchObject([{ targetId: null }, { targetId: null }]);
+  expect(find("[aria-label='Opening 1']").textContent).toContain("never begins with it without a Condition");
+
+  press("+ if");
+  choose("Passage that Opening 1 leads to", "b");
+  choose("Passage that Opening 2 leads to", "c");
+  expect(graph.openings).toMatchObject([{ condition: { rules: [{ variableId: "1" }] }, targetId: "b" }, { targetId: "c" }]);
+  press("Move Opening 2 up");
+  expect(graph.openings!.map(({ targetId }) => targetId)).toEqual(["c", "b"]);
+  choose("Entry Point", "b");
+  expect(graph.startNodeId).toBe("b");
+  press("Remove Opening 1");
+  press("Remove Opening 1");
+  expect(graph.openings).toBeUndefined();
+});
+
+it("links from the start, moves it, and keeps it when it's deleted with others", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(200);
+  graph = {
+    ...graph, startNodeId: "a", openings: [{ id: "first", targetId: null }],
+    nodes: [passage("a", 0), passage("b", 600), passage("c", 1200)],
+  };
+  await load();
+  // The view begins at 56 pixels from the left, at 56%.
+  drag("[data-dot=first]", 10, 56 + 0.56 * 700);
+  expect(graph.openings).toMatchObject([{ targetId: "b" }]);
+  // Nothing can lead to the start itself.
+  drag("[data-dot=first]", 10, 56 - 0.56 * 300);
+  expect(graph.openings).toMatchObject([{ targetId: "b" }]);
+  press("Detach link: Opening 1");
+  expect(graph.openings).toMatchObject([{ targetId: null }]);
+
+  // It stays where it is when the Entry Point is another one or moves, and moves by itself.
+  expect(graph.startPosition).toBeUndefined();
+  drag("[data-dot=otherwise]", 10, 56 + 0.56 * 1300);
+  expect([graph.startNodeId, graph.startPosition]).toEqual(["c", { x: -460, y: 0 }]);
+  drag(`[data-node-id=${START_ID}]`, 10, 66);
+  expect(graph.startPosition).toEqual({ x: -360, y: 0 });
+  expect(graph.nodes[2].position).toEqual({ x: 1200, y: 0 });
+
+  key("Delete");
+  expect(document.body.textContent).toContain("The start of a Conversation can’t be deleted.");
+  expect(passages()).toBe(3);
+});
+
+it("writes Alternates of a Passage's text, in the order they're tried", async () => {
+  graph = { ...graph, startNodeId: "a", stateVariables: [met], nodes: [passage("a", 0)] };
+  await load();
+  const write = (label: string, text: string) => {
+    const field = find(`[aria-label="${label}"]`) as HTMLTextAreaElement;
+    field.value = text;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    flush();
+  };
+  press("Add Alternate");
+  expect(find("[aria-label=Alternates]").textContent).toContain("Players never see it without a Condition.");
+  press("+ if");
+  write("Text of Alternate 1", "You again.");
+  press("Add Alternate");
+  write("Text of Alternate 2", "It's you.");
+  expect(graph.nodes[0].alternates).toMatchObject([{ text: "You again.", condition: { rules: [{ variableId: "1" }] } }, { text: "It's you." }]);
+  press("Move Alternate 2 up");
+  expect(graph.nodes[0].alternates!.map(({ text }) => text)).toEqual(["It's you.", "You again."]);
+  press("Remove Alternate 1");
+  press("Remove Alternate 1");
+  expect(graph.nodes[0].alternates).toBeUndefined();
 });
 
 const reasoning = { id: "v", name: "Reasoning", identifier: "reasoning", color: "#5cb0d6" };

@@ -15,14 +15,14 @@ func test_playthroughs() -> void:
 		if name.get_extension() != "json":
 			continue
 		var content: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(name)))
-		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 5 as 5.0.
+		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 6 as 6.0.
 		var path := "user://%s.disco" % name.get_basename()
 		FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(content.scene, "", true, true))
 		var conversation: DiscoConversation = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 		for playthrough in content.playthroughs:
 			await _play(conversation, content.scene.id, playthrough.steps, "%s, %s" % [name, playthrough.name])
 			played += 1
-	expect(played >= 135, true, "found the files")
+	expect(played >= 150, true, "found the files")
 	Discologue.signal_emitted.disconnect(_on_signal)
 	Discologue.check_attempted.disconnect(_on_check)
 
@@ -118,6 +118,8 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 		expect(standing, expected.standing, label)
 	if expected.has("passage") and standing != "missing":
 		expect(passage.id if passage else null, expected.passage, label + " passage")
+	if expected.has("text"):
+		expect(passage.text if passage else null, expected.text, label + " text")
 	if expected.has("reachedBy"):
 		var by := Array(passage.checks).map(func(check): return {"check": check.id, "succeeded": check.succeeded}) if passage else []
 		expect(by, expected.reachedBy, label + " reached by")

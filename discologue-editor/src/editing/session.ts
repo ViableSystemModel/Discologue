@@ -3,8 +3,8 @@ import type { Scene } from "../domain/schema";
 import { isNumbered } from "../domain/checks";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
-  type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, createSceneReader,
-  editsBetween, findChecks, optionsOf, readCell, recordsOf, same, sameCell,
+  type AlternateRecord, type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, createSceneReader,
+  editsBetween, findChecks, partsOf, readCell, recordsOf, same, sameCell,
 } from "./content";
 import { type TextOwner, type TextUpdate, createTexts } from "./texts";
 
@@ -67,7 +67,7 @@ type Change = Cell & { before: unknown; after: unknown };
 /** One thing the person did. */
 type Step =
   | { kind: "changes"; changes: Change[]; at: number }
-  /** New Passages, Response Options and Checks, as they were made. */
+  /** New Passages, and what's new in them, as they were made. */
   | { kind: "created"; created: { of: Part; id: string; as: unknown }[] }
   /** A burst of typing. What it changed is kept with the text. */
   | { kind: "text"; of: TextOwner; id: string };
@@ -336,13 +336,18 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     }
   };
 
-  /** Everything in a Passage, Response Option or Check that someone could have changed. */
+  /** Everything in a part that someone could have changed. */
   const snapshot = (content: Content, of: Part, id: string): unknown => {
     const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<PassageRecord & OptionRecord & CheckRecord>) => rest;
     const checkAs = (checkId: string, check: CheckRecord) => ({ ...strip(check), name: askedName(checkId, check.name) });
     if (of === "check") {
       const check = content.checks.get(id);
       return check && checkAs(id, check);
+    }
+    const alternateAs = (alternate: AlternateRecord & { id: string }) => ({ ...strip(alternate), text: texts.read("alternate", alternate.id) });
+    if (of === "alternate") {
+      const alternate = content.alternates.get(id);
+      return alternate && alternateAs({ id, ...alternate });
     }
     const checkOn = findChecks(content);
     const has = (of: "passage" | "option", id: string) => {
@@ -355,7 +360,12 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       return option && optionAs({ id, ...option });
     }
     const passage = content.passages.get(id);
-    return passage && { ...strip(passage), ...has("passage", id), options: optionsOf(content, id).map(optionAs) };
+    return passage && {
+      ...strip(passage),
+      ...has("passage", id),
+      options: partsOf(content.options, id).map(optionAs),
+      alternates: partsOf(content.alternates, id).map(alternateAs),
+    };
   };
 
   const whoChanged = (content: Content, of: Edit["of"], id: string | undefined) => {
@@ -392,7 +402,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       const now = of === "check" && field === "name" && !same(stored, from) ? askedName(id!, stored as string) : stored;
       if (field === "deleted") {
         if (now === to) continue;
-        if (of === "option" && isGone(content, "passage", content.options.get(id!)!.passageId)) {
+        if ((of === "option" || of === "alternate") && isGone(content, "passage", (of === "option" ? content.options : content.alternates).get(id!)!.passageId)) {
           skipped.push("The Passage it's in was deleted.");
           continue;
         }
@@ -433,7 +443,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       const taker = of === "check" ? content.checks.get(id)?.replacedBy : undefined;
       if (taker) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has replaced that Check.`);
       if (isGone(content, of, id)) return false;
-      const what = { passage: "Passage", option: "Response Option", check: "Check" }[of];
+      const what = { passage: "Passage", option: "Response Option", alternate: "Alternate", check: "Check" }[of];
       if (content.entryPoint === id) skipped.push("That Passage is the Entry Point now.");
       else if (!same(snapshot(content, of, id), as)) skipped.push(`Someone else has worked on that new ${what}. You can still delete it.`);
       else return true;
@@ -538,7 +548,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         if (changes.length > 0) rememberChanges(changes, typing);
         // What's in something new goes away with it.
         const tops = created.filter((edit) =>
-          edit.of === "passage" || !(edit.of === "option" ? isNew("passage", edit.value) : isNew(edit.value.of, edit.value.id)));
+          edit.of === "passage" || !(edit.of === "check" ? isNew(edit.value.of, edit.value.id) : isNew("passage", edit.value)));
         if (tops.length > 0) {
           remember({ kind: "created", created: tops.map(({ of, id }) => ({ of, id, as: snapshot(after, of, id) })) });
         }
@@ -607,6 +617,8 @@ export type EditingSession = ReturnType<typeof createEditingSession>;
 const FIELD_NAMES: Record<string, string> = {
   name: "name",
   entryPoint: "Entry Point",
+  openings: "list of Openings",
+  startPosition: "position",
   title: "title",
   voiceId: "Voice",
   position: "position",
@@ -631,7 +643,7 @@ const FIELD_NAMES: Record<string, string> = {
 function isTyping({ field, before, after }: Change): boolean {
   switch (field) {
     case "name": case "title": case "toneTag": case "difficulty": return true;
-    case "condition": case "mutations": case "signals":
+    case "condition": case "openings": case "mutations": case "signals":
     case "successMutations": case "successSignals": case "failureMutations": case "failureSignals": return differsInOneValue(before, after);
     default: return false;
   }

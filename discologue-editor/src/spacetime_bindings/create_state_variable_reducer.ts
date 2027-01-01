@@ -12,8 +12,8 @@ import {
 
 import {
   StateValue,
-  StateVariableOwner,
   StateVariableType,
+  StateVariableOwner,
 } from "./types";
 
 export default {

@@ -7,8 +7,16 @@ import {
   type Rect, type Size, type View, around, centre, centreOn, fit, freeSpot, overlaps, reveal, toWorld, zoomTo,
 } from "./view";
 
-/** A Passage on the canvas. The height is known once it has been drawn. */
-export type Card = { id: string; position: Position; height?: number };
+/** A Passage on the canvas, or the start. The height is known once it has been drawn. */
+export type Card = {
+  id: string;
+  position: Position;
+  height?: number;
+  /** As wide as a Passage when it's missing. */
+  width?: number;
+  /** When links can only leave from it. */
+  takesNoLinks?: boolean;
+};
 
 /** Where a link comes from. */
 export type LinkEnd = LinkSource & { cardId: string };
@@ -82,12 +90,13 @@ export function createCanvas(on: CanvasHandlers) {
   };
 
   const known = (id: string) => cards.some((card) => card.id === id);
-  const rectOf = (card: Card): Rect => ({ ...card.position, width: NODE_WIDTH, height: card.height ?? USUAL_HEIGHT });
+  const rectOf = (card: Card): Rect => ({ ...card.position, width: card.width ?? NODE_WIDTH, height: card.height ?? USUAL_HEIGHT });
   const world = (at: Position) => toWorld(state.view, at);
 
-  const cardAt = (at: Position): string | undefined => {
+  /** What a link would lead to. */
+  const targetAt = (at: Position): string | undefined => {
     const point = { ...world(at), width: 0, height: 0 };
-    const hits = cards.filter((card) => overlaps(rectOf(card), point));
+    const hits = cards.filter((card) => !card.takesNoLinks && overlaps(rectOf(card), point));
     // Selected ones are drawn on top, and otherwise later ones are.
     return (hits.findLast((card) => state.selection.includes(card.id)) ?? hits.at(-1))?.id;
   };
@@ -138,7 +147,7 @@ export function createCanvas(on: CanvasHandlers) {
       }
       case "link": {
         const { end, from } = drag;
-        const card = cardAt(drag.at);
+        const card = targetAt(drag.at);
         const isSlip = card === end.cardId && Math.hypot(drag.at.x - from.x, drag.at.y - from.y) < OWN_CARD_DISTANCE;
         return { drag: { kind: "link", end, to: at, target: isSlip ? undefined : card }, selection, line };
       }

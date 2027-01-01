@@ -1,7 +1,7 @@
 use spacetimedb::{ConnectionId, ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
 
 use crate::access::Access;
-use crate::conversation::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_passage};
+use crate::conversation::{NO_ACCESS, access_to, find_conversation, game_of, read_conversation, write_conversation, write_passage};
 use crate::state_variable::{StateVariableOwner, write_state_variable};
 use crate::team::TeamReadable;
 use crate::user::{UserFindBy, UserReadable};
@@ -15,6 +15,8 @@ pub enum PresenceSubject {
     Passage(u64),
     Voice(u64),
     StateVariable(u64),
+    /// How it begins. What's in it has subjects of its own.
+    Conversation(u64),
 }
 
 /// The field someone is in, and what they have selected there if it's text.
@@ -80,6 +82,9 @@ pub fn publish_presence(ctx: &ReducerContext, conversation_id: u64, place: Optio
     let (game_wide, belongs_here) = match place.subject {
         PresenceSubject::Passage(passage_id) => {
             (false, write_passage(ctx, passage_id)?.item.conversation_id == conversation_id)
+        }
+        PresenceSubject::Conversation(id) => {
+            (false, write_conversation(ctx, id)?.item.conversation_id == conversation_id)
         }
         PresenceSubject::Voice(voice_id) => (true, write_voice(ctx, voice_id)?.0.game_id == game_id),
         PresenceSubject::StateVariable(state_variable_id) => {

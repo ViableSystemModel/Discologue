@@ -22,6 +22,7 @@ const PlaythroughFile = Schema.Struct({
       expect: Schema.optional(Schema.Struct({
         standing: Schema.optional(Schema.Literals(["open", "waiting", "stuck", "ended", "missing"])),
         passage: Schema.optional(Schema.NullOr(Schema.String)),
+        text: Schema.optional(Schema.String),
         reachedBy: Schema.optional(Schema.Array(Schema.Struct({ check: Schema.String, succeeded: Schema.Boolean }))),
         asks: Schema.optional(Schema.NullOr(Schema.Struct({
           check: Schema.String,
@@ -87,6 +88,7 @@ for (const [path, content] of Object.entries(files)) {
         const actual = {
           standing: now.standing,
           passage: now.passageId,
+          text: now.text,
           reachedBy: ledHere.map(({ checkId, succeeded }) => ({ check: checkId, succeeded })),
           asks: now.asked
             ? {

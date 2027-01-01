@@ -1,14 +1,20 @@
 import {
-  type ConditionExpr, type PassageNode, type Position, type ResponseOption, type Scene, type Signal, type Check, type StateMutation,
+  type Alternate, type ConditionExpr, type DamagedText, type Opening, type PassageNode, type Position, type ResponseOption, type Scene, type Signal, type Check, type StateMutation,
   checksOf,
 } from "../domain/schema";
 
-/** A Conversation as the server keeps it, one record per Passage, Response Option and Check, without texts. */
+/**
+ * A Conversation as the server keeps it, one record per Passage, Response Option,
+ * Alternate and Check, without texts.
+ */
 export type Content = {
   readonly name: string;
   readonly entryPoint: string;
+  readonly openings: ReadonlyArray<Opening>;
+  readonly startPosition?: Position;
   readonly passages: ReadonlyMap<string, PassageRecord>;
   readonly options: ReadonlyMap<string, OptionRecord>;
+  readonly alternates: ReadonlyMap<string, AlternateRecord>;
   readonly checks: ReadonlyMap<string, CheckRecord>;
 };
 
@@ -28,6 +34,9 @@ export type OptionFields = {
   readonly mutations: ReadonlyArray<StateMutation>;
   readonly signals: ReadonlyArray<Signal>;
 };
+
+/** The place is as with Response Options. */
+export type AlternateFields = Pick<OptionFields, "place" | "condition">;
 
 /** Success leads where the Response Option does, or shows the Passage. */
 export type CheckFields = Pick<Check, "name" | "passive" | "onceOnly" | "voiceId" | "difficulty" | "failureTargetId"> & {
@@ -50,6 +59,8 @@ export type PassageRecord = PassageFields & Kept & {
 
 export type OptionRecord = OptionFields & Kept & { readonly passageId: string };
 
+export type AlternateRecord = AlternateFields & Kept & { readonly passageId: string };
+
 /** What a Check is on. It has one that isn't deleted at most. */
 export type CheckOwner = { readonly of: "passage" | "option"; readonly id: string };
 
@@ -66,19 +77,25 @@ type Setting<Of extends string, Fields> = {
 /** One change. Sets something to a value whatever it was before, as on the server. */
 export type Edit =
   | { of: "conversation"; field: "name" | "entryPoint"; value: string }
+  | { of: "conversation"; field: "openings"; value: ReadonlyArray<Opening> }
+  | { of: "conversation"; field: "startPosition"; value: Position | undefined }
   | { of: "passage"; id: string; field: "created"; value: true }
+  /** In this Passage. */
   | { of: "option"; id: string; field: "created"; value: string }
+  | { of: "alternate"; id: string; field: "created"; value: string }
   | { of: "check"; id: string; field: "created"; value: CheckOwner }
   | { of: "passage"; id: string; field: "deleted"; value: boolean }
   | { of: "option"; id: string; field: "deleted"; value: boolean }
+  | { of: "alternate"; id: string; field: "deleted"; value: boolean }
   /** Creating or restoring one deletes any other on the same thing. */
   | { of: "check"; id: string; field: "deleted"; value: boolean }
   | Setting<"passage", PassageFields>
   | Setting<"option", OptionFields>
+  | Setting<"alternate", AlternateFields>
   | Setting<"check", CheckFields>;
 
 /** What someone can make, and delete again. */
-export type Part = "passage" | "option" | "check";
+export type Part = "passage" | "option" | "alternate" | "check";
 
 /** What an Edit is about, whatever it sets it to. */
 export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
@@ -119,9 +136,10 @@ export function same(a: unknown, b: unknown): boolean {
 
 export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Content {
   if (edits.length === 0) return content;
-  let { name, entryPoint } = content;
+  let conversation = content;
   const passages = new Map(content.passages);
   const options = new Map(content.options);
+  const alternates = new Map(content.alternates);
   const checks = new Map(content.checks);
   /** One Check at most stays on a Passage or Response Option, as on the server. */
   const makeWay = (id: string, owner: CheckOwner) => {
@@ -131,8 +149,7 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
   };
   for (const edit of edits) {
     if (edit.of === "conversation") {
-      if (edit.field === "name") name = edit.value;
-      else entryPoint = edit.value;
+      conversation = { ...conversation, [edit.field]: edit.value };
     } else if (edit.field === "created") {
       if (edit.of === "passage") {
         if (!passages.has(edit.id)) {
@@ -140,6 +157,8 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
         }
       } else if (edit.of === "option") {
         if (!options.has(edit.id)) options.set(edit.id, { ...EMPTY_OPTION, deleted: false, passageId: edit.value });
+      } else if (edit.of === "alternate") {
+        if (!alternates.has(edit.id)) alternates.set(edit.id, { place: 0, deleted: false, passageId: edit.value });
       } else if (!checks.has(edit.id)) {
         makeWay(edit.id, edit.value);
         checks.set(edit.id, { ...emptyCheck(edit.value.of), deleted: false, owner: edit.value });
@@ -152,33 +171,47 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
         checks.set(edit.id, { ...check, deleted: false, replacedBy: undefined });
         continue;
       }
-      const records: Map<string, Partial<Kept>> = { passage: passages, option: options, check: checks }[edit.of];
+      const records: Map<string, Partial<Kept>> = { passage: passages, option: options, alternate: alternates, check: checks }[edit.of];
       const record = records.get(edit.id);
       if (!record) continue;
       records.set(edit.id, { ...record, [edit.field]: edit.value });
     }
   }
-  return { name, entryPoint, passages, options, checks };
+  return { ...conversation, passages, options, alternates, checks };
 }
 
-export const recordsOf = (content: Content, of: Part): ReadonlyMap<string, PassageRecord | OptionRecord | CheckRecord> =>
-  ({ passage: content.passages, option: content.options, check: content.checks })[of];
+export const recordsOf = (content: Content, of: Part): ReadonlyMap<string, PassageRecord | OptionRecord | AlternateRecord | CheckRecord> =>
+  ({ passage: content.passages, option: content.options, alternate: content.alternates, check: content.checks })[of];
 
 /** What a cell holds, or undefined when what it's in isn't there. */
 export function readCell(content: Content, cell: Cell): unknown {
-  if (cell.of === "conversation") return cell.field === "name" ? content.name : content.entryPoint;
+  if (cell.of === "conversation") return content[cell.field as "name" | "entryPoint" | "openings" | "startPosition"];
   const record = recordsOf(content, cell.of).get(cell.id!);
   return record?.[cell.field as keyof typeof record];
 }
 
 export const sameCell = (a: Cell, b: Cell) => a.of === b.of && a.id === b.id && a.field === b.field;
 
-/** A Passage's Response Options, in order. */
-export function optionsOf(content: Content, passageId: string): (OptionRecord & { id: string })[] {
-  return [...content.options]
-    .filter(([, option]) => option.passageId === passageId && !option.deleted)
-    .map(([id, option]) => ({ id, ...option }))
+/** Those of a Passage's Response Options or Alternates, in order. */
+export function partsOf<Of extends OptionRecord | AlternateRecord>(records: ReadonlyMap<string, Of>, passageId: string): (Of & { id: string })[] {
+  return [...records]
+    .filter(([, record]) => record.passageId === passageId && !record.deleted)
+    .map(([id, record]) => ({ id, ...record }))
     .sort((a, b) => a.place - b.place || compareIds(a.id, b.id));
+}
+
+/** All of them by their Passage, in order. */
+function byPassage<Of extends OptionRecord | AlternateRecord>(records: ReadonlyMap<string, Of>): (passageId: string) => [id: string, record: Of][] {
+  const found = new Map<string, [string, Of][]>();
+  for (const entry of records) {
+    const [, record] = entry;
+    if (record.deleted) continue;
+    const siblings = found.get(record.passageId);
+    if (siblings) siblings.push(entry);
+    else found.set(record.passageId, [entry]);
+  }
+  for (const siblings of found.values()) siblings.sort(([a, one], [b, other]) => one.place - other.place || compareIds(a, b));
+  return (passageId) => found.get(passageId) ?? [];
 }
 
 const ownerKey = ({ of, id }: CheckOwner) => `${of} ${id}`;
@@ -223,24 +256,20 @@ const compareIds = (a: string, b: string) => a.length - b.length || (a < b ? -1 
 export function createSceneReader() {
   let last = new Map<string, { from: unknown[]; node: PassageNode }>();
 
-  return (content: Content, textOf: (of: "passage" | "option", id: string) => string, nameOf: (userId: string) => string | undefined): Omit<Scene, "damagedTexts"> => {
-    const options = new Map<string, [string, OptionRecord][]>();
-    for (const entry of content.options) {
-      const [, option] = entry;
-      if (option.deleted) continue;
-      const siblings = options.get(option.passageId);
-      if (siblings) siblings.push(entry);
-      else options.set(option.passageId, [entry]);
-    }
+  return (content: Content, textOf: (of: DamagedText["of"], id: string) => string, nameOf: (userId: string) => string | undefined): Omit<Scene, "damagedTexts"> => {
+    const [optionsIn, alternatesIn] = [byPassage(content.options), byPassage(content.alternates)];
     const checkOn = findChecks(content);
     const next: typeof last = new Map();
     const byAge = [...content.passages].sort(([a, one], [b, other]) => one.createdAt - other.createdAt || compareIds(a, b));
     const nodes = byAge.filter(([, passage]) => !passage.deleted).map(([id, passage]) => {
-      const own = (options.get(id) ?? []).sort(([a, one], [b, other]) => one.place - other.place || compareIds(a, b));
+      const [own, alternates] = [optionsIn(id), alternatesIn(id)];
       const text = textOf("passage", id);
       const ownCheck = checkOn("passage", id);
       const from: unknown[] = [passage, text, ownCheck?.[1]];
       for (const [optionId, option] of own) from.push(option, textOf("option", optionId), checkOn("option", optionId)?.[1]);
+      // So that the two lists can't be taken for each other.
+      from.push(own.length);
+      for (const [alternateId, alternate] of alternates) from.push(alternate, textOf("alternate", alternateId));
       const known = last.get(id);
       const unchanged = known?.from.length === from.length && known.from.every((each, i) => each === from[i]);
       const node: PassageNode = unchanged ? known.node : {
@@ -248,6 +277,8 @@ export function createSceneReader() {
         title: passage.title,
         voiceId: passage.voiceId,
         text,
+        alternates: alternates.length === 0 ? undefined : alternates.map(([alternateId, { condition }]): Alternate =>
+          ({ id: alternateId, text: textOf("alternate", alternateId), condition })),
         position: passage.position,
         check: ownCheck && readCheck(...ownCheck),
         options: own.map(([optionId, option]): ResponseOption => {
@@ -273,6 +304,8 @@ export function createSceneReader() {
     return {
       title: content.name,
       startNodeId: content.entryPoint,
+      openings: content.openings,
+      startPosition: content.startPosition,
       nodes,
       deletedPassages: byAge.filter(([, passage]) => passage.deleted).map(([id, passage]) => ({
         id, title: passage.title, deletedBy: passage.changedBy === undefined ? undefined : nameOf(passage.changedBy),
@@ -282,9 +315,9 @@ export function createSceneReader() {
   };
 }
 
-export type TextEdit = { of: "passage" | "option"; id: string; passageId: string; text: string };
+export type TextEdit = { of: DamagedText["of"]; id: string; passageId: string; text: string };
 
-/** What turns one Scene into the other. The texts of new Passages and Response Options come along. */
+/** What turns one Scene into the other. The texts of what's new come along. */
 export function editsBetween(content: Content, before: Scene, after: Scene): { edits: Edit[]; texts: TextEdit[] } {
   if (before === after) return { edits: [], texts: [] };
   const edits: Edit[] = [];
@@ -342,8 +375,32 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
       }
     }
     for (const id of oldOptions.keys()) edits.push({ of: "option", id, field: "deleted", value: true });
+
+    if (node.alternates === was?.alternates) continue;
+    const oldAlternates = new Map(was?.alternates?.map((alternate) => [alternate.id, alternate]));
+    const alternates = node.alternates ?? [];
+    const order = placesFor(
+      alternates.map(({ id }) => id),
+      (id) => (oldAlternates.has(id) ? content.alternates.get(id)?.place : undefined),
+    );
+    for (const { id, text, condition } of alternates) {
+      const old = oldAlternates.get(id);
+      oldAlternates.delete(id);
+      if (!old) edits.push({ of: "alternate", id, field: "created", value: node.id });
+      const place = order.get(id);
+      if (place !== undefined) edits.push({ of: "alternate", id, field: "place", value: place });
+      if (!same(condition, old?.condition)) links.push({ of: "alternate", id, field: "condition", value: condition });
+      if (text !== (old?.text ?? "")) texts.push({ of: "alternate", id, passageId: node.id, text });
+    }
+    for (const id of oldAlternates.keys()) edits.push({ of: "alternate", id, field: "deleted", value: true });
   }
   edits.push(...links);
+  if (!same(after.openings ?? [], before.openings ?? [])) {
+    edits.push({ of: "conversation", field: "openings", value: after.openings ?? [] });
+  }
+  if (!same(after.startPosition, before.startPosition)) {
+    edits.push({ of: "conversation", field: "startPosition", value: after.startPosition });
+  }
 
   if (after.title !== before.title) edits.push({ of: "conversation", field: "name", value: after.title });
   // Before anything is deleted, as the Entry Point can't be.

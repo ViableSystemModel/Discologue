@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "id": "check-locks",
     "title": "Check Locks",
     "identifier": "check_locks",

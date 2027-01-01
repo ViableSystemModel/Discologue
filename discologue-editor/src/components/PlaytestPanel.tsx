@@ -326,9 +326,18 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                     </div>
                   </div>
 
-                  <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-bone-100">
-                    {node().text || "(Empty passage)"}
-                  </p>
+                  <div class="space-y-1.5">
+                    <Show when={props.now.alternate}>
+                      {(alternate) => (
+                        <p class="font-mono text-sm text-violet-400" title={alternate().condition && `IF ${formatCondition(alternate().condition, known())}`}>
+                          Alternate {(node().alternates ?? []).findIndex(({ id }) => id === alternate().id) + 1}
+                        </p>
+                      )}
+                    </Show>
+                    <p class="font-serif text-[19px] leading-[1.6] whitespace-pre-wrap wrap-anywhere text-bone-100">
+                      {props.now.text || "(Empty passage)"}
+                    </p>
+                  </div>
 
                   {/* Above what can't be chosen, which may be long */}
                   <Show when={props.now.standing === "stuck"}>{notice()}</Show>

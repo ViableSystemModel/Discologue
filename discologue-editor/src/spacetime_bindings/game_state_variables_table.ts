@@ -12,8 +12,8 @@ import {
 import {
   StateValue,
   UserEditEvent,
-  StateVariableOwner,
   StateVariableType,
+  StateVariableOwner,
 } from "./types";
 
 

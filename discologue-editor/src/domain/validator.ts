@@ -1,10 +1,13 @@
 import { Context, Effect, Layer } from "effect";
 import {
+  type ConditionExpr,
   type ConversationGraph,
   type GraphDiagnostic,
   type PassageNode,
   type ResponseOption,
   DAMAGED_TEXT_HINT,
+  START_ID,
+  beginningsOf,
   buildReferences,
   effectsOf,
   getAllowedMutationOps,
@@ -37,12 +40,49 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
     });
   }
 
-  // Reachability BFS from start node
+  const checkCondition = (condition: ConditionExpr, key: string, at: Pick<GraphDiagnostic, "nodeId" | "optionId">, where: string) => {
+    validateCondition(condition, known).forEach(({ message, variableId }, idx) => {
+      diagnostics.push({
+        ...at,
+        id: `cond-${key}-${idx}`,
+        severity: "error",
+        about: variableId === undefined ? undefined : { of: "stateVariable", id: variableId },
+        message: `${where}: ${message}`,
+      });
+    });
+  };
+
+  for (const [index, { id, condition, targetId }] of (graph.openings ?? []).entries()) {
+    const at = { nodeId: START_ID, optionId: id };
+    const which = `Opening ${index + 1}`;
+    if (condition) checkCondition(condition, `opening-${id}`, at, `In ${which}`);
+    else {
+      diagnostics.push({
+        ...at, id: `opening-condition-${id}`, severity: "warning", message: `${which} has no Condition, so the Conversation never begins with it.`,
+      });
+    }
+    if (targetId === null) {
+      diagnostics.push({
+        ...at, id: `opening-target-${id}`, severity: "warning", message: `${which} leads nowhere, so the Conversation never begins with it.`,
+      });
+    } else if (!nodeIds.has(targetId)) {
+      const deleted = deletedPassages.get(targetId);
+      diagnostics.push({
+        ...at,
+        id: `dangling-opening-${id}`,
+        severity: "error",
+        message: `${which} leads to ${deleted ? `the deleted Passage "${deleted.title}"` : "a Passage that doesn't exist"}.`,
+      });
+    }
+  }
+
+  // Reachability BFS from wherever it can begin
   const reachable = new Set<string>();
   const queue: string[] = [];
-  if (nodeIds.has(graph.startNodeId)) {
-    reachable.add(graph.startNodeId);
-    queue.push(graph.startNodeId);
+  for (const id of beginningsOf(graph)) {
+    if (!nodeIds.has(id) || reachable.has(id)) continue;
+    reachable.add(id);
+    queue.push(id);
   }
 
   const nodeMap = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -92,8 +132,29 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         id: `unreachable-${node.id}`,
         severity: "info",
         nodeId: node.id,
-        message: `"${node.title}" is unreachable from the start passage.`,
+        message: `"${node.title}" is unreachable from the start.`,
       });
+    }
+
+    for (const [index, { id, condition }] of (node.alternates ?? []).entries()) {
+      const at = { nodeId: node.id };
+      if (graph.damagedTexts.some((damaged) => damaged.of === "alternate" && damaged.id === id)) {
+        diagnostics.push({
+          ...at,
+          id: `damaged-alternate-${id}`,
+          severity: "error",
+          message: `Part of the text of Alternate ${index + 1} of "${node.title}" ${DAMAGED_TEXT_HINT}`,
+        });
+      }
+      if (condition) checkCondition(condition, `alternate-${id}`, at, `In Alternate ${index + 1} of "${node.title}"`);
+      else {
+        diagnostics.push({
+          ...at,
+          id: `alternate-condition-${id}`,
+          severity: "warning",
+          message: `Alternate ${index + 1} of "${node.title}" has no Condition, so players never see it.`,
+        });
+      }
     }
 
     const own: Partial<ResponseOption> & Pick<PassageNode, "check"> = { check: node.check };
@@ -162,17 +223,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
         });
       }
 
-      if (opt.condition) {
-        validateCondition(opt.condition, known).forEach(({ message, variableId }, idx) => {
-          diagnostics.push({
-            ...at,
-            id: `cond-${key}-${idx}`,
-            severity: "error",
-            about: variableId === undefined ? undefined : { of: "stateVariable", id: variableId },
-            message: `In "${node.title}": ${message}`,
-          });
-        });
-      }
+      if (opt.condition) checkCondition(opt.condition, key, at, `In "${node.title}"`);
 
       for (const mutation of effectsOf(opt).flatMap(({ mutations }) => mutations)) {
         if ("checkId" in mutation) {

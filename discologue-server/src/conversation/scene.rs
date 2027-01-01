@@ -2,10 +2,11 @@ use std::collections::BTreeSet;
 
 use spacetimedb::{ReducerContext, SpacetimeType, Table, ViewContext, reducer, table, view};
 
+use super::alternate::conversation_passage_alternates;
 use super::access::{NO_ACCESS, Reading, Writing, access_to, game_of, may_share, read_conversation, write_conversation};
 use super::copy::{ConversationContent, read_content};
 use super::passage::{Passage, conversation_passages, passage};
-use super::passage_option::conversation_passage_options;
+use super::passage_option::{Condition, conversation_passage_options};
 use super::sharing::{SharedTeam, conversation_share__view};
 use super::check::conversation_checks;
 use crate::access::Access;
@@ -14,6 +15,23 @@ use crate::identifier::{checked_identifier, identifier_from};
 use crate::team::TeamReadable;
 use crate::user::{UserFindBy, UserReadable};
 use crate::user_edit_event::UserEditEvent;
+
+/// A way for a Conversation to begin that isn't its Entry Point. The first one that can be used is.
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct Opening {
+    pub id: String,
+    /// Empty while unfinished. It's never used then.
+    pub condition: Option<Condition>,
+    /// Empty until someone chooses. It stays when that Passage is deleted, as it can be restored. It's
+    /// passed over in both cases.
+    pub target_passage_id: Option<u64>,
+}
+
+#[derive(SpacetimeType, Clone, Debug, PartialEq)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+}
 
 #[derive(Clone)]
 #[table(accessor = conversation)]
@@ -32,7 +50,7 @@ pub struct Conversation {
     /// What game code calls it. Unique within the Game, across its Teams.
     pub identifier: String,
 
-    /// The Passage it starts with. Never a deleted one.
+    /// The Passage it starts with when no Opening can be used. Never a deleted one.
     #[unique]
     pub entry_point: u64,
 
@@ -45,6 +63,16 @@ pub struct Conversation {
     /// Who last chose another identifier. Empty while it's the first one.
     #[default(None::<UserEditEvent>)]
     pub identified: Option<UserEditEvent>,
+
+    /// In the order they're tried. Empty when there are none, as a new column can't start as an empty
+    /// list.
+    #[default(None::<Vec<Opening>>)]
+    pub openings: Option<Vec<Opening>>,
+
+    /// Where its start is on the canvas. Empty until someone moves it, and it's beside the Entry Point
+    /// until then.
+    #[default(None::<Position>)]
+    pub start_position: Option<Position>,
 }
 
 /// A Conversation as the caller may see it.
@@ -56,6 +84,8 @@ pub struct MyConversation {
     pub name: String,
     pub identifier: String,
     pub entry_point: u64,
+    pub openings: Vec<Opening>,
+    pub start_position: Option<Position>,
     /// The caller.
     pub user_id: u64,
     pub access: Access,
@@ -90,6 +120,8 @@ pub fn create_conversation(ctx: &ReducerContext, team_id: u64, name: String) -> 
         updated: None,
         deleted: None,
         identified: None,
+        openings: None,
+        start_position: None,
     });
     ctx.db.passage().insert(Passage {
         title: "Opening".to_string(),
@@ -145,12 +177,15 @@ pub struct ConversationEditor {
 pub fn conversation_editors(ctx: &ViewContext, conversation_id: u64) -> Vec<ConversationEditor> {
     let passages = conversation_passages(ctx, conversation_id);
     let options = conversation_passage_options(ctx, conversation_id);
+    let alternates = conversation_passage_alternates(ctx, conversation_id);
     let checks = conversation_checks(ctx, conversation_id);
     let of_passages = passages.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
     let of_options = options.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
+    let of_alternates = alternates.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
     let of_checks = checks.into_iter().flat_map(|row| [Some(row.created), row.updated, row.deleted]);
     of_passages
         .chain(of_options)
+        .chain(of_alternates)
         .chain(of_checks)
         .flatten()
         .map(|edit| edit.by)
@@ -182,6 +217,8 @@ pub fn open_conversation(ctx: &ViewContext, conversation_id: u64) -> Option<MyCo
         name: conversation.name,
         identifier: conversation.identifier,
         entry_point: conversation.entry_point,
+        openings: conversation.openings.unwrap_or_default(),
+        start_position: conversation.start_position,
         user_id,
         access,
         shared_with,

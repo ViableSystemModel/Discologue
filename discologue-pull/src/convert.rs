@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use discologue_rules::{
-    Check, CompareOp, Condition, Conversation, Kind, LatestResult, Logic, Mutation, Outcome, Passage, ResponseOption, Scope, Signal, SignalField,
-    StateVariable, Value, Voice,
+    Alternate, Check, CompareOp, Condition, Conversation, Kind, LatestResult, Logic, Mutation, Opening, Outcome, Passage, ResponseOption, Scope,
+    Signal, SignalField, StateVariable, Value, Voice,
 };
 
 use crate::spacetime_bindings as stored;
@@ -93,6 +93,7 @@ pub fn conversation(content: stored::ConversationContent, identifier: String) ->
         title: row.title,
         voice_id: row.voice_id.map(|id| id.to_string()),
         text: row.text,
+        alternates: row.alternates.unwrap_or_default().into_iter().map(alternate).collect(),
         options: options.remove(&row.passage_id).unwrap_or_default(),
         check: checks.remove(&(row.passage_id, None)).map(check),
     });
@@ -101,10 +102,19 @@ pub fn conversation(content: stored::ConversationContent, identifier: String) ->
         title: row.name,
         identifier,
         start_node_id: row.entry_point.to_string(),
+        openings: row.openings.unwrap_or_default().into_iter().map(opening).collect(),
         voices: vec![],
         passages: passages.collect(),
         state_variables: content.state_variables.into_iter().map(|each| own_variable(each, row.conversation_id)).collect(),
     }
+}
+
+fn opening(row: stored::Opening) -> Opening {
+    Opening { id: row.id, condition: row.condition.map(condition), target_id: row.target_passage_id.map(|id| id.to_string()) }
+}
+
+fn alternate(row: stored::AlternateCopy) -> Alternate {
+    Alternate { id: row.passage_alternate_id.to_string(), text: row.text, condition: row.condition.map(condition) }
 }
 
 fn option(row: stored::PassageOptionCopy, check: Option<stored::CheckCopy>) -> ResponseOption {

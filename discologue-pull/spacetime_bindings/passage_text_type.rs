@@ -10,6 +10,7 @@ pub struct PassageText {
     pub update_id: u64,
     pub passage_id: u64,
     pub passage_option_id: Option<u64>,
+    pub passage_alternate_id: Option<u64>,
     pub update: Vec<u8>,
 }
 
@@ -24,6 +25,7 @@ pub struct PassageTextCols {
     pub update_id: __sdk::__query_builder::Col<PassageText, u64>,
     pub passage_id: __sdk::__query_builder::Col<PassageText, u64>,
     pub passage_option_id: __sdk::__query_builder::Col<PassageText, Option<u64>>,
+    pub passage_alternate_id: __sdk::__query_builder::Col<PassageText, Option<u64>>,
     pub update: __sdk::__query_builder::Col<PassageText, Vec<u8>>,
 }
 
@@ -34,6 +36,10 @@ impl __sdk::__query_builder::HasCols for PassageText {
             update_id: __sdk::__query_builder::Col::new(table_name, "update_id"),
             passage_id: __sdk::__query_builder::Col::new(table_name, "passage_id"),
             passage_option_id: __sdk::__query_builder::Col::new(table_name, "passage_option_id"),
+            passage_alternate_id: __sdk::__query_builder::Col::new(
+                table_name,
+                "passage_alternate_id",
+            ),
             update: __sdk::__query_builder::Col::new(table_name, "update"),
         }
     }

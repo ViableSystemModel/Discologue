@@ -4,6 +4,8 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::opening_type::Opening;
+
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
 pub struct ConversationCopy {
@@ -14,6 +16,7 @@ pub struct ConversationCopy {
     pub identifier: String,
     pub entry_point: u64,
     pub changed_at: __sdk::Timestamp,
+    pub openings: Option<Vec<Opening>>,
 }
 
 impl __sdk::InModule for ConversationCopy {
@@ -31,6 +34,7 @@ pub struct ConversationCopyCols {
     pub identifier: __sdk::__query_builder::Col<ConversationCopy, String>,
     pub entry_point: __sdk::__query_builder::Col<ConversationCopy, u64>,
     pub changed_at: __sdk::__query_builder::Col<ConversationCopy, __sdk::Timestamp>,
+    pub openings: __sdk::__query_builder::Col<ConversationCopy, Option<Vec<Opening>>>,
 }
 
 impl __sdk::__query_builder::HasCols for ConversationCopy {
@@ -47,6 +51,7 @@ impl __sdk::__query_builder::HasCols for ConversationCopy {
             identifier: __sdk::__query_builder::Col::new(table_name, "identifier"),
             entry_point: __sdk::__query_builder::Col::new(table_name, "entry_point"),
             changed_at: __sdk::__query_builder::Col::new(table_name, "changed_at"),
+            openings: __sdk::__query_builder::Col::new(table_name, "openings"),
         }
     }
 }

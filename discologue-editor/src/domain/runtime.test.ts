@@ -2,7 +2,7 @@ import { Cause, Logger } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { alsoLogTo } from "../errors/errors";
 import { createEditorRuntime } from "./runtime";
-import { type ConversationGraph, type PassageNode, type ResponseOption, type Check, type StateVariable, voiceLabel } from "./schema";
+import { type ConversationGraph, type PassageNode, type ResponseOption, type Check, type StateVariable, START_ID, voiceLabel } from "./schema";
 
 const trust: StateVariable = { id: "1", name: "trust", type: "number", scope: "global", defaultValue: 1 };
 const ready: StateVariable = { id: "2", name: "ready", type: "boolean", scope: "conversation", defaultValue: false };
@@ -19,7 +19,7 @@ describe("checking and exporting", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 5, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 6, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
       { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
       { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
@@ -155,6 +155,44 @@ describe("checking and exporting", () => {
       { severity: "error", nodeId: "a", message: expect.stringMatching(/^Part of the text of "a" is damaged/) },
       { severity: "error", nodeId: "a", optionId: "o", message: expect.stringMatching(/^Part of the text of a Response Option in "a" is damaged/) },
     ]);
+  });
+
+  const met = { kind: "compare" as const, variableId: "2", op: "eq" as const, value: true };
+
+  it("points out Openings and Alternates that can't be used", () => {
+    const nodes = [passage("a", {
+      alternates: [{ id: "x", text: "", condition: met }, { id: "y", text: "" }, { id: "z", text: "", condition: { ...met, variableId: "gone" } }],
+    }), passage("b"), passage("c")];
+    const openings = [
+      { id: "1", condition: met, targetId: "b" },
+      { id: "2", targetId: "c" },
+      { id: "3", condition: { ...met, variableId: null }, targetId: null },
+      { id: "4", condition: met, targetId: "pier" },
+    ];
+    const problems = start().validateGraph({ ...graph(nodes), openings, deletedPassages: [{ id: "pier", title: "Pier" }], damagedTexts: [{ of: "alternate", id: "x" }] });
+    expect(problems.map(({ severity, nodeId, message }) => [severity, nodeId, message])).toEqual([
+      ["warning", START_ID, "Opening 2 has no Condition, so the Conversation never begins with it."],
+      ["error", START_ID, expect.stringMatching(/^In Opening 3: /)],
+      ["warning", START_ID, "Opening 3 leads nowhere, so the Conversation never begins with it."],
+      ["error", START_ID, 'Opening 4 leads to the deleted Passage "Pier".'],
+      ["error", "a", expect.stringMatching(/^Part of the text of Alternate 1 of "a" is damaged/)],
+      ["warning", "a", 'Alternate 2 of "a" has no Condition, so players never see it.'],
+      ["error", "a", expect.stringMatching(/^In Alternate 3 of "a": /)],
+      // An Opening that's never used doesn't lead there.
+      ["info", "c", '"c" is unreachable from the start.'],
+    ]);
+  });
+
+  it("exports what Openings and Alternates use, and not where the start is on the canvas", async () => {
+    const about = (variableId: string) => ({ ...met, variableId });
+    const exported = JSON.parse(await start().encodeGraphJson({
+      ...graph([passage("a", { alternates: [{ id: "x", text: "Hm.", condition: about("6") }] })]),
+      openings: [{ id: "1", condition: about("1"), targetId: "a" }],
+      startPosition: { x: 1, y: 2 },
+    }));
+    expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["trust", "ready", "warmth"]);
+    expect(exported).toMatchObject({ openings: [{ targetId: "a" }], nodes: [{ alternates: [{ text: "Hm." }] }] });
+    expect(exported).not.toHaveProperty("startPosition");
   });
 
   it("warns about Passive Checks that are Once Only", () => {

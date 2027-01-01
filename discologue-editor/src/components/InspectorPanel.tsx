@@ -1,8 +1,6 @@
 import { readableAccent } from "~/lib/theme";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import {
-  ArrowDown,
-  ArrowUp,
   Copy,
   EyeOff,
   Flag,
@@ -26,6 +24,8 @@ import {
   DAMAGED_TEXT_HINT,
 } from "~/domain/schema";
 import { type Bindings, isMac, waysTo } from "~/input/bindings";
+import { AlternatesEditor } from "./AlternatesEditor";
+import { OrderButtons, movedBy } from "./OrderButtons";
 import { Portrait } from "./Portrait";
 import { ChoiceBar } from "./ChoiceBar";
 import { ConditionBuilder } from "./ConditionBuilder";
@@ -208,52 +208,15 @@ export function InspectorPanel(props: InspectorPanelProps) {
     if (nodeId && voiceId) props.onUpdateNode(nodeId, (n) => ({ ...n, voiceId }));
   };
 
-  const addOption = () => {
-    const node = props.node;
-    if (!node) return;
-    const nextOption: ResponseOption = {
-      id: newStoredId(),
-      text: "",
-      targetId: null,
-      mutations: [],
-      signals: [],
-    };
-    props.onUpdateNode(node.id, (n) => ({ ...n, options: [...n.options, nextOption] }));
+  const changeOptions = (change: (options: PassageNode["options"]) => PassageNode["options"]) => {
+    if (props.node) props.onUpdateNode(props.node.id, (n) => ({ ...n, options: change(n.options) }));
   };
 
-  const updateOption = (
-    optionId: string,
-    updater: (opt: ResponseOption) => ResponseOption
-  ) => {
-    const node = props.node;
-    if (!node) return;
-    props.onUpdateNode(node.id, (n) => ({
-      ...n,
-      options: n.options.map((o) => (o.id === optionId ? updater(o) : o)),
-    }));
-  };
+  const addOption = () =>
+    changeOptions((options) => [...options, { id: newStoredId(), text: "", targetId: null, mutations: [], signals: [] }]);
 
-  const deleteOption = (optionId: string) => {
-    const node = props.node;
-    if (!node) return;
-    props.onUpdateNode(node.id, (n) => ({
-      ...n,
-      options: n.options.filter((o) => o.id !== optionId),
-    }));
-  };
-
-  const moveOption = (index: number, delta: -1 | 1) => {
-    const node = props.node;
-    if (!node) return;
-    const nextIndex = index + delta;
-    if (nextIndex < 0 || nextIndex >= node.options.length) return;
-    props.onUpdateNode(node.id, (n) => {
-      const next = [...n.options];
-      const [item] = next.splice(index, 1);
-      next.splice(nextIndex, 0, item);
-      return { ...n, options: next };
-    });
-  };
+  const updateOption = (optionId: string, updater: (opt: ResponseOption) => ResponseOption) =>
+    changeOptions((options) => options.map((option) => (option.id === optionId ? updater(option) : option)));
 
   return (
     <Show
@@ -534,6 +497,20 @@ export function InspectorPanel(props: InspectorPanelProps) {
             </div>
 
             <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
+            <AlternatesEditor
+              passage={nodeAccessor()}
+              known={known()}
+              damaged={props.graph.damagedTexts}
+              canWrite={props.canWrite}
+              onChange={(change) => props.onUpdateNode(nodeAccessor().id, (n) => {
+                const alternates = change(n.alternates ?? []);
+                return { ...n, alternates: alternates.length > 0 ? alternates : undefined };
+              })}
+              placeOf={place}
+              presence={props.presence}
+              onPlace={props.onPlace}
+            />
+
             <div class="mt-4">
               <CheckEditor
                 graph={props.graph}
@@ -616,32 +593,13 @@ export function InspectorPanel(props: InspectorPanelProps) {
                               title="Optional tone tag"
                             />
                             </PresenceField>
-                            <button
-                              type="button"
-                              class="rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-bone-100 disabled:opacity-30"
-                              disabled={index() === 0}
-                              onClick={() => moveOption(index(), -1)}
-                              title="Move up" aria-label="Move option up"
-                            >
-                              <ArrowUp class="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              class="rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-bone-100 disabled:opacity-30"
-                              disabled={index() === nodeAccessor().options.length - 1}
-                              onClick={() => moveOption(index(), 1)}
-                              title="Move down" aria-label="Move option down"
-                            >
-                              <ArrowDown class="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              class="rounded-[2px] p-1 text-bone-400 hover:bg-ink-800 hover:text-vermilion-400"
-                              onClick={() => deleteOption(option().id)}
-                              title="Remove option" aria-label="Remove option"
-                            >
-                              <Trash2 class="h-3 w-3" />
-                            </button>
+                            <OrderButtons
+                              name={`option ${index() + 1}`}
+                              index={index()}
+                              count={nodeAccessor().options.length}
+                              onMove={(by) => changeOptions((options) => movedBy(options, option().id, by))}
+                              onRemove={() => changeOptions((options) => options.filter((each) => each.id !== option().id))}
+                            />
                           </div>
                         </div>
 

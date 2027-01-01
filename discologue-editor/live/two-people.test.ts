@@ -108,6 +108,58 @@ test("two people write together until one of them loses access", async () => {
   for (const { page } of [olasEditor, anasEditor]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
+test("Openings and Alternates are written together", async () => {
+  const [una, leo] = await Promise.all([signIn("Nell"), signIn("Leo")]);
+  const { teamId, conversationId } = await startGame(una);
+  await joinTeam(una, teamId, leo);
+  const [unas, leos] = [openEditor(una, conversationId), openEditor(leo, conversationId)];
+  await waitFor(() => [unas, leos].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+  await unas.createStateVariable({ name: "met", type: "boolean", scope: "global", defaultValue: false });
+  await waitFor(() => expect(leos.open().graph.stateVariables).toHaveLength(1));
+
+  const passageId = unas.passages()[0].id;
+  const condition = { kind: "compare" as const, variableId: unas.open().graph.stateVariables[0].id, op: "eq" as const, value: true };
+  const alternates = [{ id: newStoredId(), text: "You again.", condition }, { id: newStoredId(), text: "Hm." }];
+  const openings = [{ id: "a", condition, targetId: passageId }, { id: "b", targetId: null }];
+  unas.change((scene) => ({
+    ...scene, openings, startPosition: { x: -7, y: 7 }, nodes: scene.nodes.map((node) => ({ ...node, text: "Hello.", alternates })),
+  }));
+  await waitFor(() => {
+    expect(leos.open().graph).toMatchObject({ openings, startPosition: { x: -7, y: 7 } });
+    expect(leos.passages()[0]).toMatchObject({ text: "Hello.", alternates });
+  });
+
+  // They type in the same Alternate at once.
+  const setText = (editor: typeof unas, text: string) => editor.setPassage(passageId, {
+    alternates: editor.passages()[0].alternates!.map((each, at) => (at === 0 ? { ...each, text } : each)),
+  });
+  setText(unas, "Oh. You again.");
+  setText(leos, "You again. Come in.");
+  const texts = (editor: typeof unas) => editor.passages()[0].alternates?.map(({ text }) => text);
+  await waitFor(() => [unas, leos].forEach((editor) => expect(texts(editor)).toEqual(["Oh. You again. Come in.", "Hm."])));
+
+  // Another order, one less, and back again.
+  leos.change((scene) => ({
+    ...scene, openings: [openings[1], openings[0]],
+    nodes: scene.nodes.map((node) => ({ ...node, alternates: node.alternates!.slice(1) })),
+  }));
+  await waitFor(() => {
+    expect(texts(unas)).toEqual(["Hm."]);
+    expect(unas.open().graph.openings?.map(({ id }) => id)).toEqual(["b", "a"]);
+  });
+  await waitFor(() => expect(leos.open().saving).toBe("saved"));
+  leos.undo();
+  await waitFor(() => {
+    expect(texts(unas)).toEqual(["Oh. You again. Come in.", "Hm."]);
+    expect(unas.open().graph.openings).toEqual(openings);
+  });
+
+  // Others see who is at the start.
+  unas.setPlace({ subject: "conversation", id: String(conversationId), field: "a/condition" });
+  await waitFor(() => expect(leos.page.presence).toMatchObject([{ subject: "conversation", label: "Nell", field: "a/condition" }]));
+  for (const { page } of [unas, leos]) expect(page).toMatchObject({ notes: [], problem: "" });
+});
+
 test("Checks are written together, and never two on one Response Option", async () => {
   const [ida, max] = await Promise.all([signIn("Ida"), signIn("Max")]);
   const { teamId, conversationId } = await startGame(ida);

@@ -7,7 +7,7 @@ import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import { DbConnection } from "../spacetime_bindings";
 import type { MyConversation, PassageText, Place as StoredPlace, StateVariableOwner } from "../spacetime_bindings/types";
 import {
-  readCheck, readOption, readPassage, readStateVariable, readTextUpdates, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
+  readAlternate, readCheck, readOpening, readOption, readPassage, readStateVariable, readTextUpdates, readVoice, storeEdit, storeTextUpdate, storeValue, storeVariableType,
 } from "./dialogue";
 import { lostForGood, neverConnected, RECONNECT, reportConnection } from "./connection";
 import { sendProfile, type Profile } from "./profile";
@@ -18,7 +18,8 @@ export type ConversationInfo = MyConversation;
 
 /** A field someone can be in, and what they have selected there if it's text. */
 export type Place = {
-  subject: "passage" | "voice" | "stateVariable";
+  /** The Conversation itself is for how it begins. */
+  subject: "passage" | "voice" | "stateVariable" | "conversation";
   id: string;
   field: string;
   anchor?: number;
@@ -208,9 +209,13 @@ export function openConversation(
     const content: Content = {
       name: current.name,
       entryPoint: String(current.entryPoint),
+      openings: readRow(current, (row) => row.openings.map(readOpening)),
+      startPosition: current.startPosition,
       passages: new Map(ready.map((row) => [String(row.passageId), readRow(row, readPassage)])),
       options: new Map([...connection.db.conversationPassageOptions.iter()]
         .map((row) => [String(row.passageOptionId), readRow(row, readOption)])),
+      alternates: new Map([...connection.db.conversationPassageAlternates.iter()]
+        .map((row) => [String(row.passageAlternateId), readRow(row, readAlternate)])),
       checks: new Map([...connection.db.conversationChecks.iter()]
         .map((row) => [String(row.checkId), readRow(row, readCheck)])),
     };
@@ -306,6 +311,7 @@ export function openConversation(
           `SELECT * FROM open_conversation(${conversationId})`,
           `SELECT * FROM conversation_passages(${conversationId})`,
           `SELECT * FROM conversation_passage_options(${conversationId})`,
+          `SELECT * FROM conversation_passage_alternates(${conversationId})`,
           `SELECT * FROM conversation_checks(${conversationId})`,
           `SELECT * FROM conversation_editors(${conversationId})`,
           `SELECT * FROM conversation_voices(${conversationId})`,
@@ -333,6 +339,7 @@ export function openConversation(
       conn.db.openConversation,
       conn.db.conversationPassages,
       conn.db.conversationPassageOptions,
+      conn.db.conversationPassageAlternates,
       conn.db.conversationChecks,
       conn.db.conversationEditors,
       conn.db.conversationVoices,
@@ -362,7 +369,8 @@ export function openConversation(
   const canWrite = () => info?.access.tag === "Write";
 
   /** The server decides. This only avoids asking for what it would refuse. */
-  const mayShow = (to: Place) => canWrite() || (to.subject !== "passage" && info?.gameAccess.tag === "Write");
+  const mayShow = (to: Place) =>
+    canWrite() || ((to.subject === "voice" || to.subject === "stateVariable") && info?.gameAccess.tag === "Write");
 
   const publishPlace = () => {
     const next = place ? JSON.stringify(place) : "";
@@ -488,7 +496,8 @@ function storeOwner(variable: NewStateVariable, conversationId: bigint): StateVa
   }
 }
 
-const SUBJECTS = { passage: "Passage", voice: "Voice", stateVariable: "StateVariable" } as const;
+const SUBJECTS = { passage: "Passage", voice: "Voice", stateVariable: "StateVariable", conversation: "Conversation" } as const;
+const SUBJECTS_READ = { Passage: "passage", Voice: "voice", StateVariable: "stateVariable", Conversation: "conversation" } as const;
 
 const storePlace = (place: Place): StoredPlace => ({
   subject: { tag: SUBJECTS[place.subject], value: BigInt(place.id) },
@@ -498,7 +507,7 @@ const storePlace = (place: Place): StoredPlace => ({
 });
 
 const readPlace = ({ subject, field, anchor, head }: StoredPlace): Required<Place> => ({
-  subject: subject.tag === "Passage" ? "passage" : subject.tag === "Voice" ? "voice" : "stateVariable",
+  subject: SUBJECTS_READ[subject.tag],
   id: String(subject.value),
   field,
   anchor,

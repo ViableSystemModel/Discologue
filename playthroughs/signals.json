@@ -1,6 +1,6 @@
 {
   "scene": {
-    "schemaVersion": 5,
+    "schemaVersion": 6,
     "id": "signals",
     "title": "Signals",
     "identifier": "signals",

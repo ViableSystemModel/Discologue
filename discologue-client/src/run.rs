@@ -269,7 +269,7 @@ impl DiscoRun {
         self.settle(from.clone());
         let same = match (&before, &self.passage) {
             _ if self.check.is_some() => false,
-            (Some(before), Some(now)) => now.bind().offers_the_same_as(&before.bind()),
+            (Some(before), Some(now)) => now.bind().is_the_same_as(&before.bind()),
             (before, now) => before.is_none() && now.is_none(),
         };
         if same {

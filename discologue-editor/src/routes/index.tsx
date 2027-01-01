@@ -29,15 +29,18 @@ import {
 } from "@lucide/solid";
 import {
   type ConversationGraph,
+  type Opening,
   type PassageNode,
   type Position,
   type Scene,
   MAX_LABEL_LENGTH,
+  OTHERWISE,
+  START_ID,
   newStoredId,
   usable,
 } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
-import { computeAutoLayout } from "~/domain/layout";
+import { computeAutoLayout, withStartInPlace } from "~/domain/layout";
 import { type OpenPlaytest, createEditorRuntime } from "~/domain/runtime";
 import { ExpectedError, guard, report } from "~/errors/errors";
 import type { Playtest } from "~/playtest/playtest";
@@ -51,6 +54,7 @@ import { type Choices, STORAGE_KEY, combine, keepChoices, readChoices } from "~/
 import { heldKeys, keyName, targetOf } from "~/input/dom";
 import { createInput, type Performed } from "~/input/input";
 import { InspectorPanel } from "~/components/InspectorPanel";
+import { StartPanel } from "~/components/StartPanel";
 import { PlaytestPanel } from "~/components/PlaytestPanel";
 import { StateAndSignalsPanel } from "~/components/StateAndSignalsPanel";
 import { ExportModal } from "~/components/ExportModal";
@@ -98,7 +102,7 @@ export default function Home() {
   const canvas = createCanvas({
     changed: (state) => setCanvasState(state),
     opened: (id) => {
-      if (activeTab() === "playtest" || !graph().nodes.some((node) => node.id === id)) return;
+      if (activeTab() === "playtest" || (id !== START_ID && !graph().nodes.some((node) => node.id === id))) return;
       setActiveTab("inspector");
       setMobileInspectorOpen(true);
     },
@@ -108,7 +112,7 @@ export default function Home() {
   });
   const [canvasState, setCanvasState] = createSignal<CanvasState>(canvas.state());
   const selection = createMemo(() => canvasState().selection);
-  /** The Passage that's open in the inspector: the selected one, unless there are several. */
+  /** What's open in the inspector: the selected Passage or the start, unless several are selected. */
   const selectedNodeId = createMemo(() => (selection().length === 1 ? selection()[0] : null));
   const [activeTab, setActiveTab] = createSignal<SidebarTab>("inspector");
   const [mobileInspectorOpen, setMobileInspectorOpen] = createSignal(false);
@@ -150,7 +154,10 @@ export default function Home() {
   const [presence, setPresence] = createSignal<ReadonlyArray<Presence>>([]);
   const presenceByPassage = createMemo(() => {
     const byPassage: Record<string, Presence[]> = {};
-    for (const each of presence()) if (each.subject === "passage") (byPassage[each.id] ??= []).push(each);
+    for (const each of presence()) {
+      const id = each.subject === "passage" ? each.id : each.subject === "conversation" ? START_ID : undefined;
+      if (id !== undefined) (byPassage[id] ??= []).push(each);
+    }
     return byPassage;
   });
 
@@ -389,10 +396,17 @@ export default function Home() {
     changeNodes((nodes) => nodes.map((node) => (node.id === nodeId ? updater(node) : node)));
 
   const handleMoveNodes = (positions: ReadonlyMap<string, Position>) =>
-    changeNodes((nodes) => nodes.map((node) => {
-      const position = positions.get(node.id);
-      return position ? { ...node, position } : node;
-    }));
+    session?.change((scene) => {
+      const { startPosition, ...rest } = positions.has(scene.startNodeId) || positions.has(START_ID) ? withStartInPlace(scene) : scene;
+      return {
+        ...rest,
+        startPosition: positions.get(START_ID) ?? startPosition,
+        nodes: scene.nodes.map((node) => {
+          const position = positions.get(node.id);
+          return position ? { ...node, position } : node;
+        }),
+      };
+    });
 
   const handleCreateNodeAt = (pos: Position) => {
     if (!canEdit()) return;
@@ -435,15 +449,28 @@ export default function Home() {
         ? "The Entry Point stays. Set another Passage as the Entry Point before deleting it."
         : "This Passage is the Entry Point. Set another one as the Entry Point before deleting it.");
     }
+    else if (nodeIds.includes(START_ID)) showNote("The start of a Conversation can’t be deleted.");
     if (doomed.size === 0) return;
     changeNodes((all) => all.filter((node) => !doomed.has(node.id)));
     if (selection().some((id) => doomed.has(id))) select(startNodeId);
   };
 
-  const handleLink = (end: LinkEnd, targetId: string | null) =>
-    handleUpdateNode(end.cardId, (node) => relink(node, end, targetId));
+  const handleSetStartNode = (nodeId: string) =>
+    session?.change((scene) => ({ ...withStartInPlace(scene), startNodeId: nodeId }));
 
-  const handleSetStartNode = (nodeId: string) => session?.change((scene) => ({ ...scene, startNodeId: nodeId }));
+  const handleChangeOpenings = (change: (openings: ReadonlyArray<Opening>) => ReadonlyArray<Opening>) =>
+    session?.change((scene) => {
+      const openings = change(scene.openings ?? []);
+      return { ...scene, openings: openings.length > 0 ? openings : undefined };
+    });
+
+  const handleLink = (end: LinkEnd, targetId: string | null) => {
+    if (end.cardId !== START_ID) return handleUpdateNode(end.cardId, (node) => relink(node, end, targetId));
+    if (end.optionId !== OTHERWISE) {
+      return handleChangeOpenings((openings) => openings.map((opening) => (opening.id === end.optionId ? { ...opening, targetId } : opening)));
+    }
+    if (targetId !== null) handleSetStartNode(targetId);
+  };
 
   const handleAutoLayout = () => {
     session?.change((scene) => computeAutoLayout(scene, canvas.heightOf));
@@ -813,7 +840,7 @@ export default function Home() {
             onClick={() => setMobileInspectorOpen(true)}
             class="mobile-inspector-toggle"
           >
-            <SlidersHorizontal class="h-4 w-4" /> {PANEL_NAMES[activeTab()]}
+            <SlidersHorizontal class="h-4 w-4" /> {activeTab() === "inspector" && selectedNodeId() === START_ID ? "Start" : PANEL_NAMES[activeTab()]}
           </button>
         </Show>
         <Show when={mobileInspectorOpen()}>
@@ -830,7 +857,7 @@ export default function Home() {
           <TabsList aria-label="Editor panels" variant="line" class="h-12 min-h-12 w-full shrink-0 grid grid-cols-3 rounded-none border-b border-bone-300/16 bg-ink-950 p-0">
             <TabsTrigger value="inspector" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-brass-400 data-[selected]:bg-ink-900 data-[selected]:text-brass-400">
               <SlidersHorizontal class="h-3.5 w-3.5" />
-              Passage
+              {selectedNodeId() === START_ID ? "Start" : "Passage"}
             </TabsTrigger>
             <TabsTrigger value="playtest" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-vermilion-400 data-[selected]:bg-ink-900 data-[selected]:text-vermilion-400">
               <Play class="h-3.5 w-3.5" />
@@ -856,7 +883,18 @@ export default function Home() {
               onClick={() => setMobileInspectorOpen(false)}
               class="mobile-inspector-close"
             ><X class="h-4 w-4" aria-hidden="true" /></button>
-            <Show when={activeTab() === "inspector"}>
+            <Show when={activeTab() === "inspector" && selectedNodeId() === START_ID}>
+              <StartPanel
+                canWrite={canEdit()}
+                graph={graph()}
+                onChangeOpenings={handleChangeOpenings}
+                onSetStartNode={handleSetStartNode}
+                onSelectNode={select}
+                presence={presence()}
+                onPlace={(place) => session?.setPlace(place)}
+              />
+            </Show>
+            <Show when={activeTab() === "inspector" && selectedNodeId() !== START_ID}>
               <InspectorPanel
                 canWrite={canEdit()}
                 graph={graph()}

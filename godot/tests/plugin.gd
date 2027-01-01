@@ -11,6 +11,8 @@ const CAVE_STATE = DiscoState.Conversations.cave
 const CAVE_CHECKS = CAVE_STATE.Checks
 const VAULT: DiscoConversation = preload("res://discologue/vault.disco")
 const VAULT_CHECKS = DiscoState.Conversations.vault.Checks
+const HUB: DiscoConversation = preload("res://discologue/hub.disco")
+const HUB_STATE = DiscoState.Conversations.hub
 
 ## What the game heard, in order.
 var heard: Array[String] = []
@@ -486,14 +488,14 @@ func test_a_signal_can_send_the_conversation_elsewhere_after_a_passage_failed() 
 
 
 ## Saves and loads as a game would.
-func reload() -> DiscoRun:
+func reload(conversation := CAVE) -> DiscoRun:
 	var saved := JSON.stringify(Discologue.save_data())
 	Discologue.reset()
 	heard.clear()
 	expect(Discologue.load_data(JSON.parse_string(saved)), true, "loaded")
 	heard.clear()
 	await get_tree().process_frame
-	return Discologue.get_run(CAVE)
+	return Discologue.get_run(conversation)
 
 
 func test_saving_between_passive_checks() -> void:
@@ -550,7 +552,7 @@ func locked_checks() -> Array:
 
 func test_locking_groups_of_checks() -> void:
 	const ALL = [
-		"FEEL_DRAFT", "GRAB_ROOT", "HEAR_WATER", "KEEP_BALANCE", "SEE_CARVINGS", "FORCE_DOOR", "LISTEN", "FIND_FOOTING", "SEE_BOTTOM",
+		"FEEL_DRAFT", "GRAB_ROOT", "HEAR_WATER", "KEEP_BALANCE", "SEE_CARVINGS", "FORCE_DOOR", "LISTEN", "RECOGNIZE_HER", "FIND_FOOTING", "SEE_BOTTOM",
 		"KICK_DOOR", "PEEK", "PRY_DOOR", "RECALL_CODE",
 	]
 	expect(locked_checks(), [], "at first")
@@ -904,6 +906,59 @@ func test_a_deleted_passage() -> void:
 	expect(run.choose("lie"), false, "nothing to choose")
 	expect(run.go_to("last"), true, "the game sends it elsewhere")
 	expect([run.is_missing(), run.passage.id], [false, "last"], "there")
+
+
+## After a first visit, in which the player recognizes her or not.
+func back_at_the_hub(recognized: bool) -> DiscoRun:
+	var run := Discologue.start(HUB)
+	await get_tree().process_frame
+	run.check.answer(recognized)
+	run.choose("on")
+	run.choose("leave")
+	heard.clear()
+	return Discologue.start(HUB)
+
+
+func test_a_conversation_begins_differently_the_next_time() -> void:
+	for recognized in [true, false]:
+		Discologue.reset()
+		var run := Discologue.start(HUB)
+		await get_tree().process_frame
+		expect(run.check.name, "recognize_her", "the first visit")
+		run.check.answer(recognized)
+		expect(run.passage.text, "It's you, isn't it?" if recognized else "Can I help you?", "how it went")
+		run.choose("on")
+		run.choose("leave")
+		run = Discologue.start(HUB)
+		await get_tree().process_frame
+		expect(run.passage.text, "Anything for you." if recognized else "Anything else?", "the next visit")
+
+
+func test_where_it_begins_is_decided_when_it_starts() -> void:
+	var run := await back_at_the_hub(false)
+	Discologue.set_value(HUB_STATE.EVICTED, true)
+	await get_tree().process_frame
+	expect(run.passage.id, "hub", "too late for this time")
+	run.choose("leave")
+	expect(Discologue.start(HUB).passage.id, "street", "the next time")
+
+
+func test_which_text_a_passage_has_is_decided_when_it_arrives() -> void:
+	var run := await back_at_the_hub(false)
+	expect(run.passage.text, "Anything else?", "already there to look at")
+	Discologue.set_value(HUB_STATE.RAIN, true)
+	expect(run.passage.text, "You're dripping.", "the game hasn't had it yet")
+	await get_tree().process_frame
+	expect_heard(["hub started", "43 = true", "hub at hub"], "the game gets it once")
+	Discologue.set_value(HUB_STATE.RAIN, false)
+	expect(run.passage.text, "You're dripping.", "the player is reading it")
+	expect_heard(["43 = false"], "nothing else changed")
+
+	run = await reload(HUB)
+	expect_heard(["hub at hub"], "loaded")
+	expect(run.passage.text, "You're dripping.", "a saved game remembers it")
+	run.choose("ask")
+	expect(run.passage.text, "Anything else?", "here again")
 
 
 func test_a_saved_game() -> void:

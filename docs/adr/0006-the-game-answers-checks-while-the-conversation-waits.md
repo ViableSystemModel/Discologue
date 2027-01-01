@@ -4,7 +4,7 @@ A **Check** is written in Discologue, with its difficulty and what follows succe
 
 Until now, a check was put together from a **Signal** and a **State Variable** (ADR-0005). The game had to answer within the Signal's handler, as the next **Passage** didn't wait, and nobody could see in Discologue that it was a check. Letting Discologue roll was the alternative. Every game would then have had to use its idea of skills and dice.
 
-**There is no new kind of node.** A Check belongs to a **Response Option** or a Passage, also when it is **Passive**. Conversations stay graphs of Passages, and don't turn into a visual programming language.
+**There is no new kind of node.** A Check belongs to a **Response Option** or a Passage, also when it is **Passive**. Conversations stay graphs of Passages, and don't turn into a visual programming language. Only the start has since become a card of its own (ADR-0008).
 
 **It's a Check, and not a Skill Check, and needn't have a Voice.** Not every game has skills. Those that do can make each one a **Voice** and give a Check that Voice. Others tell their Checks apart by name.
 

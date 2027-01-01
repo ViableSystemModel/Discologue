@@ -32,10 +32,14 @@ What game code calls a **Voice** or **Conversation**. It is unique within the **
 _Avoid_: slug, key, code name
 
 **Passage**:
-A unit of dialogue within a **Conversation** containing one line from a **Voice** and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**, and a Passage without any ends it too. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
+A unit of dialogue within a **Conversation** containing one line from a **Voice**, which may have **Alternates**, and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**, and a Passage without any ends it too. A deleted Passage can be restored, with everything in it. Until then, Response Options that lead to it keep their link and are flagged for attention.
+
+**Alternate**:
+Another version of a **Passage's** line, for when a **Condition** is met. Each time the **Conversation** gets to the Passage, its Alternates are tried in order, and the first whose Condition is met takes the place of the Passage's own text. It stays until the player gets there again. Only the text differs: the **Voice** and **Response Options** are the Passage's. An Alternate without a Condition is unfinished and never used.
+_Avoid_: variant, variation
 
 **Condition**:
-A rule evaluated against **State Variables**, and the latest results of **Checks** in the same **Conversation**, to determine whether a **Response Option** is available. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable or Check was deleted, leaves the Response Option **Unavailable**, even when negated. Text is compared without regard to upper and lower case.
+A rule evaluated against **State Variables**, and the latest results of **Checks** in the same **Conversation**, to determine whether a **Response Option** is available, an **Alternate** is used, or a **Conversation** begins with an **Opening**. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable or Check was deleted, isn't met, even when negated. Text is compared without regard to upper and lower case.
 
 **State Variable**:
 A named value that **Conditions** check and **State Mutations** change. **Developers** define State Variables in Discologue; the running game holds their current values. A State Variable is global (belonging to the **Game**), character-scoped (belonging to one **Voice**), or conversation-scoped (belonging to one **Conversation**). Its name is unique only within what it belongs to, so two Voices may each have a "trust". Renaming one doesn't affect the Conditions and State Mutations that use it. Values last for the whole playthrough, except that a conversation-scoped State Variable may be set to **Auto-reset**.
@@ -76,8 +80,12 @@ Said of a **Check** that can only be attempted once in a playthrough, whether it
 A short label on a **Response Option** hinting at its skill or tone. It is only shown, and has no effect on whether the Response Option is available.
 
 **Entry Point**:
-The **Passage** where a **Conversation** begins. Every Conversation has one, so it can't be deleted until another Passage is chosen as the Entry Point.
+The **Passage** where a **Conversation** begins unless one of its **Openings** decides otherwise. Every Conversation has one, so it can't be deleted until another Passage is chosen as the Entry Point.
 _Avoid_: start node
+
+**Opening**:
+A way for a **Conversation** to begin somewhere other than its **Entry Point**: a **Condition**, and the **Passage** it leads to. When the Conversation starts, its Openings are tried in order, and it begins with the first whose Condition is met. What changes later doesn't matter until it starts again. An Opening without a Condition or a Passage is unfinished and never used. The editor shows Openings and the Entry Point together, on a card called Start.
+_Avoid_: branch, start node
 
 **Team Release**:
 An unchanging copy of every **Conversation** a **Team** owns, as they were when it was made. Making one lets everyone on the **Game's** Teams, and the Game's owner, read those Conversations as they were then. The Team's owners may make them, and so may members they allow, whatever their **Access**. It has a number, counted per Team, may have a name and notes, and says who made it and when. It has no **Voices**, global or character-scoped **State Variables**, or **Identifiers** of its own: the Game has a single version of those, and a Team Release that no longer fits them is flagged for attention.
@@ -95,7 +103,7 @@ Copying a **Game** from Discologue into its Godot project as files, either a **G
 _Avoid_: sync, import
 
 **CRDT-based real-time collaboration**:
-Concurrent edits to the text of a **Passage** or **Response Option** are represented by conflict-free replicated data types and merged as updates synchronize. The editor currently uses Yjs for this collaboration. Everything else in a **Conversation** keeps the last change made to it.
+Concurrent edits to the text of a **Passage**, **Alternate** or **Response Option** are represented by conflict-free replicated data types and merged as updates synchronize. The editor currently uses Yjs for this collaboration. Everything else in a **Conversation** keeps the last change made to it.
 _Avoid_: Google Docs-style merging
 
 **Signal Hook**:

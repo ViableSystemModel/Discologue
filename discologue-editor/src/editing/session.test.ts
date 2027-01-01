@@ -1,6 +1,6 @@
 import { Cause, Effect, Layer, Logger } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PassageNode, ResponseOption, Scene, Check } from "../domain/schema";
+import type { Alternate, PassageNode, ResponseOption, Scene, Check } from "../domain/schema";
 import { freeName } from "../domain/checks";
 import { alsoLogTo, startRuntime } from "../errors/errors";
 import { type Content, type Edit, applyEdits, placesFor, recordsOf } from "./content";
@@ -12,12 +12,14 @@ function createServer() {
   let content: Content = {
     name: "Dockside",
     entryPoint: "1",
+    openings: [],
     passages: new Map(["1", "2", "3"].map((id, i) => [
       id, { title: `P${id}`, voiceId: null, position: { x: i * 100, y: 0 }, deleted: false, createdAt: i },
     ])),
     options: new Map(["11", "12", "13"].map((id, i) => [
       id, { passageId: "1", place: i, targetId: null, mutations: [], signals: [], deleted: false },
     ])),
+    alternates: new Map(),
     checks: new Map(),
   };
   const texts: TextUpdate[] = [];
@@ -109,8 +111,10 @@ function createServer() {
 function whyRefused(content: Content, edits: ReadonlyArray<Edit>, texts: ReadonlyArray<TextUpdate>): string | undefined {
   for (const edit of edits) {
     if (edit.of === "conversation") {
-      const passage = content.passages.get(edit.value);
-      if (edit.field === "entryPoint" && (!passage || passage.deleted)) return "A deleted Passage can't be the Entry Point.";
+      if (edit.field === "entryPoint" && (content.passages.get(edit.value)?.deleted ?? true)) return "A deleted Passage can't be the Entry Point.";
+      if (edit.field === "openings") {
+        for (const { targetId } of edit.value) if (targetId !== null && !content.passages.has(targetId)) return `There's no passage ${targetId}.`;
+      }
     } else {
       if (edit.field !== "created" && !recordsOf(content, edit.of).has(edit.id)) return `There's no ${edit.of} ${edit.id}.`;
       if (edit.field === "deleted" && edit.value && content.entryPoint === edit.id) return "This Passage is the Entry Point.";
@@ -247,6 +251,85 @@ describe("saving", () => {
     ola.setPassage("1", { title: "No" });
     expect(ola.passage("1").title).toBe("P1");
     expect(ola.status().saving).toBe("saved");
+  });
+});
+
+describe("Openings and Alternates", () => {
+  const condition = (checkId: string) => ({ kind: "check" as const, checkId, result: "succeeded" as const });
+  const alternates = (who = ola, id = "1") => who.passage(id).alternates ?? [];
+  const setAlternate = (who: typeof ola, id: string, change: Partial<Alternate>) =>
+    who.setPassage("1", { alternates: alternates(who).map((each) => (each.id === id ? { ...each, ...change } : each)) });
+
+  it("can refer to what's made together with them", async () => {
+    ola.change((scene) => ({
+      ...scene,
+      openings: [{ id: "a", condition: condition("91"), targetId: "4" }, { id: "b", targetId: null }],
+      startPosition: { x: -5, y: 7 },
+      nodes: [...scene.nodes, {
+        id: "4", title: "", voiceId: null, text: "Hm.", position: { x: 0, y: 0 }, check: check("91", { passive: true, failureTargetId: undefined }),
+        alternates: [{ id: "71", text: "You again.", condition: condition("91") }, { id: "72", text: "" }], options: [],
+      }],
+    }));
+    await pause();
+    expect(ana.scene()).toMatchObject({ openings: [{ id: "a", condition: condition("91"), targetId: "4" }, { id: "b", targetId: null }], startPosition: { x: -5, y: 7 } });
+    expect(alternates(ana, "4")).toEqual([{ id: "71", text: "You again.", condition: condition("91") }, { id: "72", text: "" }]);
+    ola.undo();
+    ola.undo();
+    await pause();
+    expect(ana.ids()).toEqual(["1", "2", "3"]);
+    expect(ana.scene()).toMatchObject({ openings: [], startPosition: undefined });
+  });
+
+  it("keep both sides when two people work on the Alternates of one Passage", async () => {
+    ola.setPassage("1", { alternates: [{ id: "71", text: "Wet." }, { id: "72", text: "Dry." }] });
+    await pause();
+    ola.setPassage("1", { alternates: alternates().toReversed() });
+    setAlternate(ana, "71", { text: "Very wet." });
+    setAlternate(ana, "71", { condition: condition("5") });
+    ana.setPassage("1", { text: "The Passage itself." });
+    await pause();
+    expect(alternates()).toEqual([{ id: "72", text: "Dry." }, { id: "71", text: "Very wet.", condition: condition("5") }]);
+
+    ana.undo();
+    ana.undo();
+    ana.undo();
+    await pause();
+    expect(alternates()).toEqual([{ id: "72", text: "Dry." }, { id: "71", text: "Wet." }]);
+  });
+
+  it("can be taken away, brought back, and not once their Passage is gone", async () => {
+    ola.setPassage("2", { alternates: [{ id: "71", text: "Wet." }] });
+    await pause();
+    ola.setPassage("2", { alternates: undefined });
+    await pause();
+    expect(ana.passage("2").alternates).toBeUndefined();
+    ola.undo();
+    await pause();
+    expect(alternates(ana, "2")).toEqual([{ id: "71", text: "Wet." }]);
+    ola.redo();
+    ana.remove("2");
+    await pause();
+    ola.undo();
+    expect(ola.notes).toEqual(["Nothing was undone. The Passage it's in was deleted."]);
+  });
+
+  it("leave a new Alternate alone once someone else has written in it", async () => {
+    ola.setPassage("1", { alternates: [{ id: "71", text: "" }] });
+    await pause();
+    setAlternate(ana, "71", { text: "Mine." });
+    await pause();
+    ola.undo();
+    expect(ola.notes).toEqual(["Nothing was undone. Someone else has worked on that new Alternate. You can still delete it."]);
+    expect(alternates()).toEqual([{ id: "71", text: "Mine." }]);
+  });
+
+  it("don't undo Openings that someone else has changed since", async () => {
+    ola.change((scene) => ({ ...scene, openings: [{ id: "a", targetId: "2" }] }));
+    await pause();
+    ana.change((scene) => ({ ...scene, openings: [...scene.openings ?? [], { id: "b", targetId: "3" }] }));
+    await pause();
+    ola.undo();
+    expect(ola.notes).toEqual(["Nothing was undone. Someone has changed this list of Openings since."]);
   });
 });
 

@@ -8,8 +8,8 @@ Each file has a `scene`, in the format the editor exports, and `playthroughs` wi
 
 | `do` | With | Meaning |
 | --- | --- | --- |
-| `start` | | A new playthrough: every value at its default, at the Entry Point. |
-| `startAgain` | | The Conversation starts again in the same playthrough. |
+| `start` | | A new playthrough: every value at its default. It begins with the first Opening that can be used, or else at the Entry Point. |
+| `startAgain` | | The Conversation starts again in the same playthrough, which decides anew how it begins. |
 | `startAt` | `passage` | Goes straight to a Passage, whose own Check comes first as always. Values stay as they are, and a Check that was waited for is forgotten. While it waits for one, a game can't do that with `go_to` in Godot, only by loading. |
 | `choose` | `option` | Selects a Response Option. |
 | `set` | `variable`, `value` | The game changes a State Variable by itself. |
@@ -26,6 +26,7 @@ Anything a step doesn't mention isn't checked by it.
 | --- | --- |
 | `standing` | `open`: waits for a choice. `waiting`: waits for the game to answer a Check. `stuck`: every Response Option is unavailable, so the Conversation stays paused and the game decides. `ended`: the last choice ended it, or the Passage has no Response Options. `missing`: the Passage doesn't exist. |
 | `passage` | The id of the current Passage, or `null` after something that ended the Conversation. A Passage only becomes that when it arrives, so while a Check comes before it, that's still the one before it, or `null` before the first. |
+| `text` | The line that the current Passage has: that of the Alternate it arrived with, or its own. |
 | `reachedBy` | The Checks that led from the Passage before to the current one, in order, each with its `check` and whether it `succeeded`. That can be an Active one, and then the own ones of Passages. Empty when none did, and until the Passage arrives. |
 | `asks` | What the game is told of the Check that the Conversation waits for: `check` is its id, `voice` that of its Voice, or `null` when it has none or one that doesn't exist, and then its `name`, its `difficulty`, and whether it's `passive`. `null` when it doesn't wait. |
 | `available` | The ids of the Response Options that can be chosen, in order. |
@@ -36,6 +37,12 @@ Anything a step doesn't mention isn't checked by it.
 | `checkLocks` | Whether each has a Check Lock, by Check id. Those that aren't mentioned aren't checked. |
 | `emits` | The Signals this step emits, in order. |
 | `refused` | The step isn't possible, and changes nothing. `unavailable`: the Condition isn't met, the Check has a Check Lock, or its Passive one failed, whether the Response Option is locked or hidden. `absent`: the current Passage doesn't have the Response Option. `waiting`: nothing can be chosen while it waits for a Check. `unasked`: it isn't waiting for this Check. `value`: the State Variable can't have this value. |
+
+## Openings and Alternates
+
+Both are tried in order, and the first whose Condition is met counts. One without a Condition is passed over, and so is an Opening that leads nowhere or to a Passage that doesn't exist. When none is left, the Conversation begins at its Entry Point, and a Passage has its own text.
+
+How a Conversation begins is decided once, after State Variables with Auto-reset are back at their default. Which Alternate a Passage has is decided when it arrives, so after the Checks that come before it, and again at every visit. In between, it stays the same whatever changes, also in a saved game.
 
 ## Passive Checks
 

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Condition, Kind, Value};
 
-const SCHEMA_VERSION: u32 = 5;
+const SCHEMA_VERSION: u32 = 6;
 
 /// What a Conversation's file holds. An exported one has the Voices and State Variables it uses. A
 /// pulled one has only its own State Variables, as the rest is in the Game's file.
@@ -16,12 +16,27 @@ pub struct Conversation {
     pub title: String,
     /// What game code calls it. Unique within the Game.
     pub identifier: String,
-    /// The Entry Point.
+    /// The Entry Point, for when no Opening can be used.
     pub start_node_id: String,
+    /// In the order they're tried.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub openings: Vec<Opening>,
     pub state_variables: Vec<StateVariable>,
     pub voices: Vec<Voice>,
     #[serde(rename = "nodes")]
     pub passages: Vec<Passage>,
+}
+
+/// A way for the Conversation to begin that isn't its Entry Point.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opening {
+    pub id: String,
+    /// None while unfinished. It's passed over then, as it is without somewhere to go.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<Condition>,
+    /// May have been deleted.
+    pub target_id: Option<String>,
 }
 
 /// What a pulled Game's own file holds: what its Conversations share.
@@ -194,11 +209,25 @@ pub struct Passage {
     pub title: String,
     /// None until a writer picks a Voice.
     pub voice_id: Option<String>,
+    /// For when none of its Alternates can be used.
     pub text: String,
+    /// In the order they're tried.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternates: Vec<Alternate>,
     /// A Passive one, attempted before the Passage arrives. Success shows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<Check>,
     pub options: Vec<ResponseOption>,
+}
+
+/// Another version of a Passage's line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Alternate {
+    pub id: String,
+    pub text: String,
+    /// None while unfinished. It's passed over then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<Condition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

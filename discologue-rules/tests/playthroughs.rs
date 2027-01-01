@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, choose, look, settle, to_json};
+use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, begin, choose, look, settle, to_json};
 use serde::Deserialize;
 use serde::de::Deserializer;
 
@@ -57,6 +57,7 @@ struct Expected {
     standing: Option<String>,
     #[serde(default, deserialize_with = "mentioned")]
     passage: Option<Option<String>>,
+    text: Option<String>,
     reached_by: Option<Vec<Reached>>,
     #[serde(default, deserialize_with = "mentioned")]
     asks: Option<Option<Asks>>,
@@ -119,14 +120,14 @@ fn plays_every_playthrough() {
             played += 1;
         }
     }
-    assert!(played >= 135, "found only {played}");
+    assert!(played >= 150, "found only {played}");
 }
 
 fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
     let mut game = Game::default();
     game.add(&conversation.voices, &conversation.state_variables);
-    let entry_point = Place::toward(&conversation.start_node_id);
-    let (mut values, mut place) = (Values::default(), entry_point.clone());
+    let mut values = Values::default();
+    let mut place = begin(conversation, &game, &values);
 
     for (index, step) in playthrough.steps.iter().enumerate() {
         let label = format!("{label}, step {}: {:?}", index + 1, step.r#do);
@@ -140,10 +141,13 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
             Err(Refusal::Unasked) => refused = Some("unasked"),
         };
         match step.r#do {
-            Action::Start => (values, place) = (Values::default(), entry_point.clone()),
+            Action::Start => {
+                values = Values::default();
+                place = begin(conversation, &game, &values);
+            }
             Action::StartAgain => {
                 values.start(conversation);
-                place = entry_point.clone();
+                place = begin(conversation, &game, &values);
             }
             Action::StartAt => place = place.going_to(step.passage.as_ref().unwrap()),
             Action::Choose => {
@@ -195,6 +199,9 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
         if let Some(passage) = &expect.passage {
             assert_eq!(place.passage_id(), passage.as_deref(), "{label}");
         }
+        if let Some(text) = &expect.text {
+            assert_eq!(now.text(), Some(text.as_str()), "{label}");
+        }
         if let Some(expected) = &expect.reached_by {
             let results = match &place {
                 Place::Passage(visit) if visit.arrived => visit.led_here.as_slice(),
@@ -245,7 +252,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
 fn says_what_is_wrong_with_a_file() {
     let refused = |json: &str| Conversation::from_json(json).unwrap_err();
     assert!(refused(r#"{"name": "something else"}"#).starts_with("This isn't a Conversation from Discologue"));
-    assert!(refused(r#"{"schemaVersion": 4}"#).contains("export it again"));
-    assert!(refused(r#"{"schemaVersion": 6}"#).contains("Update the Discologue plugin"));
-    assert!(refused(r#"{"schemaVersion": 5}"#).contains("missing field"));
+    assert!(refused(r#"{"schemaVersion": 5}"#).contains("export it again"));
+    assert!(refused(r#"{"schemaVersion": 7}"#).contains("Update the Discologue plugin"));
+    assert!(refused(r#"{"schemaVersion": 6}"#).contains("missing field"));
 }

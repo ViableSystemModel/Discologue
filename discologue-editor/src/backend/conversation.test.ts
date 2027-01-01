@@ -29,7 +29,8 @@ const fake = vi.hoisted(() => {
   };
   const connect = () => {
     const db = {
-      openConversation: table(), conversationPassages: table(), conversationPassageOptions: table(), conversationChecks: table(),
+      openConversation: table(), conversationPassages: table(), conversationPassageOptions: table(), conversationPassageAlternates: table(),
+      conversationChecks: table(),
       conversationEditors: table(), conversationVoices: table(), conversationStateVariables: table(),
       conversationPresence: table(), passageText: table(),
     };
@@ -97,11 +98,11 @@ vi.mock("yjs", async (original) => {
 const made = { by: 1n, at: { microsSinceUnixEpoch: 0n } };
 
 /** Someone typing a word, one letter at a time, with each update as the server would store it. */
-function typing(word: string, firstId: bigint, passageOptionId?: bigint, passageId = 1n) {
+function typing(word: string, firstId: bigint, passageOptionId?: bigint, passageId = 1n, passageAlternateId?: bigint) {
   const doc = new Y.Doc();
   const rows: PassageText[] = [];
   doc.on("update", (update: Uint8Array) =>
-    rows.push({ updateId: firstId + BigInt(rows.length), passageId, passageOptionId, update }));
+    rows.push({ updateId: firstId + BigInt(rows.length), passageId, passageOptionId, passageAlternateId, update }));
   for (const letter of word) doc.getText("text").insert(rows.length, letter);
   return rows;
 }
@@ -141,22 +142,23 @@ it("applies each text's updates in the order they were made, however they're hel
   close = session.close;
   const texts = () => {
     if (state.phase !== "open") throw new Error(state.phase);
-    return state.graph.nodes.map((node) => [node.text, ...node.options.map((option) => option.text)]);
+    return state.graph.nodes.map((node) => [node.text, ...[...node.options, ...node.alternates ?? []].map(({ text }) => text)]);
   };
   const connection = fake.current;
-  const rows = [...typing("harbor", 1n), ...typing("wait", 7n, 11n)];
+  const rows = [...typing("harbor", 1n), ...typing("wait", 7n, 11n), ...typing("sea", 21n, undefined, 1n, 12n)];
 
   connection.db.openConversation.rows.push({
-    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, userId: 1n, gameId: 1n,
+    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, openings: [], userId: 1n, gameId: 1n,
     access: { tag: "Write" }, gameAccess: { tag: "Write" },
   });
   connection.db.conversationPassages.rows.push(passageRow(1n));
   connection.db.conversationPassageOptions.rows.push(
     { passageOptionId: 11n, passageId: 1n, place: 0, mutations: [], signals: [], created: made });
+  connection.db.conversationPassageAlternates.rows.push({ passageAlternateId: 12n, passageId: 1n, place: 0, created: made });
   connection.texts = shuffled(rows);
   connection.connected(connection);
   await settle();
-  expect(texts()).toEqual([["harbor", "wait"]]);
+  expect(texts()).toEqual([["harbor", "wait", "sea"]]);
   expect(appliedOf(rows)).toEqual(inOrder(rows));
 
   // Refused, so it goes back to the rows it holds of that text, and only that one.
@@ -164,15 +166,15 @@ it("applies each text's updates in the order they were made, however they're hel
   // With a move, which is saved at once.
   session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => ({ ...node, text: "harbor!", position: { x: 1, y: 1 } })) }));
   await settle();
-  expect(texts()).toEqual([["harbor", "wait"]]);
-  expect(appliedOf(rows)).toEqual(inOrder(rows.filter((row) => row.passageOptionId === undefined)));
+  expect(texts()).toEqual([["harbor", "wait", "sea"]]);
+  expect(appliedOf(rows)).toEqual(inOrder(rows.filter((row) => row.passageOptionId === undefined && row.passageAlternateId === undefined)));
 
   // A Passage that shows up later brings all of its text at once.
   const later = typing("fog", 11n, undefined, 2n);
   connection.texts = shuffled(later);
   connection.db.conversationPassages.insert(passageRow(2n));
   await settle();
-  expect(texts()).toEqual([["harbor", "wait"], ["fog"]]);
+  expect(texts()).toEqual([["harbor", "wait", "sea"], ["fog"]]);
   expect(appliedOf(later)).toEqual(inOrder(later));
 
   // One that can't be read doesn't stop those that come after it.
@@ -194,7 +196,7 @@ it("reports what goes wrong in saving, but not what's refused or lost", async ()
   close = session.close;
   const connection = fake.current;
   connection.db.openConversation.rows.push({
-    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, userId: 1n, gameId: 1n,
+    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, openings: [], userId: 1n, gameId: 1n,
     access: { tag: "Write" }, gameAccess: { tag: "Write" },
   });
   connection.db.conversationPassages.rows.push(passageRow(1n));
@@ -233,7 +235,7 @@ it("reports what goes wrong in saving, but not what's refused or lost", async ()
 
 describe("letting go of a Conversation", () => {
   const conversationRow = {
-    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, userId: 1n, gameId: 1n,
+    conversationId: 1n, name: "Dockside", identifier: "dockside", entryPoint: 1n, openings: [], userId: 1n, gameId: 1n,
     access: { tag: "Write" }, gameAccess: { tag: "Write" },
   };
   const sdkError = (name: string) => Object.assign(new Error("No."), { name });

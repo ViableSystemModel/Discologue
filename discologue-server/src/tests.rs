@@ -125,6 +125,11 @@ impl World {
         checks.into_iter().find(|check| check.check_id == check_id).unwrap()
     }
 
+    fn alternate(&self, scene: &Scene) -> PassageAlternate {
+        let alternates = conversation_passage_alternates(&self.view(OLA), scene.conversation);
+        alternates.into_iter().find(|alternate| alternate.passage_alternate_id == ALTERNATE).unwrap()
+    }
+
     /// Ola invites them, and they accept.
     fn join(&self, person: Person, team: u64, access: Access) -> u64 {
         self.act(OLA, |ctx| create_team_invite(ctx, team, access, None)).unwrap();
@@ -203,6 +208,7 @@ impl World {
         assert!(conversation_content(&view, scene.conversation).is_none());
         assert!(conversation_passages(&view, scene.conversation).is_empty());
         assert!(conversation_passage_options(&view, scene.conversation).is_empty());
+        assert!(conversation_passage_alternates(&view, scene.conversation).is_empty());
         assert!(conversation_checks(&view, scene.conversation).is_empty());
         assert!(passage_text(&view, scene.passage).is_empty());
         assert!(conversation_editors(&view, scene.conversation).is_empty());
@@ -239,6 +245,16 @@ const CHECK: u64 = 601;
 
 fn check(check_id: u64, change: CheckChange) -> Edit {
     Edit::Check(CheckEdit { check_id, change })
+}
+
+const ALTERNATE: u64 = 701;
+
+fn alternate(change: AlternateChange) -> Edit {
+    Edit::Alternate(AlternateEdit { passage_alternate_id: ALTERNATE, change })
+}
+
+fn opening(condition: Option<Condition>, target_passage_id: Option<u64>) -> Opening {
+    Opening { id: "o".into(), condition, target_passage_id }
 }
 
 fn text(scene: &Scene, update: u8) -> Vec<Edit> {
@@ -280,6 +296,7 @@ fn a_stranger_is_shut_out() {
     let (world, scene) = World::new();
     world.edit(OLA, &scene, text(&scene, 1)).unwrap();
     world.edit(OLA, &scene, vec![check(CHECK, CheckChange::Create(CheckOwner::ResponseOption(OPTION)))]).unwrap();
+    world.edit(OLA, &scene, vec![alternate(AlternateChange::Create(scene.passage))]).unwrap();
     world.act(OLA, |ctx| publish_presence(ctx, scene.conversation, in_text(&scene, 0, 0))).unwrap();
     world.assert_shut_out(STRANGER, &scene);
     assert!(world.games(STRANGER).is_empty());
@@ -558,6 +575,7 @@ fn every_kind_of_edit_is_kept() {
     ];
     let fields = vec![SignalField { name: "loud".into(), value: StateValue::Boolean(true) }];
     let signals = vec![Signal { id: "s".into(), name: "horn".into(), fields }];
+    let openings = vec![opening(Some(condition.clone()), Some(SECOND)), opening(None, None)];
     let edits = vec![
         Edit::Rename("Pier ".into()),
         passage(SECOND, PassageChange::Create),
@@ -581,12 +599,20 @@ fn every_kind_of_edit_is_kept() {
         check(CHECK, CheckChange::FailureTarget(FailureTarget::Passage(scene.passage))),
         option(ResponseOptionChange::Condition(Some(condition.clone()))),
         option(ResponseOptionChange::Mutations(mutations.clone())),
+        Edit::SetOpenings(openings.clone()),
+        Edit::SetStartPosition(Some(Position { x: -3.0, y: 4.5 })),
+        alternate(AlternateChange::Create(SECOND)),
+        alternate(AlternateChange::Place(1.5)),
+        alternate(AlternateChange::Condition(Some(condition.clone()))),
+        alternate(AlternateChange::Text(vec![8])),
     ];
     // Twice, as when the connection broke before the editor heard that they'd arrived.
     for _ in 0..2 {
         world.edit(OLA, &scene, edits.clone()).unwrap();
         let conversation = world.open(OLA, scene.conversation).unwrap();
         assert_eq!((conversation.name.as_str(), conversation.entry_point), ("Pier ", SECOND));
+        assert_eq!(conversation.openings, openings);
+        assert_eq!(conversation.start_position, Some(Position { x: -3.0, y: 4.5 }));
         assert_eq!(conversation_passages(&world.view(OLA), scene.conversation).len(), 2);
         let second = world.passage(&scene, SECOND);
         assert_eq!((second.title.as_str(), second.voice_id), ("At the pier", Some(voice)));
@@ -604,7 +630,15 @@ fn every_kind_of_edit_is_kept() {
         assert_eq!((check.failure_target, check.deleted), (FailureTarget::Passage(scene.passage), None));
         let text = passage_text(&world.view(OLA), scene.passage).remove(0);
         assert_eq!((text.passage_option_id, text.update), (Some(OPTION), vec![9]));
+        let alternate = world.alternate(&scene);
+        assert_eq!((alternate.passage_id, alternate.place), (SECOND, 1.5));
+        assert_eq!((alternate.condition, alternate.deleted), (Some(condition.clone()), None));
+        let text = passage_text(&world.view(OLA), SECOND).remove(0);
+        assert_eq!((text.passage_option_id, text.passage_alternate_id, text.update), (None, Some(ALTERNATE), vec![8]));
     }
+    world.edit(OLA, &scene, vec![Edit::SetOpenings(vec![]), Edit::SetStartPosition(None)]).unwrap();
+    let conversation = world.open(OLA, scene.conversation).unwrap();
+    assert_eq!((conversation.openings, conversation.start_position), (vec![], None));
 }
 
 fn compare(within: Option<u32>, state_variable_id: Option<u64>) -> ConditionPart {
@@ -648,6 +682,7 @@ fn edits_only_reach_the_conversation_they_are_for() {
     let variable = world.add_variable(&foreign, StateVariableOwner::Game, "weather");
 
     world.edit(OLA, &scene, vec![check(CHECK, CheckChange::Create(CheckOwner::ResponseOption(OPTION)))]).unwrap();
+    world.edit(OLA, &scene, vec![alternate(AlternateChange::Create(scene.passage))]).unwrap();
     let mutation = |state_variable_id| {
         vec![StateMutation { id: "m".into(), state_variable_id: Some(state_variable_id), change: StateChange::Toggle }]
     };
@@ -665,8 +700,14 @@ fn edits_only_reach_the_conversation_they_are_for() {
         check(CHECK, CheckChange::FailureTarget(FailureTarget::Passage(other.passage))),
         check(CHECK, CheckChange::SuccessMutations(mutation(theirs))),
         check(CHECK, CheckChange::FailureMutations(mutation(variable))),
+        alternate(AlternateChange::Condition(Some(Condition { parts: vec![compare(None, Some(theirs))] }))),
+        Edit::SetOpenings(vec![opening(Some(Condition { parts: vec![compare(None, Some(theirs))] }), None)]),
+        Edit::SetOpenings(vec![opening(None, Some(other.passage))]),
     ] {
         assert!(world.edit(OLA, &scene, vec![edit.clone()]).is_err(), "accepted {edit:?}");
+    }
+    for change in [AlternateChange::Delete, AlternateChange::Create(other.passage), AlternateChange::Text(vec![1])] {
+        assert!(world.edit(OLA, &other, vec![alternate(change)]).is_err());
     }
     // Nor can a Response Option be reached from another Conversation.
     for change in [ResponseOptionChange::Delete, ResponseOptionChange::Create(other.passage)] {
@@ -715,8 +756,16 @@ fn what_makes_no_sense_or_is_too_much_is_refused() {
     let (world, scene) = World::new();
     let long = "é".repeat(201);
     world.edit(OLA, &scene, vec![check(CHECK, CheckChange::Create(CheckOwner::ResponseOption(OPTION)))]).unwrap();
+    world.edit(OLA, &scene, vec![alternate(AlternateChange::Create(scene.passage))]).unwrap();
     let condition = |parts| option(ResponseOptionChange::Condition(Some(Condition { parts })));
     for edit in [
+        Edit::SetOpenings(vec![opening(None, None); 51]),
+        Edit::SetOpenings(vec![opening(Some(Condition { parts: vec![] }), None)]),
+        Edit::SetOpenings(vec![Opening { id: long.clone(), condition: None, target_passage_id: None }]),
+        Edit::SetStartPosition(Some(Position { x: 0.0, y: f64::INFINITY })),
+        alternate(AlternateChange::Place(f64::NAN)),
+        alternate(AlternateChange::Text(vec![])),
+        alternate(AlternateChange::Condition(Some(Condition { parts: vec![] }))),
         Edit::Rename("  ".into()),
         Edit::Rename(long.clone()),
         passage(scene.passage, PassageChange::Title(long.clone())),
@@ -750,6 +799,27 @@ fn what_makes_no_sense_or_is_too_much_is_refused() {
     // A deleted one leaves room, and then can't come back.
     world.edit(OLA, &scene, vec![option(ResponseOptionChange::Delete), create(2000)]).unwrap();
     assert!(world.edit(OLA, &scene, vec![option(ResponseOptionChange::Restore)]).is_err());
+
+    let create = |passage_alternate_id| {
+        let change = AlternateChange::Create(scene.passage);
+        Edit::Alternate(AlternateEdit { passage_alternate_id, change })
+    };
+    world.edit(OLA, &scene, (1000..1049).map(create).collect()).unwrap();
+    assert!(world.edit(OLA, &scene, vec![create(2000)]).is_err());
+    world.edit(OLA, &scene, vec![alternate(AlternateChange::Delete), create(2000)]).unwrap();
+    assert!(world.edit(OLA, &scene, vec![alternate(AlternateChange::Restore)]).is_err());
+}
+
+#[test]
+fn an_opening_can_lead_to_a_deleted_passage() {
+    let (world, scene) = World::new();
+    add_second(&world, &scene);
+    let openings = vec![opening(None, Some(SECOND))];
+    world.edit(OLA, &scene, vec![Edit::SetOpenings(openings.clone())]).unwrap();
+    world.edit(OLA, &scene, vec![passage(SECOND, PassageChange::Delete)]).unwrap();
+    assert_eq!(world.open(OLA, scene.conversation).unwrap().openings, openings);
+    // Such as when someone changes another one.
+    world.edit(OLA, &scene, vec![Edit::SetOpenings(openings)]).unwrap();
 }
 
 #[test]
@@ -907,10 +977,13 @@ fn only_people_who_changed_something_are_named() {
     assert_eq!(names(&world), vec![ola]);
     world.edit(ANA, &scene, vec![check(CHECK, CheckChange::Create(CheckOwner::ResponseOption(OPTION)))]).unwrap();
     assert_eq!(names(&world), vec![ola, ana]);
+    let ben = world.user_id(BEN, scene.team);
+    world.edit(BEN, &scene, vec![alternate(AlternateChange::Create(scene.passage))]).unwrap();
+    assert_eq!(names(&world), vec![ola, ana, ben]);
 
     // They stay named once they've left.
     world.act(OLA, |ctx| remove_team_member(ctx, scene.team, ana)).unwrap();
-    assert_eq!(names(&world), vec![ola, ana]);
+    assert_eq!(names(&world), vec![ola, ana, ben]);
 }
 
 #[test]
@@ -1174,6 +1247,7 @@ fn presence_on_what_the_game_shares_is_seen_across_it_but_the_rest_is_not() {
         (at(PresenceSubject::Voice(mara), "name"), 1),
         (at(PresenceSubject::StateVariable(trust), "name"), 1),
         (at(PresenceSubject::StateVariable(heard), "name"), 0),
+        (at(PresenceSubject::Conversation(scene.conversation), "openings"), 0),
         (in_text(&scene, 0, 0), 0),
         (None, 0),
     ] {
@@ -1183,7 +1257,7 @@ fn presence_on_what_the_game_shares_is_seen_across_it_but_the_rest_is_not() {
     }
 
     // Ana can't claim to be in what isn't hers, or in a Conversation she can't open.
-    for place in [at(PresenceSubject::StateVariable(heard), "name"), in_text(&scene, 0, 0), at(PresenceSubject::Voice(99), "name")] {
+    for place in [at(PresenceSubject::StateVariable(heard), "name"), in_text(&scene, 0, 0), at(PresenceSubject::Voice(99), "name"), at(PresenceSubject::Conversation(scene.conversation), "openings")] {
         assert!(world.act(ANA, |ctx| publish_presence(ctx, theirs.conversation, place)).is_err());
     }
     let on_mara = || at(PresenceSubject::Voice(mara), "name");
@@ -1320,6 +1394,7 @@ fn a_team_release_never_changes() {
     let mood = world.add_variable(&scene, StateVariableOwner::Conversation(scene.conversation), "mood");
     world.add_variable(&scene, StateVariableOwner::Game, "days");
     world.edit(OLA, &scene, writes(&scene, WRITES_A)).unwrap();
+    let another_alternate = |change| Edit::Alternate(AlternateEdit { passage_alternate_id: 702, change });
     world
         .edit(OLA, &scene, vec![
             passage(scene.passage, PassageChange::Voice(Some(voice))),
@@ -1327,6 +1402,12 @@ fn a_team_release_never_changes() {
             check(CHECK, CheckChange::Create(CheckOwner::ResponseOption(OPTION))),
             passage(777, PassageChange::Create),
             passage(777, PassageChange::Delete),
+            Edit::SetOpenings(vec![opening(None, Some(scene.passage))]),
+            alternate(AlternateChange::Create(scene.passage)),
+            alternate(AlternateChange::Place(2.0)),
+            alternate(AlternateChange::Text(WRITES_A.to_vec())),
+            another_alternate(AlternateChange::Create(scene.passage)),
+            another_alternate(AlternateChange::Place(1.0)),
         ])
         .unwrap();
     world.act(OLA, |ctx| make_team_release(ctx, scene.team, Some(" Demo ".into()), Some("  ".into()))).unwrap();
@@ -1344,6 +1425,10 @@ fn a_team_release_never_changes() {
     assert_eq!(content.passages[0].voice_id, Some(voice));
     assert_eq!((content.options[0].passage_option_id, &*content.options[0].text), (OPTION, "a"));
     assert_eq!(content.checks[0].check_id, CHECK);
+    assert_eq!(content.conversation.openings, Some(vec![opening(None, Some(scene.passage))]));
+    let alternates = content.passages[0].alternates.as_ref().unwrap();
+    let alternates = alternates.iter().map(|each| (each.passage_alternate_id, &*each.text)).collect::<Vec<_>>();
+    assert_eq!(alternates, [(702, ""), (ALTERNATE, "a")]);
     // The Game's own are the same for every release, so it has none of them.
     assert_eq!(content.state_variables.iter().map(|each| each.state_variable_id).collect::<Vec<_>>(), [mood]);
 
@@ -1352,6 +1437,9 @@ fn a_team_release_never_changes() {
             Edit::Rename("Elsewhere".into()),
             passage(scene.passage, PassageChange::Title("Changed".into())),
             option(ResponseOptionChange::Delete),
+            Edit::SetOpenings(vec![]),
+            alternate(AlternateChange::Delete),
+            another_alternate(AlternateChange::Delete),
         ])
         .unwrap();
     world.act(OLA, |ctx| delete_state_variable(ctx, mood)).unwrap();
@@ -1362,6 +1450,7 @@ fn a_team_release_never_changes() {
     let after = &world.released(OLA, &releases[1])[0];
     assert_eq!((&*after.conversation.name, &*after.passages[0].title), ("Elsewhere", "Changed"));
     // The Check went with its Response Option.
+    assert_eq!((&after.conversation.openings, &after.passages[0].alternates), (&None, &None));
     assert!(after.options.is_empty() && after.checks.is_empty() && after.state_variables.is_empty());
 }
 
@@ -1566,6 +1655,10 @@ fn a_copy_says_when_anything_in_it_last_changed() {
         writes(&scene, WRITES_A),
         vec![option(ResponseOptionChange::ToneTag(Some("Calm".into())))],
         vec![option(ResponseOptionChange::Delete)],
+        vec![alternate(AlternateChange::Create(scene.passage))],
+        vec![alternate(AlternateChange::Text(WRITES_A.to_vec()))],
+        vec![alternate(AlternateChange::Delete)],
+        vec![Edit::SetOpenings(vec![opening(None, None)])],
     ]
     .into_iter()
     .enumerate()

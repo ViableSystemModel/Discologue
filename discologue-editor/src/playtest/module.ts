@@ -28,6 +28,8 @@ export type Seen = {
   at: Place;
   standing: Standing;
   passageId: string | null;
+  /** Null when it shows the Passage's own text. */
+  alternateId: string | null;
   /** In the order of the Passage's Response Options. */
   choices: ReadonlyArray<{ hidden: boolean; obstacle: Obstacle | null; verdict: Verdict | null }>;
   asked: { checkId: string; passageId: string; optionId: string | null } | null;
@@ -40,8 +42,9 @@ export type Took =
 
 /** The rules of `discologue-rules`, as they are. Its `web` folder is the other side of this. */
 export class Module extends Context.Service<Module, {
-  look(script: Script, at: Place, state: State): Seen;
-  take(script: Script, at: Place, state: State, step: Step): Took;
+  /** A place of null is where the Conversation begins. */
+  look(script: Script, at: Place | null, state: State): Seen;
+  take(script: Script, at: Place | null, state: State, step: Step): Took;
 }>()("discologue/playtest/Module") {
   static readonly from = (read: () => Promise<BufferSource>) => Layer.effect(
     Module,
@@ -68,12 +71,16 @@ type Exports = {
 };
 
 /** The rules don't use titles or what's said, so typing doesn't change this. Reading it all again takes a while. */
-const needed = ({ startNodeId, stateVariables, voices, nodes }: Script) => ({
+const needed = ({ startNodeId, openings, stateVariables, voices, nodes }: Script) => ({
   startNodeId,
+  openings,
   stateVariables,
   voices,
-  nodes: nodes.map(({ id, voiceId, check, options }) =>
-    ({ id, title: "", voiceId, text: "", check, options: options.map((option) => ({ ...option, text: "" })) })),
+  nodes: nodes.map(({ id, voiceId, alternates, check, options }) => ({
+    id, title: "", voiceId, text: "", check,
+    alternates: alternates?.map((alternate) => ({ ...alternate, text: "" })),
+    options: options.map((option) => ({ ...option, text: "" })),
+  })),
 });
 
 function connect({ memory, room, load, take, reply }: Exports): Module["Service"] {
@@ -87,7 +94,7 @@ function connect({ memory, room, load, take, reply }: Exports): Module["Service"
 
   let last: Script | undefined;
   let loaded = "";
-  const ask = (script: Script, at: Place, { values, results, locked }: State, step: Step | { do: "look" }) => {
+  const ask = (script: Script, at: Place | null, { values, results, locked }: State, step: Step | { do: "look" }) => {
     if (script !== last) {
       const content = JSON.stringify(needed(script));
       const problem: string | null = content === loaded ? null : call(load, content);

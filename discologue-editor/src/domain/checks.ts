@@ -57,11 +57,11 @@ export function newCheck(passage: PassageNode, option: ResponseOption | undefine
 }
 
 /**
- * The Check and the Response Options for a copy of their Passage, with ids of their own, and
+ * The Check, the Alternates and the Response Options for a copy of their Passage, with ids of their own, and
  * names too. What led back to the Passage leads back to the copy, and what referred to one of its own
  * Checks refers to the copied one.
  */
-export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Pick<PassageNode, "check" | "options"> {
+export function copyContents(passage: PassageNode, copyId: string, taken: ReadonlyArray<string>): Pick<PassageNode, "check" | "alternates" | "options"> {
   const names = [...taken];
   /** The ids of the copies, by those of the originals. */
   const copies = new Map<string, string>();
@@ -73,7 +73,8 @@ export function copyContents(passage: PassageNode, copyId: string, taken: Readon
     copies.set(check.id, id);
     return { ...check, id, name, failureTargetId: copied(check.failureTargetId) };
   };
-  const { check, options } = structuredClone({ check: passage.check, options: passage.options });
+  const { check, alternates, options } =
+    structuredClone({ check: passage.check, alternates: passage.alternates, options: passage.options });
   const copy = {
     check: copyCheck(check),
     options: options.map((option) => ({ ...option, id: newStoredId(), targetId: copied(option.targetId), check: copyCheck(option.check) })),
@@ -91,6 +92,8 @@ export function copyContents(passage: PassageNode, copyId: string, taken: Readon
     check && { ...check, success: inOutcome(check.success), failure: inOutcome(check.failure) };
   return {
     check: inCheck(copy.check),
+    alternates: alternates?.map((alternate) =>
+      ({ ...alternate, id: newStoredId(), condition: alternate.condition && inRule(alternate.condition) })),
     options: copy.options.map((option) => ({
       ...inOutcome(option),
       condition: option.condition && inRule(option.condition),
