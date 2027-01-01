@@ -13,6 +13,7 @@ export function usualHeight(node: FlowNode): number {
     case "branch": return 90 + node.cases.length * 62;
     case "sequence": return 90 + node.turns.length * 38;
     case "effect": return 80 + (node.mutations.length + node.signals.length) * 26;
+    case "stack": return 30 + node.items.reduce((sum, item) => sum + (item.kind === "passage" ? 110 : 24 + (item.mutations.length + item.signals.length) * 26), 0);
   }
 }
 

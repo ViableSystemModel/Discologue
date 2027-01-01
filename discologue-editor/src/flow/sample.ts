@@ -1,5 +1,6 @@
 import type { ConditionExpr, StateMutation } from "../domain/schema";
 import { arrange } from "./layout";
+import { stackRuns } from "./stack";
 import type { EffectNode, Flow, FlowNode, Option, PassageNode, Target } from "./model";
 
 const at = { x: 0, y: 0 };
@@ -53,8 +54,7 @@ const nodes: FlowNode[] = [
   say("bye", "ivo", "Mind the forty-third step. It isn’t there.", null),
 ];
 
-/** A list of options that the player keeps coming back to, with something else said each time. */
-export const SAMPLE: Flow = arrange({
+const unfolded: Flow = {
   flowVersion: 1,
   title: "The keeper’s desk",
   identifier: "keepers_desk",
@@ -70,7 +70,9 @@ export const SAMPLE: Flow = arrange({
     { id: "v-gap", name: "knows_of_page", type: "boolean", scope: "conversation", defaultValue: false },
     { id: "v-trust", name: "trust", type: "number", scope: "character", voiceId: "ivo", defaultValue: 0 },
   ],
-});
+};
+/** A list of options that the player keeps coming back to, with something else said each time. */
+export const SAMPLE: Flow = arrange(stackRuns(unfolded, new Set(nodes.map(({ id }) => id))).flow);
 
 export const EMPTY: Flow = {
   flowVersion: 1, title: "Untitled", start: null, startPosition: at, nodes: [], voices: [], stateVariables: [],

@@ -538,6 +538,7 @@ export default function Home() {
     copyPassages: () => handleCopyNodes(selection()),
     cutPassages: () => handleCutNodes(selection()),
     pastePassages: () => handlePasteNodes(),
+    stackSelected: () => {},
     deleteSelected: () => handleDeleteNodes(selection()),
     autoLayout: () => { if (canEdit()) handleAutoLayout(); },
     togglePlaytest: () => {

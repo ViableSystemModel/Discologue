@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { Copy, EyeOff, Lock, Play, Plus, Repeat, Trash2, UserPlus } from "@lucide/solid";
+import { Copy, EyeOff, Lock, Play, Plus, Repeat, SeparatorHorizontal, Ungroup, Trash2, UserPlus } from "@lucide/solid";
 import type { NewVoice, VoiceChange } from "~/backend/conversation";
 import { ChoiceBar } from "~/components/ChoiceBar";
 import { ConditionBuilder } from "~/components/ConditionBuilder";
@@ -15,8 +15,8 @@ import { isHalfwayNumber } from "~/domain/expressions";
 import { MAX_LABEL_LENGTH, MAX_TEXT_LENGTH, usable, voiceLabel } from "~/domain/schema";
 import { KIND_ICONS } from "./FlowCanvas";
 import {
-  type Case, type Flow, type FlowNode, type Kind, type NodeOf, type Option, type Source, type Target, type Turn, KINDS, KIND_ORDER, NEXT, OTHERWISE,
-  checkBehind, freeCode, newCase, newOption, newTurn, ordinal, outletsOf, referencesOf, titleOf,
+  type Case, type Flow, type FlowNode, type Kind, type NodeOf, type Option, type Source, type StackItem, type Target, type Turn, KINDS, KIND_ORDER, NEXT, OTHERWISE,
+  checkBehind, freeCode, lastVoice, newCase, newOption, newItem, newTurn, ordinal, outletsOf, referencesOf, titleOf,
 } from "./model";
 
 interface FlowInspectorProps {
@@ -31,6 +31,10 @@ interface FlowInspectorProps {
   onSelect: (nodeId: string) => void;
   onPlayFrom: (nodeId: string) => void;
   onDuplicate: () => void;
+  /** Adds to a Stack, or makes one of a node. */
+  onStackMore: (nodeId: string, item: StackItem) => void;
+  /** Takes a Stack apart, before one item or altogether. */
+  onCut: (nodeId: string, before?: number) => void;
   onDelete: () => void;
   onCreateVoice: (voice: NewVoice) => Promise<string>;
   onUpdateVoice: (voiceId: string, change: VoiceChange) => Promise<void>;
@@ -70,6 +74,15 @@ export function FlowInspector(props: FlowInspectorProps) {
     </div>
   );
 
+  /** To go on writing in the same node. */
+  const more = (node: () => FlowNode) => (
+    <div class="flex flex-wrap gap-2">
+      <For each={["passage", "effect"] as const}>
+        {(kind) => <button type="button" class={BUTTON} title={`Put ${kind === "effect" ? "an Effect" : "a Passage"} under it, in the same node`} onClick={() => props.onStackMore(node().id, newItem(kind, props.flow, lastVoice(node())))}><Plus class="h-3.5 w-3.5" /> {KINDS[kind].label}</button>}
+      </For>
+    </div>
+  );
+
   /** What only this kind of node has. */
   const fields = (node: () => FlowNode): JSX.Element => {
     const change = <N extends FlowNode>(to: (node: N) => Partial<N>, field?: string) =>
@@ -84,6 +97,7 @@ export function FlowInspector(props: FlowInspectorProps) {
     });
     const options = parts<Option>((update, field) => change<NodeOf<"options">>((old) => ({ options: update(old.options) }), field));
     const cases = parts<Case>((update, field) => change<NodeOf<"branch">>((old) => ({ cases: update(old.cases) }), field));
+    const items = parts<StackItem>((update, field) => change<NodeOf<"stack">>((old) => ({ items: update(old.items) }), field));
     const turns = parts<Turn>((update) => change<NodeOf<"sequence">>((old) => ({ turns: update(old.turns) })));
 
     return (
@@ -100,7 +114,55 @@ export function FlowInspector(props: FlowInspectorProps) {
                   class="mt-1.5 w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-3 py-2 font-serif text-[19px] leading-[1.5] tracking-normal text-bone-100 normal-case md:text-[19px]"
                 />
               </label>
+              {more(node)}
               <div><p class={LABEL}>Next</p><div class="mt-1.5">{target(() => source(NEXT), () => "Next", () => passage().next)}</div></div>
+            </>
+          )}
+        </Show>
+
+        <Show when={as("stack")()}>
+          {(stack) => (
+            <>
+              <For each={stack().items} keyed={(item) => item.id}>
+                {(item, index) => {
+                  const line = () => { const each = item(); return each.kind === "passage" ? each : undefined; };
+                  const effect = () => { const each = item(); return each.kind === "effect" ? each : undefined; };
+                  const name = () => `${KINDS[item().kind].label} ${index() + 1}`;
+                  return (
+                    <div class={CARD}>
+                      <div class="flex items-center gap-1">
+                        <span class="flex-1 font-mono text-sm" style={{ color: KINDS[item().kind].color }}>{index() + 1}. {KINDS[item().kind].label}</span>
+                        <Show when={index() > 0}>
+                          <button type="button" class="p-1 text-bone-300 hover:text-brass-400 pointer-coarse:size-11" title="Cut the Stack in two above this, so that something can lead here" aria-label={`Cut above ${name()}`} onClick={() => props.onCut(stack().id, index())}><SeparatorHorizontal class="h-3.5 w-3.5" /></button>
+                        </Show>
+                        <OrderButtons name={name()} index={index()} count={stack().items.length} onMove={(by) => items.move(item().id, by)} onRemove={() => items.remove(item().id)} />
+                      </div>
+                      <Show when={line()}>
+                        {(line) => (
+                          <>
+                            <VoiceField {...voiceProps()} isSmall voiceId={line().voiceId} onPick={(voiceId) => items.patch(line().id, { voiceId })} />
+                            <Textarea
+                              rows={2} maxlength={MAX_TEXT_LENGTH} aria-label={`Text of ${name()}`} placeholder="What’s said" value={line().text}
+                              onInput={(e) => items.patch(line().id, { text: e.currentTarget.value }, "text")}
+                              class="w-full rounded-[2px] border border-bone-300/20 bg-ink-900 px-2.5 py-1.5 font-serif text-[18px] leading-[1.45] text-bone-100 md:text-[18px]"
+                            />
+                          </>
+                        )}
+                      </Show>
+                      <Show when={effect()}>
+                        {(effect) => (
+                          <>
+                            <MutationEditor mutations={effect().mutations} known={known()} onChange={(update) => items.patch(effect().id, { mutations: update(effect().mutations) }, "mutations")} />
+                            <SignalEditor signals={effect().signals} onChange={(update) => items.patch(effect().id, { signals: update(effect().signals) }, "signals")} />
+                          </>
+                        )}
+                      </Show>
+                    </div>
+                  );
+                }}
+              </For>
+              {more(node)}
+              <div><p class={LABEL}>Next</p><div class="mt-1.5">{target(() => source(NEXT), () => "Next", () => stack().next)}</div></div>
             </>
           )}
         </Show>
@@ -242,6 +304,7 @@ export function FlowInspector(props: FlowInspectorProps) {
               <MutationEditor mutations={effect().mutations} known={known()} onChange={(update) => change<NodeOf<"effect">>((old) => ({ mutations: update(old.mutations) }), "mutations")} />
               <Show when={known().variables.size === 0}><p class="text-sm text-bone-400">Make a State Variable on the State tab first.</p></Show>
               <SignalEditor signals={effect().signals} onChange={(update) => change<NodeOf<"effect">>((old) => ({ signals: update(old.signals) }), "signals")} />
+              {more(node)}
               <div><p class={LABEL}>Next</p><div class="mt-1.5">{target(() => source(NEXT), () => "Next", () => effect().next)}</div></div>
             </>
           )}
@@ -273,6 +336,9 @@ export function FlowInspector(props: FlowInspectorProps) {
                   {KINDS[node().kind].label}
                 </span>
                 <button type="button" class={BUTTON} title="Playtest from here" onClick={() => props.onPlayFrom(node().id)}><Play class="h-3.5 w-3.5" /> Test</button>
+                <Show when={node().kind === "stack"}>
+                  <button type="button" class={BUTTON} title="Take the Stack apart" aria-label="Take the Stack apart" onClick={() => props.onCut(node().id)}><Ungroup class="h-3.5 w-3.5" /></button>
+                </Show>
                 <button type="button" class={BUTTON} title="Duplicate" aria-label="Duplicate" onClick={() => props.onDuplicate()}><Copy class="h-3.5 w-3.5" /></button>
                 <button type="button" class={`${BUTTON} hover:text-vermilion-400`} title="Delete" aria-label="Delete" onClick={() => props.onDelete()}><Trash2 class="h-3.5 w-3.5" /></button>
               </div>
@@ -311,6 +377,8 @@ const AFTER = [
 function VoiceField(props: {
   flow: Flow;
   voiceId: string | null;
+  /** In a Stack, where there are many. */
+  isSmall?: boolean;
   onPick: (voiceId: string | null) => void;
   onCreate: FlowInspectorProps["onCreateVoice"];
   onUpdate: FlowInspectorProps["onUpdateVoice"];
@@ -321,15 +389,15 @@ function VoiceField(props: {
   const voice = () => props.flow.voices.find(({ id }) => id === props.voiceId);
   return (
     <div class="space-y-2">
-      <div class="flex items-center gap-3">
-        <Portrait voice={voice()} size="md" />
-        <div class="min-w-0 flex-1">
+      <div class={`flex items-center ${props.isSmall ? "gap-2" : "gap-3"}`}>
+        <Portrait voice={voice()} size={props.isSmall ? "sm" : "md"} />
+        <div class={`min-w-0 flex-1 ${props.isSmall ? "flex flex-row-reverse items-center gap-2" : ""}`}>
           <div class="flex items-center gap-3">
-            <span class={`${LABEL} flex-1`}>Voice</span>
+            <Show when={!props.isSmall}><span class={`${LABEL} flex-1`}>Voice</span></Show>
             <Show when={voice() && !voice()!.deleted}><button type="button" class="font-mono text-sm text-bone-300 hover:text-brass-400" aria-label="Edit Voice" onClick={() => setInForm(props.voiceId!)}>Edit</button></Show>
             <button type="button" class="inline-flex items-center gap-1 font-mono text-sm text-brass-400 hover:underline" aria-label="New Voice" onClick={() => setInForm("new")}><UserPlus class="h-3 w-3" /> New</button>
           </div>
-          <select aria-label="Voice" value={props.voiceId ?? ""} onChange={(e) => props.onPick(e.currentTarget.value || null)} class={`${INPUT} mt-1 py-1`}>
+          <select aria-label="Voice" value={props.voiceId ?? ""} onChange={(e) => props.onPick(e.currentTarget.value || null)} class={`${INPUT} py-1 ${props.isSmall ? "" : "mt-1"}`}>
             <option value="" selected={props.voiceId === null}>— No Voice —</option>
             <Show when={voice()?.deleted ? voice() : undefined}>{(gone) => <option value={gone().id} selected>{gone().name} (deleted)</option>}</Show>
             <For each={usable(props.flow.voices)} keyed={(each) => each.id}>

@@ -4,7 +4,7 @@ import {
 } from "../domain/schema";
 import {
   type CheckNode, type Flow, type Option, type OptionsNode, type PassageNode, type Source, type Target, NEXT, OTHERWISE, checkBehind,
-  nodeIn, ordinal, referencesOf,
+  nodeIn, ordinal, referencesOf, unstacked,
 } from "./model";
 
 /**
@@ -112,13 +112,14 @@ const canAttempt = (check: CheckNode, state: State) =>
 // ---- Going on ----
 
 /** Follows a link, and goes on until something has to be read, chosen or answered. */
-function follow(flow: Flow, from: Playthrough, source: Source, first: Target, said: ReadonlyArray<Entry> = [], passed: ReadonlyArray<string> = []): Playthrough {
+function follow(written: Flow, from: Playthrough, source: Source, first: Target, said: ReadonlyArray<Entry> = [], passed: ReadonlyArray<string> = []): Playthrough {
+  const { flow, entry } = unstacked(written);
   const known = referencesOf(flow);
   const log = [...from.log, ...said];
   const trail = [source];
   const seen = [...passed];
   let { state, lineId } = from;
-  let target = first;
+  let target = entry(first);
   const stop = (at: string | null, wentRound = false): Playthrough =>
     ({ state, at, lineId, passed: seen, wentRound, log, trail, previous: from.at === null && from.log.length === 0 ? undefined : from });
 
@@ -230,7 +231,8 @@ const choiceOf = (option: Option, flow: Flow, state: State, known: References): 
 };
 
 /** How it stands now, given how the Conversation is now, which someone may have changed meanwhile. */
-export function look(flow: Flow, play: Playthrough): Look {
+export function look(written: Flow, play: Playthrough): Look {
+  const { flow } = unstacked(written);
   const at = nodeIn(flow, play.at);
   const shown = nodeIn(flow, play.lineId);
   const line = shown?.kind === "passage" ? shown : undefined;

@@ -1,7 +1,7 @@
 import { type Component, For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import {
-  Check as CheckMark, ClipboardPaste, Copy, CornerDownRight, Database, Dices, EyeOff, Flag, LayoutGrid, ListOrdered, Lock, Maximize2,
+  Check as CheckMark, ClipboardPaste, Copy, CornerDownRight, Database, Dices, EyeOff, Flag, Layers, LayoutGrid, ListOrdered, Lock, Maximize2,
   MessageSquare, Minus, Plus, Radio, Repeat, Scissors, Split, X, Zap,
 } from "@lucide/solid";
 import type { Canvas, CanvasState, LinkEnd } from "~/canvas/canvas";
@@ -16,13 +16,14 @@ import { followPointers } from "~/input/dom";
 import type { EditorInput } from "~/input/input";
 import { readableAccent } from "~/lib/theme";
 import { START_WIDTH } from "./layout";
+import { placeIn } from "./stack";
 import {
-  type CheckNode, type Flow, type FlowNode, type Kind, type NodeOf, type Source, type Target, KINDS, KIND_ORDER, NEXT, OTHERWISE, checkBehind, nodeIn,
+  type CheckNode, type Flow, type FlowNode, type Kind, type NodeOf, type Source, type StackItem, type Target, KINDS, KIND_ORDER, NEXT, OTHERWISE, checkBehind, nodeIn,
   ordinal, outletsOf, referencesOf, titleOf,
 } from "./model";
 
 export const KIND_ICONS: Record<Kind, Component<{ class?: string }>> = {
-  passage: MessageSquare, options: ListOrdered, check: Dices, branch: Split, sequence: Repeat, effect: Zap,
+  passage: MessageSquare, options: ListOrdered, check: Dices, branch: Split, sequence: Repeat, effect: Zap, stack: Layers,
 };
 
 /** Where someone wants a new node, and the outlet it's drawn out of, if any. */
@@ -37,6 +38,8 @@ interface FlowCanvasProps {
   problemIds: ReadonlySet<string>;
   /** Where the playtest is, while it's open. */
   playedId: string | null;
+  /** The line that's on the screen, when it's in a Stack. */
+  playedItemId: string | null;
   /** The links that its last step followed. */
   trail: ReadonlyArray<Source>;
   adding: Adding | undefined;
@@ -49,6 +52,14 @@ interface FlowCanvasProps {
 export const sourceOf = ({ cardId, optionId }: LinkEnd): Source => ({ nodeId: cardId === START_ID ? null : cardId, key: optionId ?? NEXT });
 const endOf = ({ nodeId, key }: Source): LinkEnd => ({ cardId: nodeId ?? START_ID, optionId: key, failure: false });
 const keyOf = ({ nodeId, key }: Source) => `${nodeId ?? START_ID}::${key}`;
+
+/** How many of a card's items are above this height, going by their middles. */
+export function itemsAbove(cardId: string, y: number): number {
+  const card = document.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(cardId)}"]`);
+  const items = [...card?.querySelectorAll<HTMLElement>("[data-item]") ?? []];
+  if (!card || items.length === 0) return card && y > card.offsetHeight / 2 ? 1 : 0;
+  return items.filter((item) => item.offsetTop + item.offsetHeight / 2 < y).length;
+}
 
 /** Where things are on a drawn card, from its top-left corner. */
 type Drawn = { height: number; inY: number; outY: Record<string, number> };
@@ -71,7 +82,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
   const nodes = createMemo(() => new Map(props.flow.nodes.map((node) => [node.id, node])));
   const voices = createMemo(() => new Map(props.flow.voices.map((voice) => [voice.id, voice])));
   const followed = createMemo(() => new Set(props.trail.map(keyOf)));
-  const voiceOf = (node: FlowNode | undefined): Voice | undefined =>
+  const voiceOf = (node: FlowNode | StackItem | undefined): Voice | undefined =>
     node?.kind === "passage" || node?.kind === "check" ? voices().get(node.voiceId ?? "") : undefined;
   const positionOf = (node: FlowNode) => dragged()?.get(node.id) ?? node.position;
   const startPosition = () => dragged()?.get(START_ID) ?? props.flow.startPosition;
@@ -187,6 +198,18 @@ export function FlowCanvas(props: FlowCanvasProps) {
     const [start, end] = [leavesAt(node, from.key), target ? arrivesAt(target) : loose];
     const shape = target && target === node ? linkLoop(start, end, positionOf(target).y, 0) : linkCurve(start, end);
     return { path: shape.path, end, color: colorOf(node, from.key), isSnapped: target !== undefined };
+  });
+
+  /** What the dragged node would go into, and where the line that shows its place is. */
+  const landing = createMemo(() => {
+    const current = drag();
+    const onto = current?.kind === "cards" ? current.onto : undefined;
+    if (current?.kind !== "cards" || !onto) return undefined;
+    const index = placeIn(props.flow, [...current.positions.keys()][0], onto.cardId, itemsAbove(onto.cardId, onto.y));
+    const card = cards.get(onto.cardId);
+    const items = [...card?.querySelectorAll<HTMLElement>("[data-item]") ?? []];
+    const last = items.at(-1);
+    return { id: onto.cardId, y: items[index]?.offsetTop ?? (index === 0 ? 0 : last ? last.offsetTop + last.offsetHeight : card?.offsetHeight ?? 0) };
   });
 
   const box = createMemo(() => {
@@ -312,8 +335,8 @@ export function FlowCanvas(props: FlowCanvasProps) {
       <Show when={node().after === "loop"}><p class="flex items-center gap-1.5 px-3.5 pb-1 font-mono text-sm text-bone-400"><Repeat class="h-3 w-3" /> then from the top</p></Show>
     </div>
   );
-  const effect = (node: () => NodeOf<"effect">) => (
-    <div data-outlet={NEXT} class="group relative min-h-10 space-y-1 px-3.5 py-2.5 pr-8">
+  const changes = (node: () => Pick<NodeOf<"effect">, "mutations" | "signals">) => (
+    <>
       <For each={node().mutations} keyed={(mutation) => mutation.id}>
         {(mutation) => (
           <p class="flex items-center gap-1.5 font-mono text-sm text-blue-400"><Database class="h-3 w-3 shrink-0" /><span class="truncate">{formatMutationSummary(mutation(), known())}</span></p>
@@ -323,7 +346,46 @@ export function FlowCanvas(props: FlowCanvasProps) {
         {(signal) => <p class="flex items-center gap-1.5 font-mono text-sm text-brass-400"><Radio class="h-3 w-3 shrink-0" /><span class="truncate">{signal().name || "signal"}</span></p>}
       </For>
       <Show when={node().mutations.length + node().signals.length === 0}><p class="font-mono text-sm text-bone-500">Does nothing yet</p></Show>
+    </>
+  );
+  const effect = (node: () => NodeOf<"effect">) => (
+    <div data-outlet={NEXT} class="group relative min-h-10 space-y-1 px-3.5 py-2.5 pr-8">
+      {changes(node)}
       {dot(node, NEXT, () => "Next", () => node().next)}
+    </div>
+  );
+  const stack = (node: () => NodeOf<"stack">) => (
+    <div class="divide-y divide-bone-300/12">
+      <For each={node().items} keyed={(item) => item.id} fallback={
+        <div data-outlet={NEXT} class={ROW}><span class="font-mono text-sm text-bone-500">Nothing in it yet</span>{dot(node, NEXT, () => "Next", () => node().next)}</div>
+      }>
+        {(item, index) => {
+          const isLast = () => index() === node().items.length - 1;
+          const line = () => { const each = item(); return each.kind === "passage" ? each : undefined; };
+          const change = () => { const each = item(); return each.kind === "effect" ? each : undefined; };
+          return (
+            <div data-item data-outlet={isLast() ? NEXT : undefined} class={`group relative px-3.5 py-2.5 ${props.playedItemId === item().id ? "bg-brass-500/14" : ""}`}>
+              <div class="pointer-events-none absolute inset-y-0 left-0 w-[3px]" style={{ background: voiceOf(item())?.color ?? KINDS[item().kind].color }} />
+              <Show when={line()}>
+                {(line) => (
+                  <div class="flex items-start gap-2.5">
+                    <Portrait voice={voiceOf(line())} size="sm" />
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate pr-4 text-sm font-semibold tracking-[0.1em] uppercase" style={{ color: readableAccent(voiceOf(line())?.color ?? "#cfc5b0") }}>{voiceOf(line())?.name ?? "No Voice"}</p>
+                      <p class={`font-serif text-[18px] leading-[1.38] line-clamp-5 ${line().text ? "text-bone-100" : "text-bone-500 italic"}`}>{line().text || "Empty Passage…"}</p>
+                    </div>
+                  </div>
+                )}
+              </Show>
+              <Show when={change()}>{(change) => <div class="space-y-1 pr-4">{changes(change)}</div>}</Show>
+              <Show when={isLast()}>
+                <Show when={node().next === null}><p class="mt-1 font-mono text-sm text-bone-500">ends the Conversation</p></Show>
+                {dot(node, NEXT, () => "Next", () => node().next)}
+              </Show>
+            </div>
+          );
+        }}
+      </For>
     </div>
   );
   /** Stays the same for as long as the node exists, as does its kind. */
@@ -337,6 +399,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
         <Show when={node().kind === "branch"}>{of<"branch">(branch)}</Show>
         <Show when={node().kind === "sequence"}>{of<"sequence">(sequence)}</Show>
         <Show when={node().kind === "effect"}>{of<"effect">(effect)}</Show>
+        <Show when={node().kind === "stack"}>{of<"stack">(stack)}</Show>
       </>
     );
   };
@@ -452,7 +515,8 @@ export function FlowCanvas(props: FlowCanvasProps) {
         <For each={props.flow.nodes} keyed={(node) => node.id}>
           {(node) => {
             const color = () => voiceOf(node())?.color ?? KINDS[node().kind].color;
-            const isTarget = () => linking()?.target === node().id;
+            const isTarget = () => linking()?.target === node().id || landing()?.id === node().id;
+            const isLines = () => node().kind === "passage" || node().kind === "stack";
             const Icon = (iconProps: { class: string }) => <>{KIND_ORDER.map((kind) => {
               const Each = KIND_ICONS[kind];
               return <Show when={node().kind === kind}><Each class={iconProps.class} /></Show>;
@@ -461,7 +525,7 @@ export function FlowCanvas(props: FlowCanvasProps) {
               <div
                 ref={(element) => keep(node().id, element)}
                 data-node-id={node().id} data-kind={node().kind} role="button" tabindex={0} aria-label={titleOf(node())}
-                class={`paper-grain absolute rounded-sm ${dragged()?.has(node().id) ? "z-30 cursor-grabbing" : "cursor-pointer"} ${
+                class={`paper-grain absolute rounded-sm ${dragged()?.has(node().id) ? `z-30 cursor-grabbing ${landing() ? "opacity-45" : ""}` : "cursor-pointer"} ${
                   props.playedId === node().id ? "node-playtest-active z-20" : selected().has(node().id) ? "z-20" : "z-10"
                 }`}
                 style={{
@@ -470,12 +534,15 @@ export function FlowCanvas(props: FlowCanvasProps) {
                 }}
               >
                 <div class="pointer-events-none absolute inset-y-0 left-0 w-[3px] rounded-l-sm" style={{ background: color() }} />
+                <Show when={landing()?.id === node().id ? landing() : undefined}>
+                  {(at) => <div class="pointer-events-none absolute inset-x-0 z-10 -mt-[2.5px] h-[5px] rounded-full bg-brass-400" style={{ top: `${at().y}px` }} />}
+                </Show>
                 <div
                   data-port="in"
-                  class={`absolute -left-2 h-4 w-4 rounded-full border-2 ${node().kind === "passage" ? "top-7" : "top-2.5"}`}
+                  class={`absolute -left-2 h-4 w-4 rounded-full border-2 ${isLines() ? "top-7" : "top-2.5"}`}
                   style={{ background: isTarget() ? "var(--ring)" : "var(--node-port-bg)", "border-color": color(), transform: isTarget() ? "scale(1.35)" : undefined }}
                 />
-                <Show when={node().kind !== "passage" || node().name}>
+                <Show when={!isLines() || node().name}>
                   <div class="flex h-9 items-center gap-2 border-b border-bone-300/12 px-3.5" style={{ color: KINDS[node().kind].color }}>
                     <Icon class="h-3.5 w-3.5 shrink-0" />
                     <span class="shrink-0 font-mono text-sm tracking-wider uppercase">{KINDS[node().kind].label}</span>
@@ -502,9 +569,16 @@ export function FlowCanvas(props: FlowCanvasProps) {
         </div>
       </Show>
 
+      <Show when={landing()}>
+        <div role="status" class="pointer-events-none absolute top-4 left-1/2 z-30 w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 rounded-sm border border-brass-400/55 bg-ink-900/95 px-3.5 py-2 font-mono text-sm text-brass-400 shadow-xl">
+          Let go to stack them
+        </div>
+      </Show>
+
       <Show when={selected().size > 1 || props.state.picking}>
         <div role="toolbar" aria-label="Selection" data-control class="absolute top-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-sm border border-brass-400/55 bg-ink-900/95 p-1 pl-3 font-mono text-sm whitespace-nowrap text-bone-100 shadow-xl">
           <span role="status" class="pr-1">{selected().size} selected</span>
+          <button type="button" class="flex h-8 items-center rounded-[2px] px-2.5 text-brass-400 hover:bg-ink-750 pointer-coarse:h-11" title={withHint("Stack what follows each other", "stackSelected")} onClick={() => props.onAction("stackSelected")}>Stack</button>
           <button type="button" class="flex h-8 items-center rounded-[2px] px-2.5 text-vermilion-400 hover:bg-ink-750 pointer-coarse:h-11" onClick={() => props.onAction("deleteSelected")}>Delete</button>
           <button type="button" class="flex h-8 items-center rounded-[2px] px-2.5 text-bone-200 hover:bg-ink-750 pointer-coarse:h-11" onClick={() => props.onAction("clearSelection")}>Done</button>
         </div>

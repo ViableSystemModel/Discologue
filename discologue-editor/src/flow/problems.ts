@@ -1,13 +1,14 @@
 import { type ConditionExpr, type GraphDiagnostic, getAllowedMutationOps, isValueValid, validateCondition } from "../domain/schema";
 import { START_ID } from "../domain/schema";
-import { type Flow, type FlowNode, KINDS, caseLabel, isStop, labelOf, nodeIn, outletsOf, referencesOf } from "./model";
+import { type Flow, type FlowNode, KINDS, caseLabel, isStop, labelOf, nodeIn, outletsOf, referencesOf, unstacked } from "./model";
 
 /** What someone should fix. Most of what could go wrong can't be drawn in the first place. */
-export function findProblems(flow: Flow): GraphDiagnostic[] {
+export function findProblems(written: Flow): GraphDiagnostic[] {
+  const { flow, home } = unstacked(written);
   const found: GraphDiagnostic[] = [];
   const known = referencesOf(flow);
   const say = (severity: GraphDiagnostic["severity"], nodeId: string, key: string, message: string) =>
-    found.push({ id: `${nodeId}-${key}`, severity, nodeId, message });
+    found.push({ id: `${nodeId}-${key}`, severity, nodeId: home(nodeId), message });
 
   const first = nodeIn(flow, flow.start);
   if (!first) say("error", START_ID, "start", "The start leads nowhere, so there’s nothing to play.");
@@ -28,7 +29,9 @@ export function findProblems(flow: Flow): GraphDiagnostic[] {
     const what = `${KINDS[node.kind].label} “${labelOf(node)}”`;
     const tell = (severity: GraphDiagnostic["severity"], key: string, message: string) => say(severity, node.id, key, `${what} ${message}`);
     const condition = (rule: ConditionExpr, key: string) => validateCondition(rule, known).forEach(({ message }, index) => tell("error", `${key}-${index}`, `— ${message}`));
-    if (first && !reached.has(node.id)) tell("info", "unreached", "can’t be reached from the start.");
+    // Nothing else in a Stack can be reached either, and one is enough to say so.
+    const stack = nodeIn(written, home(node.id));
+    if (first && !reached.has(node.id) && (stack?.kind !== "stack" || stack.items[0].id === node.id)) tell("info", "unreached", "can’t be reached from the start.");
 
     if (node.kind === "passage" || node.kind === "check") {
       const voice = flow.voices.find(({ id }) => id === node.voiceId);
@@ -67,6 +70,10 @@ export function findProblems(flow: Flow): GraphDiagnostic[] {
         if (node.signals.some(({ name }) => !name.trim())) tell("warning", "signal", "has a Signal without a name.");
         break;
     }
+  }
+
+  for (const node of written.nodes) {
+    if (node.kind === "stack" && node.items.length === 0) say("info", node.id, "empty", `Stack “${labelOf(node)}” has nothing in it, so the Conversation goes straight on.`);
   }
 
   for (const loop of endlessLoops(flow)) {

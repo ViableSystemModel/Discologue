@@ -18,6 +18,9 @@ export type Card = {
   takesNoLinks?: boolean;
 };
 
+/** What a card would be put into if it's let go now, and how far from the top of it. */
+export type Onto = { cardId: string; y: number };
+
 /** Where a link comes from. */
 export type LinkEnd = LinkSource & { cardId: string };
 
@@ -33,7 +36,7 @@ export type CanvasState = {
   drag?:
     | { kind: "view" }
     /** Where the Passages are shown until they're let go. */
-    | { kind: "cards"; positions: ReadonlyMap<string, Position> }
+    | { kind: "cards"; positions: ReadonlyMap<string, Position>; onto?: Onto }
     | { kind: "box"; box: Rect }
     | { kind: "link"; end: LinkEnd; to: Position; target?: string };
 };
@@ -43,6 +46,9 @@ export type CanvasHandlers = {
   /** Someone picked out one Passage, to work on it. */
   opened: (cardId: string) => void;
   moved: (positions: ReadonlyMap<string, Position>) => void;
+  /** Whether a card can be put into another. Without this, none can. */
+  fits?: (cardId: string, ontoId: string) => boolean;
+  putInto?: (cardId: string, onto: Onto) => void;
   linked: (end: LinkEnd, targetId: string) => void;
   /** Someone let go of a link over nothing. Without this, that only cancels it. */
   droppedLink?: (end: LinkEnd, position: Position) => void;
@@ -103,6 +109,15 @@ export function createCanvas(on: CanvasHandlers) {
     return (hits.findLast((card) => state.selection.includes(card.id)) ?? hits.at(-1))?.id;
   };
 
+  /** What a single card that's dragged would be put into. */
+  const ontoAt = (at: Position, dragged: ReadonlyMap<string, Position>): Onto | undefined => {
+    const [cardId] = dragged.keys();
+    if (!on.fits || dragged.size !== 1) return undefined;
+    const point = { ...world(at), width: 0, height: 0 };
+    const card = cards.findLast((each) => each.id !== cardId && overlaps(rectOf(each), point));
+    return card && on.fits(cardId, card.id) ? { cardId: card.id, y: point.y - card.position.y } : undefined;
+  };
+
   // ---- View ----
 
   /** Whatever is being dragged stays under the pointer. */
@@ -136,7 +151,7 @@ export function createCanvas(on: CanvasHandlers) {
         const by = { x: at.x - drag.grabbed.x, y: at.y - drag.grabbed.y };
         const positions = new Map([...drag.from].map(([id, from]) =>
           [id, { x: Math.round(from.x + by.x), y: Math.round(from.y + by.y) }]));
-        return { drag: { kind: "cards", positions }, selection, line };
+        return { drag: { kind: "cards", positions, onto: ontoAt(drag.at, drag.from) }, selection, line };
       }
       case "box": {
         const { grabbed, keep } = drag;
@@ -161,7 +176,8 @@ export function createCanvas(on: CanvasHandlers) {
     const isSlip = drag?.kind === "link" && Math.hypot(drag.at.x - drag.from.x, drag.at.y - drag.from.y) < OWN_CARD_DISTANCE;
     drag = undefined;
     set({ drag: undefined });
-    if (shown?.kind === "cards") on.moved(shown.positions);
+    if (shown?.kind === "cards" && shown.onto) on.putInto?.([...shown.positions.keys()][0], shown.onto);
+    else if (shown?.kind === "cards") on.moved(shown.positions);
     if (shown?.kind === "link" && shown.target) on.linked(shown.end, shown.target);
     else if (shown?.kind === "link" && !isSlip) on.droppedLink?.(shown.end, shown.to);
   };

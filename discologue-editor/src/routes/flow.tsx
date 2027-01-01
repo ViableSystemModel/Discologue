@@ -9,14 +9,15 @@ import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { freeName, nameInCode } from "~/domain/checks";
 import { MAX_LABEL_LENGTH, START_ID, type StateValue, type StateVariable, type Voice, newStoredId } from "~/domain/schema";
 import { guard } from "~/errors/errors";
-import { type Adding, FlowCanvas, sourceOf } from "~/flow/FlowCanvas";
+import { type Adding, FlowCanvas, itemsAbove, sourceOf } from "~/flow/FlowCanvas";
 import { FlowInspector } from "~/flow/FlowInspector";
 import { FlowPlaytest } from "~/flow/FlowPlaytest";
 import { arrange } from "~/flow/layout";
-import { type Flow, type FlowNode, type Kind, type Source, type Target, KINDS, addNode, asGraph, copyNodes, link, nodeIn, removeNodes } from "~/flow/model";
+import { type Flow, type FlowNode, type Kind, type Source, type StackItem, type Target, KINDS, NEXT, addNode, asGraph, copyNodes, link, nodeIn, removeNodes, unstacked } from "~/flow/model";
 import { type Playthrough, type State, FRESH, answer, begin, choose, forAnotherTime, look, proceed, setLocked, setValue } from "~/flow/play";
 import { findProblems } from "~/flow/problems";
 import { EMPTY, SAMPLE } from "~/flow/sample";
+import { cut, isStackable, runAround, stackMore, stackOnto, stackRuns, takeApart } from "~/flow/stack";
 import { createSketch, readFlow } from "~/flow/sketch";
 import type { Action } from "~/input/actions";
 import { DEFAULT_BINDINGS, isMac, titled } from "~/input/bindings";
@@ -60,6 +61,11 @@ export default function FlowPage() {
       startPosition: positions.get(START_ID) ?? flow.startPosition,
       nodes: flow.nodes.map((node) => { const position = positions.get(node.id); return position ? { ...node, position } : node; }),
     })),
+    fits: (id, ontoId) => isStackable(nodeIn(flow(), id)) && isStackable(nodeIn(flow(), ontoId)),
+    putInto: (id, onto) => {
+      const index = itemsAbove(onto.cardId, onto.y);
+      changeAndSelect((flow) => { const { flow: next, id: stackId } = stackOnto(flow, id, onto.cardId, index); return { flow: next, ids: [stackId] }; });
+    },
     linked: (end, targetId) => handleLink(sourceOf(end), targetId),
     droppedLink: (end, position) => setAdding({ from: sourceOf(end), position: { x: Math.round(position.x), y: Math.round(position.y - 20) } }),
     wanted: (position) => setAdding({ position }),
@@ -82,23 +88,36 @@ export default function FlowPage() {
   /** What it begins with. Until the first step it follows what's changed in the Conversation. */
   const [origin, setOrigin] = createSignal<{ state: State; from?: string }>({ state: FRESH });
   const [stepped, setStepped] = createSignal<Playthrough>();
+  /** What's played, and where each of it is on the canvas. */
+  const plain = createMemo(() => unstacked(flow()));
   const play = createMemo(() => stepped() ?? begin(flow(), origin().state, nodeIn(flow(), origin().from)?.id));
   const now = createMemo(() => look(flow(), play()));
+  const trail = createMemo(() => play().trail.flatMap((source): Source[] => {
+    const home = source.nodeId && plain().home(source.nodeId);
+    if (!home || home === source.nodeId) return [source];
+    // Within a Stack there are no links to follow.
+    const stack = nodeIn(flow(), home);
+    return stack?.kind === "stack" && stack.items.at(-1)?.id === source.nodeId ? [{ nodeId: home, key: NEXT }] : [];
+  }));
   const signals = createMemo(() => play().log.flatMap((entry, id) =>
-    entry.is === "signal" ? [{ id, name: entry.name, payload: entry.payload, time: entry.time, from: nodeIn(flow(), entry.nodeId)?.name ?? "Effect" }] : []));
+    entry.is === "signal" ? [{ id, name: entry.name, payload: entry.payload, time: entry.time, from: nodeIn(plain().flow, entry.nodeId)?.name ?? "Effect" }] : []));
 
   const go = (next: Playthrough) => {
     setStepped(next);
     const { nodeId } = look(flow(), next);
-    if (!nodeId) return;
-    canvas.select(nodeId);
-    canvas.reveal(nodeId);
+    if (nodeId) show(nodeId);
+  };
+  /** Also something in a Stack. */
+  const show = (id: string) => {
+    const home = plain().home(id);
+    canvas.select(home);
+    canvas.reveal(home);
   };
   const startAgain = (state: State, from?: string) => {
     setOrigin({ state, from });
     setStepped(undefined);
     const { nodeId } = look(flow(), begin(flow(), state, from));
-    if (nodeId) canvas.reveal(nodeId);
+    if (nodeId) canvas.reveal(plain().home(nodeId));
   };
   const openPlaytest = () => {
     setActiveTab("playtest");
@@ -117,6 +136,34 @@ export default function FlowPage() {
   // ---- Changes ----
 
   const handleLink = (source: Source, target: Target) => sketch.change((flow) => link(flow, source, target));
+  const changeAndSelect = (update: (flow: Flow) => { flow: Flow; ids: string[] }) => {
+    let ids: string[] = [];
+    sketch.change((flow) => {
+      const next = update(flow);
+      ids = next.ids;
+      return next.flow;
+    });
+    canvas.selectAll(ids);
+  };
+  const handleCut = (id: string, before?: number) => changeAndSelect((flow) => (before === undefined ? takeApart(flow, id) : cut(flow, id, [before])));
+  const handleStack = () => {
+    const nodes = selectedNodes();
+    if (nodes.length === 1 && nodes[0].kind === "stack") return handleCut(nodes[0].id);
+    const ids = nodes.length === 1 ? runAround(flow(), nodes[0].id) : new Set(nodes.map(({ id }) => id));
+    const { flow: stacked, made } = stackRuns(flow(), ids);
+    if (made.length === 0) return showNote("Only Passages and Effects that lead straight to each other can be stacked.");
+    changeAndSelect(() => ({ flow: stacked, ids: made }));
+  };
+  const handleStackMore = (id: string, item: StackItem) => {
+    changeAndSelect((flow) => { const { flow: next, id: stackId } = stackMore(flow, id, item); return { flow: next, ids: [stackId] }; });
+    if (item.kind === "passage") writeIn("last");
+  };
+  /** So that someone can go on typing. On a phone, the panels would cover what they're building. */
+  const writeIn = (which: "first" | "last") => requestAnimationFrame(guard(() => {
+    if (window.matchMedia("(max-width: 720px)").matches && !panelsOpen()) return;
+    const fields = [...document.querySelectorAll<HTMLElement>("[role=tabpanel] textarea")];
+    fields.at(which === "first" ? 0 : -1)?.focus();
+  }));
   const handleAdd = (kind: Kind) => {
     const place = adding();
     if (!place) return;
@@ -130,10 +177,7 @@ export default function FlowPage() {
     });
     canvas.select(id);
     setActiveTab("inspector");
-    // So that someone can go on typing. On a phone, the panels would cover what they're building.
-    requestAnimationFrame(guard(() => {
-      if (!window.matchMedia("(max-width: 720px)").matches) document.querySelector<HTMLElement>("[role=tabpanel] textarea")?.focus();
-    }));
+    writeIn("first");
   };
   const handleDelete = () => {
     const { line } = canvasState();
@@ -245,6 +289,7 @@ export default function FlowPage() {
     copyPassages: () => handleCopy(),
     cutPassages: () => { handleCopy("Cut"); handleDelete(); },
     pastePassages: () => handlePaste(),
+    stackSelected: () => handleStack(),
     deleteSelected: () => handleDelete(),
     autoLayout: () => sketch.change((flow) => arrange(flow, (node) => canvas.heightOf(node.id))),
     togglePlaytest: () => {
@@ -370,7 +415,8 @@ export default function FlowPage() {
         <div class="relative flex min-w-0 flex-1 overflow-hidden">
           <FlowCanvas
             flow={flow()} canvas={canvas} state={canvasState()} input={input} bindings={bindings()} problemIds={problemIds()}
-            playedId={activeTab() === "playtest" ? now().nodeId : null} trail={activeTab() === "playtest" ? play().trail : []}
+            playedId={activeTab() === "playtest" && now().nodeId ? plain().home(now().nodeId!) : null}
+            playedItemId={activeTab() === "playtest" ? play().lineId : null} trail={activeTab() === "playtest" ? trail() : []}
             adding={adding()} onAdd={handleAdd} onCancelAdd={() => setAdding(undefined)} onAction={perform} onDisconnect={(source) => handleLink(source, null)}
           />
           <Show when={note()}>
@@ -404,18 +450,18 @@ export default function FlowPage() {
                 flow={flow()} node={selectedNode()} isStart={selectedId() === START_ID} selectedCount={selection().length}
                 onChange={(id, change, field) => sketch.change((flow) => ({ ...flow, nodes: flow.nodes.map((node) => (node.id === id ? change(node) : node)) }), field)}
                 onLink={handleLink} onPlayFrom={playFrom} onDelete={handleDelete}
-                onSelect={(id) => { canvas.select(id); canvas.reveal(id); }}
+                onSelect={show} onStackMore={handleStackMore} onCut={handleCut}
                 onDuplicate={() => insertCopies(selectedNodes(), { x: 40, y: 40 })}
                 onCreateVoice={createVoice} onUpdateVoice={updateVoice} onDeleteVoice={deleteVoice}
               />
             </Show>
             <Show when={activeTab() === "playtest"}>
               <FlowPlaytest
-                flow={flow()} play={play()} now={now()}
+                flow={plain().flow} play={play()} now={now()}
                 onChoose={(id) => go(choose(flow(), play(), id))} onProceed={() => perform("continueConversation")}
                 onAnswer={(succeeded) => go(answer(flow(), play(), succeeded))} onUndo={() => perform("undoChoice")}
                 onAgain={(isNew) => perform(isNew ? "restartPlaytest" : "playAgain")}
-                onSelect={(id) => { canvas.select(id); canvas.reveal(id); }}
+                onSelect={show}
               />
             </Show>
             <Show when={activeTab() === "state"}>
@@ -431,7 +477,7 @@ export default function FlowPage() {
                 onSetLocked={(id, locked) => changeState((state) => setLocked(state, id, locked))}
                 onResetValues={() => changeState((state) => ({ ...state, values: {} }))}
                 onClearSignals={() => setStepped({ ...play(), log: play().log.filter(({ is }) => is !== "signal") })}
-                onSelectNode={(id) => { canvas.select(id); canvas.reveal(id); setActiveTab("inspector"); }}
+                onSelectNode={(id) => { show(id); setActiveTab("inspector"); }}
               />
             </Show>
           </div>

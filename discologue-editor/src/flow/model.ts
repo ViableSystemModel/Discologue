@@ -67,7 +67,16 @@ export type EffectNode = Common & {
   readonly next: Target;
 };
 
-export type FlowNode = PassageNode | OptionsNode | CheckNode | BranchNode | SequenceNode | EffectNode;
+type InStack<N> = Omit<N, "next" | "position">;
+/** Leads to the one below it, and the last one to what the Stack leads to. */
+export type StackItem = InStack<PassageNode> | InStack<EffectNode>;
+/**
+ * Several nodes that follow each other, in the room of one. Nothing leads to one in the middle. Only for
+ * writing: playing it is the same as playing what's in it one by one. See `unstacked`.
+ */
+export type StackNode = Common & { readonly kind: "stack"; readonly items: ReadonlyArray<StackItem>; readonly next: Target };
+
+export type FlowNode = PassageNode | OptionsNode | CheckNode | BranchNode | SequenceNode | EffectNode | StackNode;
 export type Kind = FlowNode["kind"];
 export type NodeOf<K extends Kind> = Extract<FlowNode, { kind: K }>;
 
@@ -90,15 +99,16 @@ export const KINDS: Record<Kind, { label: string; hint: string; width: number; c
   branch: { label: "Branch", hint: "The first Condition that’s met decides", width: 320, color: "var(--color-violet-400)" },
   sequence: { label: "Sequence", hint: "Another way each time it’s reached", width: 240, color: "var(--valid-fg)" },
   effect: { label: "Effect", hint: "Changes state, sends Signals", width: 280, color: "var(--color-blue-400)" },
+  stack: { label: "Stack", hint: "Passages and Effects in a row", width: 360, color: "var(--color-bone-300)" },
 };
-export const KIND_ORDER = ["passage", "options", "check", "branch", "sequence", "effect"] as const satisfies ReadonlyArray<Kind>;
+export const KIND_ORDER = ["passage", "options", "check", "branch", "sequence", "effect", "stack"] as const satisfies ReadonlyArray<Kind>;
 
 /** Where a playthrough waits for the player or the game. It goes through all the others by itself. */
 export const isStop = (node: FlowNode) => node.kind === "passage" || node.kind === "options";
 
 // ---- Outlets ----
 
-/** The outlet of the start goes by this, as do those of Passages and Effects, which have only one. */
+/** The outlet of the start goes by this, as do those of Passages, Effects and Stacks, which have only one. */
 export const NEXT = "next";
 export const OTHERWISE = "otherwise";
 
@@ -113,7 +123,7 @@ export const ordinal = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th"
 /** Everything a node can lead to, from top to bottom. */
 export function outletsOf(node: FlowNode): Outlet[] {
   switch (node.kind) {
-    case "passage": case "effect": return [{ key: NEXT, target: node.next, label: "Next" }];
+    case "passage": case "effect": case "stack": return [{ key: NEXT, target: node.next, label: "Next" }];
     case "options": return node.options.map(({ id, text, next }, index) => ({ key: id, target: next, label: short(text) || `Option ${index + 1}` }));
     case "check": return [{ key: "success", target: node.success, label: "Success" }, { key: "failure", target: node.failure, label: "Failure" }];
     case "branch": return [
@@ -129,7 +139,7 @@ export function retarget<N extends FlowNode>(node: N, to: (target: Target, key: 
 export function retarget(node: FlowNode, to: (target: Target, key: string) => Target): FlowNode {
   const each = <Part extends { readonly id: string; readonly next: Target }>(part: Part): Part => ({ ...part, next: to(part.next, part.id) });
   switch (node.kind) {
-    case "passage": case "effect": return { ...node, next: to(node.next, NEXT) };
+    case "passage": case "effect": case "stack": return { ...node, next: to(node.next, NEXT) };
     case "options": return { ...node, options: node.options.map(each) };
     case "check": return { ...node, success: to(node.success, "success"), failure: to(node.failure, "failure") };
     case "branch": return { ...node, cases: node.cases.map(each), otherwise: to(node.otherwise, OTHERWISE) };
@@ -179,14 +189,23 @@ export function newNode(kind: Kind, position: Position, flow: Flow, next: Target
     case "branch": return { ...common, kind, cases: [newCase()], otherwise: next };
     case "sequence": return { ...common, kind, turns: [newTurn(next), newTurn()], after: "stay" };
     case "effect": return { ...common, kind, mutations: [], signals: [], next };
+    case "stack": return { ...common, kind, items: [newItem("passage", flow, voiceId)], next };
   }
 }
+export function newItem(kind: StackItem["kind"], flow: Flow, voiceId?: string | null): StackItem {
+  const { position: _, next: __, ...item } = newNode(kind, { x: 0, y: 0 }, flow, null, voiceId) as PassageNode | EffectNode;
+  return item as StackItem;
+}
+/** Who spoke last in a node, and probably goes on. */
+export const lastVoice = (node: FlowNode | undefined): string | null | undefined => {
+  const last = node?.kind === "stack" ? node.items.findLast((item) => item.kind === "passage") : node;
+  return last?.kind === "passage" ? last.voiceId : undefined;
+};
 
 /** Adds a node. When it's drawn out of an outlet, it goes between that and what it led to. */
 export function addNode(flow: Flow, kind: Kind, position: Position, from?: Source): { flow: Flow; id: string } {
   const source = from?.nodeId ? flow.nodes.find(({ id }) => id === from.nodeId) : undefined;
-  const voiceId = source?.kind === "passage" ? source.voiceId : undefined;
-  const node = newNode(kind, position, flow, from && targetOf(flow, from), voiceId);
+  const node = newNode(kind, position, flow, from && targetOf(flow, from), lastVoice(source));
   const added = { ...flow, nodes: [...flow.nodes, node] };
   return { flow: from ? link(added, from, node.id) : added, id: node.id };
 }
@@ -213,6 +232,7 @@ export function copyNodes(nodes: ReadonlyArray<FlowNode>, flow: Flow, by: Positi
     : rule;
   const inPart = <Part extends { readonly id: string; readonly condition?: ConditionExpr }>(part: Part): Part =>
     ({ ...part, id: newStoredId(), condition: part.condition && inRule(part.condition) });
+  const inMutation = (each: StateMutation): StateMutation => ("checkId" in each ? { ...each, checkId: ids.get(each.checkId) ?? each.checkId } : each);
   let named: Pick<Flow, "nodes"> = flow;
   return nodes.map((original) => {
     const moved = { x: original.position.x + by.x, y: original.position.y + by.y };
@@ -222,9 +242,10 @@ export function copyNodes(nodes: ReadonlyArray<FlowNode>, flow: Flow, by: Positi
       : node.kind === "branch" ? { ...node, cases: node.cases.map(inPart) }
       : node.kind === "sequence" ? { ...node, turns: node.turns.map((turn) => ({ ...turn, id: newStoredId() })) }
       : node.kind === "check" ? { ...node, code: freeCode(node.code, named) }
-      : node.kind === "effect" ? {
+      : node.kind === "effect" ? { ...node, mutations: node.mutations.map(inMutation) }
+      : node.kind === "stack" ? {
         ...node,
-        mutations: node.mutations.map((each) => ("checkId" in each ? { ...each, checkId: ids.get(each.checkId) ?? each.checkId } : each)),
+        items: node.items.map((item) => ({ ...item, id: newStoredId(), ...(item.kind === "effect" && { mutations: item.mutations.map(inMutation) }) })),
       }
       : node;
     named = { nodes: [...named.nodes, copy] };
@@ -236,10 +257,46 @@ export function copyNodes(nodes: ReadonlyArray<FlowNode>, flow: Flow, by: Positi
 
 export const nodeIn = (flow: Flow, id: string | null | undefined): FlowNode | undefined => flow.nodes.find((node) => node.id === id);
 
+/** A Flow without Stacks, which plays the same. */
+export type Unstacked = {
+  readonly flow: Flow;
+  /** What a link to this node leads to. */
+  readonly entry: (target: Target) => Target;
+  /** The Stack that something is in, or the node itself. */
+  readonly home: (id: string) => string;
+};
+const unfolded = new WeakMap<Flow, Unstacked>();
+
+/** Every Stack as the nodes that are in it, each leading to the next. An empty one leads straight on. */
+export function unstacked(flow: Flow): Unstacked {
+  const before = unfolded.get(flow);
+  if (before) return before;
+  const stacks = new Map(flow.nodes.flatMap((node) => (node.kind === "stack" ? [[node.id, node] as const] : [])));
+  const homes = new Map([...stacks.values()].flatMap((stack) => stack.items.map((item) => [item.id, stack.id] as const)));
+  const entry = (target: Target): Target => {
+    const seen = new Set<string>();
+    let at = target;
+    for (let stack = stacks.get(at ?? ""); stack; stack = stacks.get(at ?? "")) {
+      if (stack.items.length > 0) return stack.items[0].id;
+      // Empty ones that lead to each other lead nowhere.
+      if (seen.has(stack.id)) return null;
+      seen.add(stack.id);
+      at = stack.next;
+    }
+    return at;
+  };
+  const nodes = flow.nodes.flatMap((node): FlowNode[] => (node.kind !== "stack" ? [retarget(node, entry)]
+    : node.items.map((item, index) => ({ ...item, position: node.position, next: node.items[index + 1]?.id ?? entry(node.next) }))));
+  const plain: Unstacked = { flow: stacks.size === 0 ? flow : { ...flow, start: entry(flow.start), nodes }, entry, home: (id) => homes.get(id) ?? id };
+  unfolded.set(flow, plain);
+  return plain;
+}
+
 /** The Check that choosing this attempts, past any Effects on the way to it. */
-export function checkBehind(flow: Flow, target: Target): CheckNode | undefined {
+export function checkBehind(stackedFlow: Flow, target: Target): CheckNode | undefined {
+  const { flow, entry } = unstacked(stackedFlow);
   const seen = new Set<string>();
-  let node = nodeIn(flow, target);
+  let node = nodeIn(flow, entry(target));
   while (node?.kind === "effect" && !seen.has(node.id)) {
     seen.add(node.id);
     node = nodeIn(flow, node.next);
@@ -248,7 +305,7 @@ export function checkBehind(flow: Flow, target: Target): CheckNode | undefined {
 }
 
 /** What to call a node where there's only room for a few words. */
-export function labelOf(node: FlowNode): string {
+export function labelOf(node: FlowNode | StackItem): string {
   if (node.name?.trim()) return node.name.trim();
   switch (node.kind) {
     case "passage": return short(node.text) || "Empty Passage";
@@ -260,6 +317,10 @@ export function labelOf(node: FlowNode): string {
       node.mutations.length > 0 && `${node.mutations.length} change${node.mutations.length === 1 ? "" : "s"}`,
       ...node.signals.map(({ name }) => name || "signal"),
     ].filter(Boolean).join(", ") || "Nothing yet";
+    case "stack": {
+      const first = node.items.find((item) => item.kind === "passage") ?? node.items[0];
+      return first ? `${labelOf(first)}${node.items.length > 1 ? ` +${node.items.length - 1}` : ""}` : "Empty";
+    }
   }
 }
 export const titleOf = (node: FlowNode) => (node.kind === "passage" ? labelOf(node) : `${KINDS[node.kind].label}: ${labelOf(node)}`);

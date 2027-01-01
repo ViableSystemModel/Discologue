@@ -38,6 +38,8 @@ export const ACTIONS = {
   copyPassages: { label: "Copy the selected Passages", takes: "press", button: true },
   cutPassages: { label: "Cut the selected Passages", takes: "press", button: true },
   pastePassages: { label: "Paste the copied Passages", takes: "press", button: true },
+  /** Only on the page for the visual DSL so far. See docs/visual-dsl.md. */
+  stackSelected: { label: "Stack what’s selected, or take a Stack apart", takes: "press", button: true },
   deleteSelected: { label: "Delete what's selected", takes: "press", button: true },
   autoLayout: { label: "Arrange Passages left to right", takes: "press", button: true },
 

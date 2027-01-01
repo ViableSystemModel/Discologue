@@ -18,6 +18,7 @@ Every outlet leads to one node, or ends the Conversation.
 | Branch | The first Condition that's met decides | one for each case, and otherwise |
 | Sequence | Another way each time it's reached, then stays on the last or starts over | one for each time |
 | Effect | State Mutations and Signals | next |
+| Stack | Passages and Effects in a row, in the room of one node | next |
 
 ## Rules
 
@@ -28,6 +29,14 @@ Every outlet leads to one node, or ends the Conversation.
 - A Check that can't be attempted, and wasn't chosen, goes the way of failure.
 - Going round without reaching anything to read, choose or attempt ends the Conversation.
 - Deleting a node clears the links to it.
+- A Stack plays exactly like the same nodes linked one after another (`unstacked` in `model.ts`). It's only for writing,
+  so the server could store it, but the rules and games would never need to know about it.
+- Only nodes with a single way out go into a Stack, and nothing can lead to one in the middle. To lead there, cut the
+  Stack in two.
+
+Ways to make a Stack: drop a Passage, Effect or Stack onto another, add a Passage or Effect under one in the inspector,
+or select nodes and press S. That stacks every run among them in which each only leads to the next. On a Stack, S takes it
+apart.
 
 The problem that started this is the sample: the player keeps returning to one list of options, through a Sequence that
 says something else each time.

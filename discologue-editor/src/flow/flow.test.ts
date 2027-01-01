@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { arrange } from "./layout";
-import { type Flow, type FlowNode, addNode, copyNodes, link, nodeIn, outletsOf, removeNodes } from "./model";
+import { type Flow, type FlowNode, addNode, copyNodes, link, newItem, nodeIn, outletsOf, removeNodes, unstacked } from "./model";
 import { type Playthrough, FRESH, answer, begin, choose, forAnotherTime, look, proceed, setLocked } from "./play";
 import { findProblems } from "./problems";
 import { EMPTY, SAMPLE } from "./sample";
 import { createSketch, readFlow } from "./sketch";
+import { cut, runAround, stackMore, stackOnto, stackRuns, takeApart } from "./stack";
 
 const position = { x: 0, y: 0 };
 const flowOf = (start: string | null, ...nodes: FlowNode[]): Flow => ({ ...EMPTY, start, nodes });
@@ -13,6 +14,7 @@ const check = (id: string, success: string | null, failure: string | null, more 
   ({ kind: "check", id, code: id, position, voiceId: null, difficulty: 1, success, failure, ...more });
 const options = (id: string, ...targets: (string | null)[]): FlowNode =>
   ({ kind: "options", id, position, options: targets.map((next, index) => ({ id: `${id}${index}`, text: `${next}`, next })) });
+const effect = (id: string, next: string | null): FlowNode => ({ kind: "effect", id, position, mutations: [], signals: [], next });
 const lines = (play: Playthrough) => play.log.flatMap((entry) => (entry.is === "line" ? [entry.text] : []));
 
 /** Goes on until there's something to choose or answer. */
@@ -136,5 +138,79 @@ describe("editing", () => {
     const { nodes } = arrange(flowOf("a", passage("a", "b"), passage("b", "a"), passage("stray")));
     expect(nodes[1].position.x).toBeGreaterThan(nodes[0].position.x);
     expect(nodes.every(({ position: { x, y } }) => Number.isFinite(x) && Number.isFinite(y))).toBe(true);
+  });
+});
+
+describe("Stacks", () => {
+  const all = (flow: Flow) => new Set(flow.nodes.map(({ id }) => id));
+  const inside = (flow: Flow, id: string) => { const node = nodeIn(flow, id); return node?.kind === "stack" ? node.items.map((item) => item.id) : undefined; };
+  /** Everything that's said from the start, and whether it ends. */
+  const whole = (flow: Flow) => { const play = read(flow, begin(flow, FRESH)); return [lines(play), look(flow, play).standing]; };
+  const row = flowOf("a", passage("a", "b"), passage("b", "c"), passage("c", "o"), options("o", "a", null));
+
+  it("takes in what follows each other, but nothing that's led to from elsewhere", () => {
+    const { flow, made } = stackRuns(row, all(row));
+    // Options lead back to the first one, which is where the Stack begins. Here they come from both.
+    expect(made).toHaveLength(1);
+    expect(inside(flow, made[0])).toEqual(["a", "b", "c"]);
+    expect(flow).toMatchObject({ start: made[0], nodes: [{ next: "o" }, { options: [{ next: made[0] }, { next: null }] }] });
+    const hub = flowOf("a", passage("a", "b"), passage("b", "c"), passage("c"), options("o", "b"));
+    const cutShort = stackRuns(hub, all(hub));
+    expect(inside(cutShort.flow, cutShort.made[0])).toEqual(["b", "c"]);
+    expect(nodeIn(cutShort.flow, "a")).toMatchObject({ next: cutShort.made[0] });
+    const round = flowOf(null, passage("a", "b"), passage("b", "a"));
+    expect(stackRuns(round, all(round)).made).toEqual([]);
+    expect([...runAround(hub, "c")].sort()).toEqual(["a", "b", "c"]);
+  });
+
+  it("plays like what's in it, and can be taken apart again", () => {
+    const { flow, made: [id] } = stackRuns(row, all(row));
+    expect(whole(flow)).toEqual(whole(row));
+    expect(whole(flow)).toEqual([["a", "b", "c"], "choose"]);
+    const apart = takeApart(flow, id).flow;
+    expect(apart.nodes.map(({ id, kind }) => [id, kind])).toEqual(row.nodes.map(({ id, kind }) => [id, kind]));
+    expect(whole(apart)).toEqual(whole(row));
+    const { flow: halves, ids } = cut(flow, id, [1]);
+    expect(ids[0]).toBe("a");
+    expect(inside(halves, ids[1])).toEqual(["b", "c"]);
+    expect(whole(halves)).toEqual(whole(row));
+    expect(look(halves, choose(halves, read(halves, begin(halves, FRESH)), "o0")).line?.id).toBe("a");
+  });
+
+  it("keeps the order of linked nodes when one is dropped on the other", () => {
+    for (const [dragged, onto] of [["a", "b"], ["b", "a"]]) {
+      for (const index of [0, 1]) {
+        const { flow, id } = stackOnto(row, dragged, onto, index);
+        expect(inside(flow, id)).toEqual(["a", "b"]);
+        expect(whole(flow)).toEqual(whole(row));
+      }
+    }
+  });
+
+  it("closes the gap that a node leaves, and puts others where they're dropped", () => {
+    const { flow, id } = stackOnto(flowOf("a", passage("a", "b"), passage("b", "c"), passage("c"), passage("x")), "b", "x", 0);
+    expect(inside(flow, id)).toEqual(["b", "x"]);
+    expect(nodeIn(flow, "a")).toMatchObject({ next: "c" });
+  });
+
+  it("goes straight through an empty one, and survives those that lead to each other", () => {
+    const empty = (id: string, next: string | null): FlowNode => ({ kind: "stack", id, position, items: [], next });
+    expect(whole(flowOf("s", empty("s", "t"), empty("t", "a"), passage("a")))).toEqual([["a"], "ended"]);
+    expect(whole(flowOf("s", empty("s", "t"), empty("t", "s")))).toEqual([[], "ended"]);
+  });
+
+  it("shows the Check behind an Effect in one, and blames the Stack for what's wrong in it", () => {
+    const made = stackRuns(flowOf("o", options("o", "e"), effect("e", "f"), effect("f", "k"), check("k", "o", "o")), new Set(["e", "f"]));
+    expect(look(made.flow, begin(made.flow, FRESH)).choices[0].check?.id).toBe("k");
+    const { flow, id } = stackMore(flowOf("a", passage("a")), "a", newItem("passage", EMPTY));
+    expect(findProblems(flow).map(({ nodeId, severity }) => [nodeId, severity])).toEqual([[id, "warning"], [id, "warning"]]);
+    expect(findProblems({ ...flow, start: null }).filter(({ severity }) => severity === "info")).toHaveLength(0);
+  });
+
+  it("gives copies ids of their own", () => {
+    const { flow, made: [id] } = stackRuns(row, all(row));
+    const copies = copyNodes([nodeIn(flow, id)!], flow, position);
+    const both = unstacked({ ...flow, nodes: [...flow.nodes, ...copies] }).flow.nodes.map((node) => node.id);
+    expect(new Set(both).size).toBe(both.length);
   });
 });
