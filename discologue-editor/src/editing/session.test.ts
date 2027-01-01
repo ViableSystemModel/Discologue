@@ -394,6 +394,23 @@ describe("Branches", () => {
     expect(ola.notes).toEqual(["Nothing was undone. Ana has changed this list of cases since."]);
     expect(cases(ola)).toHaveLength(2);
   });
+
+  it("keep where someone else linked a case while they're put in another order", async () => {
+    ola.add(branch("50", null, { id: "a", next: "1" }, { id: "b", next: null }));
+    await pause();
+    const [a, b] = cases(ola);
+    ana.set<BranchNode>("50", { cases: [{ ...a, next: "2" }, b] });
+    ola.set<BranchNode>("50", { cases: [b, a] });
+    await pause();
+    const both = [{ id: "b", next: null }, { id: "a", next: "2" }];
+    for (const who of [ola, ana]) expect(cases(who)).toMatchObject(both);
+    ola.undo();
+    await pause();
+    for (const who of [ola, ana]) expect(cases(who)).toMatchObject(both.toReversed());
+    ana.undo();
+    await pause();
+    expect([cases(ola), ola.notes, ana.notes]).toMatchObject([[{ id: "a", next: "1" }, { id: "b" }], [], []]);
+  });
 });
 
 describe("a lost connection", () => {

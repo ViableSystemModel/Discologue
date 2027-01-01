@@ -16,7 +16,7 @@ export const sequence = (id: string, ...targets: Target[]): NodeOf<"sequence"> =
   ({ kind: "sequence", id, position, after: "stay", turns: targets.map((next, index) => ({ id: `${id}${index + 1}`, next })) });
 export const effect = (id: string, next: Target = null, ...mutations: StateMutation[]): NodeOf<"effect"> => ({ kind: "effect", id, position, mutations, signals: [], next });
 export const stack = (id: string, next: Target, ...items: StackItem[]): NodeOf<"stack"> => ({ kind: "stack", id, position, items, next });
-export const line = (id: string): StackItem => ({ kind: "passage", id, voiceId: null, text: id });
+export const line = (id: string, text = id): StackItem => ({ kind: "passage", id, voiceId: null, text });
 export const portal = (id: string, exit: string): NodeOf<"portal"> => ({ kind: "portal", id, position, exit });
 export const exit = (id: string, next: Target = null, color = 0): NodeOf<"exit"> => ({ kind: "exit", id, position, color, next });
 

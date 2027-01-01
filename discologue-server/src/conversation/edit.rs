@@ -1,5 +1,5 @@
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use spacetimedb::{ReducerContext, SpacetimeType, Table, reducer};
 
@@ -67,9 +67,10 @@ pub enum NodeChange {
     Code(String),
     Difficulty(f64),
     OnceOnly(bool),
-    /// All of a Branch's, in the order they're tried.
+    /// All of a Branch's, in the order they're tried. Those that it had before still lead to the same, as
+    /// someone else may have just linked them. Only `Link` changes that.
     Cases(Vec<BranchCase>),
-    /// All of a Sequence's, in order.
+    /// All of a Sequence's, in order. What they lead to goes like it does for cases.
     Turns(Vec<SequenceTurn>),
     AfterLast(AfterLast),
     Mutations(Vec<StateMutation>),
@@ -312,12 +313,14 @@ impl Editing<'_> {
             NodeChange::Cases(all) => {
                 self.check_cases(&all)?;
                 let NodeContent::Branch(BranchNode { cases, .. }) = content else { return Err(wrong_kind()) };
-                *cases = all;
+                let known: HashMap<_, _> = cases.iter().map(|case| (case.id, case.next)).collect();
+                *cases = all.into_iter().map(|case| BranchCase { next: *known.get(&case.id).unwrap_or(&case.next), ..case }).collect();
             }
             NodeChange::Turns(all) => {
                 self.check_turns(&all)?;
                 let NodeContent::Sequence(SequenceNode { turns, .. }) = content else { return Err(wrong_kind()) };
-                *turns = all;
+                let known: HashMap<_, _> = turns.iter().map(|turn| (turn.id, turn.next)).collect();
+                *turns = all.into_iter().map(|turn| SequenceTurn { next: *known.get(&turn.id).unwrap_or(&turn.next), ..turn }).collect();
             }
             NodeChange::AfterLast(then) => {
                 let NodeContent::Sequence(SequenceNode { after_last, .. }) = content else { return Err(wrong_kind()) };

@@ -104,10 +104,10 @@ test.skipIf(!godot)("signs in and Pulls from the Godot editor", async () => {
   const { teamId, conversationId } = await startGame(pia);
   const { gameId } = pia.view.data.games[0];
   const editor = openEditor(pia, conversationId);
-  await waitFor(() => expect(editor.passages()).toHaveLength(1));
+  await waitFor(() => expect(editor.nodes()).toHaveLength(1));
   const voiceId = (await editor.createVoice({ name: "Mara", color: "#e6bb62", portrait: png(8, 6) }))!;
   await editor.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId, defaultValue: 1.5 });
-  editor.setPassage(editor.passages()[0].id, { voiceId, text: "Mind the step." });
+  editor.setNode(editor.nodes()[0].id, { voiceId, text: "Mind the step." });
   await waitFor(() => expect(editor.open()).toMatchObject({
     saving: "saved", graph: { nodes: [{ voiceId, text: "Mind the step." }], stateVariables: [{ name: "trust" }] },
   }));

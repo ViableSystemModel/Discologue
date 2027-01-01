@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { expect, test } from "vitest";
-import { type ConversationGraph, newStoredId, type Outcome, type ResponseOption, type Check } from "../src/domain/schema";
+import { conversationForExport } from "../src/domain/export";
+import { type ConversationGraph, type PlayedNode, newStoredId } from "../src/domain/schema";
+import { branch, check, effect, exit, line, option, options, passage, portal, sequence, stack } from "../src/domain/testing";
 import { closers, joinTeam, openEditor, png, server, signIn, startGame, waitFor } from "./people";
 
 /** Built by `./discocli check-live`. */
@@ -23,27 +25,20 @@ function report(files: { added?: string[]; changed?: string[]; unchanged?: numbe
     `newer: ${list(newer)}, unclear: ${list(unclear)} }`;
 }
 
+const byId = (nodes: ReadonlyArray<{ id: string }>) => [...nodes].sort((a, b) => (a.id < b.id ? -1 : 1));
 /** Only what the game needs is in the files, and nothing that means nothing. */
-function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph) {
-  const outcome = ({ mutations, signals }: Outcome) => ({
-    mutations: mutations.map(({ id: _, ...mutation }) => (mutation.op === "toggle" ? { op: mutation.op, variableId: mutation.variableId } : mutation)),
-    signals: signals.map(({ id: _, ...signal }) => signal),
+function asPulled(graph: ConversationGraph) {
+  const { nodes, ...exported } = conversationForExport(graph);
+  const variables = (isOwn: boolean) => graph.stateVariables.filter((variable) => (variable.scope === "conversation") === isOwn && !variable.deleted);
+  const pulled = (node: PlayedNode) => (node.kind !== "effect" ? node : {
+    ...node,
+    mutations: node.mutations.map(({ id: _, ...mutation }) => (mutation.op === "toggle" ? { op: mutation.op, variableId: mutation.variableId } : mutation)),
+    signals: node.signals.map(({ id: _, ...signal }) => signal),
   });
-  // A game does the same when nobody chose where failure leads as when it ends the Conversation.
-  const pulled = (check?: Check) =>
-    check && { ...check, failureTargetId: check.failureTargetId ?? null, success: outcome(check.success), failure: outcome(check.failure) };
-  const option = ({ check, ...rest }: ResponseOption) => ({ ...rest, ...outcome(rest), check: pulled(check) });
-  return {
-    conversation: JSON.parse(JSON.stringify({
-      schemaVersion: 8, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
-      openings: graph.openings,
-      stateVariables: stateVariables.filter((variable) => variable.scope === "conversation" && !variable.deleted),
-      voices: [],
-      nodes: nodes.map(({ position: _, check, ...node }) => ({ ...node, check: pulled(check), options: node.options.map(option) })),
-    })),
-    stateVariables: JSON.parse(JSON.stringify(stateVariables.filter((variable) => variable.scope !== "conversation" && !variable.deleted))),
-    voices,
-  };
+  return JSON.parse(JSON.stringify({
+    conversation: { ...exported, stateVariables: variables(true), voices: [], nodes: byId(nodes.map(pulled)) },
+    stateVariables: variables(false),
+  }));
 }
 
 test("a Pull has everything that the editor shows", async () => {
@@ -57,7 +52,7 @@ test("a Pull has everything that the editor shows", async () => {
   await waitFor(() => expect(flo.view.data.conversations).toHaveLength(2));
   const { gameId } = flo.view.data.games[0];
   const editor = openEditor(flo, conversationId);
-  await waitFor(() => expect(editor.passages()).toHaveLength(1));
+  await waitFor(() => expect(editor.nodes()).toHaveLength(1));
 
   // One of everything.
   const portrait = png(8, 8);
@@ -75,24 +70,22 @@ test("a Pull has everything that the editor shows", async () => {
   await waitFor(() => expect(editor.open().graph.stateVariables).toHaveLength(6));
   const variable = (name: string) => editor.open().graph.stateVariables.find((each) => each.name === name)!.id;
   const [trust, mood, word, old] = ["trust", "mood", "word", "old"].map(variable);
-  const [first, second, third, deleted] = [editor.passages()[0].id, newStoredId(), newStoredId(), newStoredId()];
+  const first = editor.nodes()[0].id;
   // Some are referred to from places that come before them.
-  const [steer, notice, buried] = [newStoredId(), newStoredId(), newStoredId()];
-  const nothing = { mutations: [], signals: [] };
-  const option = (id: string, change: Partial<ResponseOption> = {}): ResponseOption =>
-    ({ id, text: id, targetId: null, mutations: [], signals: [], ...change });
+  const [second, third, deleted, asked, steer, notice, buried, which, turns, pile, change, farewell, empty, way, end, lost, noExit, rustys] =
+    Array.from({ length: 18 }, newStoredId);
   editor.change((scene) => ({
     ...scene,
-    startNodeId: second,
-    openings: [
-      { id: "opening_a", condition: { kind: "check", checkId: notice, result: "notAttempted" }, targetId: first },
-      { id: "opening_b", condition: { kind: "group", logic: "and", negate: false, rules: [{ kind: "compare", variableId: trust, op: "gt", value: 2 }] }, targetId: third },
-      { id: "unfinished", targetId: null },
-    ],
+    start: which,
     nodes: [
-      { ...scene.nodes[0], voiceId: mara, options: [
-        option(newStoredId(), {
-          text: "Go. 🌊", targetId: second, toneTag: "Calm", hideWhenUnmet: true,
+      { ...passage(first, asked), voiceId: mara },
+      branch(which, pile,
+        { id: "1", condition: { kind: "check", checkId: notice, result: "notAttempted" }, next: first },
+        { id: "2", condition: { kind: "group", logic: "and", negate: false, rules: [{ kind: "compare", variableId: trust, op: "gt", value: 2 }] }, next: way },
+        { id: "3", next: null }),
+      options(asked,
+        option(newStoredId(), way, {
+          text: "Go. 🌊", toneTag: "Calm", hideWhenUnmet: true,
           condition: { kind: "group", logic: "and", negate: false, rules: [
             { kind: "compare", variableId: trust, op: "gte", value: 1 },
             { kind: "group", logic: "or", negate: true, rules: [
@@ -106,62 +99,37 @@ test("a Pull has everything that the editor shows", async () => {
               { kind: "check", checkId: buried, result: "failed" },
             ] },
           ] },
-          mutations: [
-            { id: "a", variableId: trust, op: "increment", value: -0.5 },
-            { id: "b", variableId: old, op: "toggle", value: true },
-            { id: "c", variableId: null, op: "set", value: "x" },
-            { id: "f", op: "lock", checkId: notice },
-            { id: "g", op: "unlock", checkId: buried },
-          ],
-          signals: [{ id: "s", name: "sting", fields: [{ name: "cue", value: "fog" }, { name: "loud", value: false }] }],
         }),
-        option(newStoredId(), {
-          targetId: second,
-          check: {
-            id: steer, name: "steer_clear", onceOnly: true, voiceId: mara, difficulty: 12.5, failureTargetId: deleted,
-            success: { mutations: [{ id: "d", variableId: trust, op: "set", value: 4 }], signals: [] },
-            failure: { mutations: [{ id: "h", op: "unlock", checkId: steer }], signals: [{ id: "t", name: "crash", fields: [{ name: "loud", value: true }] }] },
-          },
-        }),
-        option(newStoredId(), {
-          check: {
-            id: newStoredId(), name: "forgotten", passive: true, voiceId: rusty, difficulty: 0, failureTargetId: null,
-            success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
-          },
-        }),
-        option(newStoredId(), { text: "" }),
-        option(newStoredId(), { targetId: deleted }),
-      ] },
-      {
-        id: second, title: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 }, targetId: first, options: [],
-        alternates: [
-          { id: newStoredId(), text: "Line “three”. 🌊", condition: { kind: "compare", variableId: mood, op: "eq", value: "tense" } },
-          { id: newStoredId(), text: "" },
-        ],
-        check: {
-          id: notice, name: "notice", passive: true, onceOnly: true, voiceId: mara, difficulty: 6, failureTargetId: first, successTargetId: third,
-          success: { mutations: [], signals: [] },
-          failure: { mutations: [{ id: "e", variableId: trust, op: "set", value: 0 }], signals: [] },
-        },
-      },
-      {
-        id: third, title: "Third", voiceId: null, text: "", position: { x: 5, y: 6 }, targetId: deleted, options: [],
-        check: {
-          id: newStoredId(), name: "nowhere_yet", passive: true, voiceId: null, difficulty: 6,
-          success: { mutations: [], signals: [] }, failure: { mutations: [], signals: [] },
-        },
-      },
-      { id: deleted, title: "Deleted", voiceId: unused, text: "Nobody reads this.", position: { x: 3, y: 4 }, options: [
-        option(newStoredId(), {
-          check: { id: buried, name: "buried", voiceId: mara, difficulty: 1, failureTargetId: null, success: nothing, failure: nothing },
-        }),
-      ] },
+        option(newStoredId(), steer),
+        option(newStoredId(), null, { text: "" }),
+        option(newStoredId(), deleted)),
+      check(steer, second, deleted, { code: "steer_clear", name: "Past the rocks", onceOnly: true, voiceId: mara, difficulty: 12.5 }),
+      check(notice, third, empty, { code: "notice", voiceId: null, difficulty: 6 }),
+      check(rustys, null, null, { code: "forgotten", voiceId: rusty, difficulty: 0 }),
+      { ...sequence(turns), turns: [{ id: "1", next: second }, { id: "2", next: lost }, { id: "3", next: pile }], after: "loop" },
+      passage(second, turns, { name: "Second", voiceId: gone, text: "Line one.\nLine two.", position: { x: 1, y: 2 } }),
+      passage(third, deleted, { text: "", position: { x: 5, y: 6 } }),
+      // Games get these as what's in them and what they lead to.
+      stack(pile, way, line(farewell), {
+        ...effect(change, null,
+          { id: "a", variableId: trust, op: "increment", value: -0.5 },
+          { id: "b", variableId: old, op: "toggle", value: true },
+          { id: "c", variableId: null, op: "set", value: "x" },
+          { id: "f", op: "lock", checkId: notice },
+          { id: "g", op: "unlock", checkId: buried }),
+        signals: [{ id: "s", name: "sting", fields: [{ name: "cue", value: "fog" }, { name: "loud", value: false }] }],
+      }),
+      stack(empty, pile),
+      portal(way, end), exit(end, asked, 1),
+      portal(lost, noExit), exit(noExit, third),
+      check(buried, null, null, { code: "buried", voiceId: mara }),
+      { ...passage(deleted, null, { text: "Nobody reads this." }), voiceId: unused },
     ],
   }));
   await waitFor(() => expect(editor.open().saving).toBe("saved"));
   editor.setText(first, "It’s “quiet” — for now.");
-  editor.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => node.id !== deleted) }));
-  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { deletedPassages: [{ id: deleted }] } }));
+  editor.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => ![deleted, buried, noExit].includes(node.id)) }));
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { deletedNodes: { length: 3 } } }));
   await editor.deleteVoice(gone);
   await editor.deleteVoice(rusty);
   await editor.deleteVoice(unused);
@@ -172,13 +140,16 @@ test("a Pull has everything that the editor shows", async () => {
   const said = await pull(flo.token, String(gameId), folder);
   expect(said).toBe(report({ added: ["dockside", "lighthouse"] }));
   const expected = asPulled(editor.open().graph);
-  expect(expected.conversation.nodes).toHaveLength(3);
-  expect(expected.conversation.openings).toHaveLength(3);
-  const { changedAt, ...dockside } = await read("conversations/dockside.disco");
-  expect(dockside).toEqual(expected.conversation);
+  expect(expected.conversation).toMatchObject({ start: which, nodes: { length: 11 } });
+  const pulledDockside = async () => {
+    const { changedAt, nodes, ...rest } = await read("conversations/dockside.disco");
+    return { changedAt, content: { ...rest, nodes: byId(nodes) } };
+  };
+  const { changedAt, content } = await pulledDockside();
+  expect(content).toEqual(expected.conversation);
   expect(Math.abs(Date.parse(changedAt) - Date.now())).toBeLessThan(60_000);
   const game = await read("game.json");
-  expect(game).toMatchObject({ schemaVersion: 8, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
+  expect(game).toMatchObject({ schemaVersion: 9, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
   expect(game.stateVariables.map((each: { name: string }) => each.name)).toEqual(["trust", "days"]);
   expect(game.voices).toEqual([
     { id: mara, name: "Mara", identifier: "mara", title: "Pilot", color: "#e6bb62", portrait: "portraits/mara.png" },
@@ -205,10 +176,10 @@ test("a Pull has everything that the editor shows", async () => {
   await flo.ask.shareConversation({ conversationId, teamId: others.teamId, access: { tag: "Read" } });
   editor.setText(first, "Louder now.");
   // Told on the next tick, so it may still say that everything is saved.
-  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Louder now." }, {}, {}] } }));
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: expect.arrayContaining([expect.objectContaining({ text: "Louder now." })]) } }));
   expect(await pull(gus.token, String(gameId), folder))
     .toBe(report({ changed: ["dockside"], left_out: ["conversations/lighthouse.disco"] }));
-  expect(await read("conversations/dockside.disco")).toMatchObject(asPulled(editor.open().graph).conversation);
+  expect((await pulledDockside()).content).toEqual(asPulled(editor.open().graph).conversation);
   expect((await readdir(folder)).sort()).toEqual(["conversations", "game.json", "portraits"]);
   await expect(pull("nonsense")).rejects.toThrow("Can't connect to Discologue");
 }, 60_000);
@@ -220,20 +191,22 @@ test("one damaged text doesn't keep anyone from the rest, and can be repaired", 
   const { conversationId } = await startGame(joy);
   const { gameId } = joy.view.data.games[0];
   const first = openEditor(joy, conversationId);
-  await waitFor(() => expect(first.passages()).toHaveLength(1));
-  const { id } = first.passages()[0];
-  first.setPassage(id, { title: "Pier", text: "Fog.", options: [{ id: newStoredId(), text: "Wait.", targetId: null, mutations: [], signals: [] }] });
+  await waitFor(() => expect(first.nodes()).toHaveLength(1));
+  const { id } = first.nodes()[0];
+  const [asked, wait] = [newStoredId(), newStoredId()];
+  first.setNode(id, { name: "Pier", text: "Fog.", next: asked });
+  first.add(options(asked, option(wait, null, { text: "Wait." })));
   // Told on the next tick, so it may still say that everything is saved.
-  await waitFor(() => expect(first.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Fog." }] } }));
+  await waitFor(() => expect(first.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Fog." }, {}] } }));
 
-  const damage = { tag: "Passage" as const, value: { passageId: BigInt(id), change: { tag: "Text" as const, value: new Uint8Array([9, 9, 9]) } } };
+  const damage = { tag: "Node" as const, value: { nodeId: BigInt(id), change: { tag: "Text" as const, value: new Uint8Array([9, 9, 9]) } } };
   await joy.ask.editConversation({ conversationId, edits: [damage] });
   const second = openEditor(joy, conversationId);
   for (const editor of [first, second]) {
     await waitFor(() => expect(editor.open().graph.damagedTexts).toEqual([{ of: "passage", id }]));
-    expect(editor.passages()[0]).toMatchObject({ text: "Fog.", options: [{ text: "Wait." }] });
+    expect(editor.nodes()).toMatchObject([{ text: "Fog." }, { options: [{ text: "Wait." }] }]);
   }
-  await expect(pull(joy.token, String(gameId), folder)).rejects.toThrow("is damaged. Look it over and edit it in Discologue");
+  await expect(pull(joy.token, String(gameId), folder)).rejects.toThrow('The text of the Passage \\"Pier\\" is damaged. Look it over and edit it in Discologue');
 
   second.setText(id, "Fog rolls in.");
   for (const editor of [first, second]) {
@@ -271,13 +244,13 @@ test("Latest fills in what other Teams released, and a Game Release is the same 
   expect(await latest(bea)).toBe(report({ added: ["quest"] }));
 
   const editor = openEditor(abe, conversationId);
-  await waitFor(() => expect(editor.passages()).toHaveLength(1));
+  await waitFor(() => expect(editor.nodes()).toHaveLength(1));
   const portrait = png(8, 8);
   const mara = (await editor.createVoice({ name: "Mara", color: "#e6bb62", portrait }))!;
   await editor.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId: mara, defaultValue: 1 });
-  const [{ id }] = editor.passages();
+  const [{ id }] = editor.nodes();
   const write = async (text: string) => {
-    editor.setPassage(id, { voiceId: mara, text });
+    editor.setNode(id, { voiceId: mara, text });
     await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text }] } }));
   };
   await write("Released.");

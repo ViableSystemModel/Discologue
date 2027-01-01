@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { SharedDefinitions } from "../src/domain/releases";
 import { newStoredId } from "../src/domain/schema";
+import { check, effect, exit, line, option, options, portal, stack } from "../src/domain/testing";
 import { DbConnection } from "../src/spacetime_bindings";
 import type { ReleasedDefinitions } from "../src/spacetime_bindings/types";
 import { closers, joinTeam, openEditor, png, server, signIn, type SignedIn, startGame, waitFor } from "./people";
@@ -20,27 +21,26 @@ test("everyone on the Game can read what a Team released, exactly as it was", as
   await waitFor(() => expect(silas.view.data.teams).toHaveLength(2));
 
   const editor = openEditor(rhea, conversationId);
-  await waitFor(() => expect(editor.passages()).toHaveLength(1));
+  await waitFor(() => expect(editor.nodes()).toHaveLength(1));
   const mara = (await editor.createVoice({ name: "Mara", color: "#e6bb62" }))!;
   await editor.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId: mara, defaultValue: 1 });
   await editor.createStateVariable({ name: "mood", type: "enum", scope: "conversation", defaultValue: "calm", enumValues: ["calm", "tense"] });
   await waitFor(() => expect(editor.open().graph.stateVariables).toHaveLength(2));
   const [trust, mood] = ["trust", "mood"].map((name) => editor.open().graph.stateVariables.find((each) => each.name === name)!.id);
-  const [{ id }] = editor.passages();
-  const outcome = { mutations: [], signals: [] };
-  editor.setPassage(id, {
-    title: "Pier", voiceId: mara, text: "Fog. 🌊",
-    check: { id: newStoredId(), name: "steady", passive: true, voiceId: mara, difficulty: 8, success: outcome, failure: outcome, failureTargetId: null },
-    options: [{
-      id: newStoredId(), text: "Wait.", targetId: id, toneTag: "Calm", signals: [{ id: "s", name: "fog", fields: [{ name: "level", value: 2 }] }],
-      condition: { kind: "compare", variableId: mood, op: "eq", value: "tense" },
-      mutations: [{ id: "m", variableId: trust, op: "increment", value: 1 }],
-    }],
-  });
-  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Fog. 🌊" }] } }));
+  const [{ id }] = editor.nodes();
+  const [asked, steady, pile, after, way, end] = [1, 2, 3, 4, 5, 6].map(newStoredId);
+  editor.setNode(id, { name: "Pier", voiceId: mara, text: "Fog. 🌊", next: steady });
+  editor.add(
+    check(steady, asked, way, { code: "steady", voiceId: mara, difficulty: 8 }),
+    options(asked, option(newStoredId(), pile, { text: "Wait.", toneTag: "Calm", condition: { kind: "compare", variableId: mood, op: "eq", value: "tense" } })),
+    // As it was written, also with what's only for writing.
+    stack(pile, id, { ...effect(after, null, { id: "m", variableId: trust, op: "increment", value: 1 }), signals: [{ id: "s", name: "fog", fields: [{ name: "level", value: 2 }] }] }, line(newStoredId())),
+    portal(way, end), exit(end, asked, 2),
+  );
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: { length: 6 } } }));
   const written = editor.open().graph;
   const asReleased = {
-    ...written, subtitle: "", voices: [], stateVariables: written.stateVariables.filter(({ scope }) => scope === "conversation"),
+    ...written, voices: [], stateVariables: written.stateVariables.filter(({ scope }) => scope === "conversation"),
   };
 
   expect(await rhea.session.previewTeamRelease(teamId)).toEqual([{ graph: asReleased, sinceLastRelease: "New" }]);
@@ -50,7 +50,7 @@ test("everyone on the Game can read what a Team released, exactly as it was", as
   expect(await rhea.session.previewTeamRelease(teamId)).toMatchObject([{ sinceLastRelease: "Unchanged" }]);
   editor.setText(id, "Clear skies.");
   // Told on the next tick, so it may still say that everything is saved.
-  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Clear skies." }] } }));
+  await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: expect.arrayContaining([expect.objectContaining({ text: "Clear skies." })]) } }));
   expect(await rhea.session.previewTeamRelease(teamId)).toMatchObject([{ sinceLastRelease: "Changed" }]);
 
   // Silas has no Access to the Conversation, and Thea isn't on the Game.
@@ -100,7 +100,7 @@ test("a Game Release keeps everything as it was, also portraits", async () => {
   await waitFor(() => expect(xeno.view.data.games).toMatchObject([{ gameId, owned: false }]));
 
   const editor = openEditor(wren, conversationId);
-  await waitFor(() => expect(editor.passages()).toHaveLength(1));
+  await waitFor(() => expect(editor.nodes()).toHaveLength(1));
   const portrait = png(8, 8);
   const mara = (await editor.createVoice({ name: "Mara", color: "#e6bb62", portrait }))!;
   await editor.createStateVariable({ name: "trust", type: "number", scope: "character", voiceId: mara, defaultValue: 1 });
@@ -126,7 +126,7 @@ test("a Game Release keeps everything as it was, also portraits", async () => {
   await editor.updateVoice(mara, { name: "Captain", portrait: null });
   await waitFor(() => expect(editor.open().graph.voices).toMatchObject([{ name: "Captain", portraitUrl: undefined }]));
   await wren.ask.setConversationIdentifier({ conversationId, identifier: "harbor" });
-  editor.setText(editor.passages()[0].id, "Fog.");
+  editor.setText(editor.nodes()[0].id, "Fog.");
   await waitFor(() => expect(editor.open()).toMatchObject({ saving: "saved", graph: { nodes: [{ text: "Fog." }] } }));
   await wren.ask.makeGameRelease({ ...both, name: undefined });
   await waitFor(() => expect(xeno.view.data.gameReleases).toHaveLength(2));

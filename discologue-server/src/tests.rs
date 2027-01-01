@@ -618,7 +618,8 @@ fn every_kind_of_edit_is_kept() {
 
         let content = |id| world.node(&scene, id).content;
         assert_eq!(content(branch), NodeContent::Branch(BranchNode {
-            cases: vec![case(2, Some(condition.clone()), Some(CHECK)), case(1, None, None)],
+            // The list says what the new one leads to, but not the one that was there already.
+            cases: vec![case(2, Some(condition.clone()), Some(CHECK)), case(1, None, Some(SECOND))],
             otherwise: Some(sequence),
         }));
         let turns = vec![turn(1, Some(effect)), turn(2, first)];

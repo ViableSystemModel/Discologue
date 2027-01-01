@@ -5,7 +5,7 @@ import { KINDS } from "../domain/nodes";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
   type Cell, type Content, type Edit, type NodeRecord, type OptionRecord, type Part, applyEdits, createSceneReader, editsBetween, isLive, itemsIn, optionsIn, readCell,
-  recordsOf, same, sameCell,
+  recordsOf, same, sameCell, sameIn,
 } from "./content";
 import { type TextOwner, type TextUpdate, createTexts } from "./texts";
 
@@ -237,7 +237,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
         const changes = step.changes.filter((change) => {
           if (edit.field === "created") return !isAbout(change);
           if (isReached || !sameCell(change, edit)) return true;
-          isReached = same(change[end], now);
+          isReached = sameIn(edit.field, change[end], now);
           return isReached;
         });
         return changes.length + created.length > 0 ? [{ ...step, changes, created }] : [];
@@ -290,7 +290,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     if (typing && last?.kind === "edit" && now - last.at < BURST_MS && last.changes.length === 1 && sameCell(last.changes[0], changes[0])) {
       last.changes = [{ ...last.changes[0], after: changes[0].after }];
       last.at = now;
-      if (same(last.changes[0].before, last.changes[0].after)) past = past.slice(0, -1);
+      if (sameIn(last.changes[0].field, last.changes[0].before, last.changes[0].after)) past = past.slice(0, -1);
       future = [];
       texts.forgetRedo();
     } else {
@@ -385,8 +385,8 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       } else if (of !== "conversation" && isGone(content, of, id!)) {
         skipped.push(`What had this ${what} was deleted.`);
         continue;
-      } else if (!same(now, from)) {
-        if (!same(now, to)) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has changed this ${what} since.`);
+      } else if (!sameIn(field, now, from)) {
+        if (!sameIn(field, now, to)) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has changed this ${what} since.`);
         continue;
       }
       const { before: _, after: __, ...cell } = change;

@@ -1,6 +1,7 @@
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { expect, test } from "vitest";
-import { newStoredId, type ResponseOption, type Check } from "../src/domain/schema";
+import { newStoredId } from "../src/domain/schema";
+import { branch, check, effect, exit, line, option, options, passage, portal, sequence, stack } from "../src/domain/testing";
 import { DbConnection } from "../src/spacetime_bindings";
 import { closers, joinTeam, openEditor, png, server, signIn, startGame, tokenFor, waitFor } from "./people";
 
@@ -17,8 +18,8 @@ test("two people write together until one of them loses access", async () => {
 
   // What one types, the other sees, also when they type at once.
   const olasEditor = openEditor(ola, conversationId);
-  await waitFor(() => expect(olasEditor.passages()).toHaveLength(1));
-  const passageId = olasEditor.passages()[0].id;
+  await waitFor(() => expect(olasEditor.nodes()).toHaveLength(1));
+  const passageId = olasEditor.nodes()[0].id;
   olasEditor.setText(passageId, "The harbor sleeps.");
   await expect(olasEditor.settle()).resolves.toBe("saved");
   await waitFor(() => expect(anasEditor.text()).toBe("The harbor sleeps."));
@@ -30,61 +31,64 @@ test("two people write together until one of them loses access", async () => {
   });
 
   // Cursors carry the name their owner signed in with, and never show you your own.
-  olasEditor.setPlace({ subject: "passage", id: passageId, field: "text", anchor: 2, head: 6 });
+  olasEditor.setPlace({ subject: "node", id: passageId, field: "text", anchor: 2, head: 6 });
   await waitFor(() => expect(anasEditor.page.presence).toMatchObject([{ label: "Ola", id: passageId, anchor: 2, head: 6 }]));
   expect(olasEditor.page.presence).toEqual([]);
 
-  // Everything about a new Passage and its Response Options reaches the other person.
-  const [pier, wait] = [newStoredId(), newStoredId()];
+  // Everything about new Nodes reaches the other person.
+  const [pier, asked, wait] = [newStoredId(), newStoredId(), newStoredId()];
   olasEditor.change((scene) => ({
     ...scene,
     title: "Pier",
     nodes: [
-      ...scene.nodes.map((node) => ({
-        ...node, options: [{ id: wait, text: "Wait.", targetId: pier, toneTag: "Calm", hideWhenUnmet: true, mutations: [], signals: [] }],
-      })),
-      { id: pier, title: "At the pier", voiceId: null, text: "Fog.", position: { x: 9, y: -9 }, options: [] },
+      ...scene.nodes.map((node) => ({ ...node, next: asked })),
+      options(asked, option(wait, pier, { text: "Wait.", toneTag: "Calm", hideWhenUnmet: true })),
+      passage(pier, null, { name: "At the pier", text: "Fog.", position: { x: 9, y: -9 } }),
     ],
   }));
-  expect(olasEditor.passages()).toHaveLength(1); // Told on the next tick.
+  expect(olasEditor.nodes()).toHaveLength(1); // Told on the next tick.
   await waitFor(() => {
-    expect(anasEditor.passages().map((passage) => passage.id)).toEqual([passageId, pier]);
+    expect(anasEditor.nodes().map((node) => node.id).sort()).toEqual([passageId, asked, pier].sort());
     expect(anasEditor.open().graph).toMatchObject({ title: "Pier" });
-    expect(anasEditor.passages()).toEqual(olasEditor.passages());
+    expect(anasEditor.nodes()).toEqual(olasEditor.nodes());
     expect(olasEditor.open().saving).toBe("saved");
   });
-  expect(anasEditor.passages()[0].options[0]).toMatchObject({ text: "Wait.", targetId: pier, toneTag: "Calm", hideWhenUnmet: true });
+  expect(anasEditor.get("passage", passageId)).toMatchObject({ next: asked });
+  expect(anasEditor.get("options", asked)!.options).toMatchObject([{ text: "Wait.", next: pier, toneTag: "Calm", hideWhenUnmet: true }]);
   expect(ola.view.data.conversations[0].name).toBe("Pier");
 
   // They type in the same Response Option at once.
+  const optionText = (editor: typeof olasEditor) => editor.get("options", asked)!.options[0].text;
   const setOption = (editor: typeof olasEditor, text: string) =>
-    editor.setPassage(passageId, { options: editor.passages()[0].options.map((option) => ({ ...option, text })) });
+    editor.setNode<"options">(asked, { options: editor.get("options", asked)!.options.map((option) => ({ ...option, text })) });
   setOption(olasEditor, "Wait here.");
   setOption(anasEditor, "Please, Wait.");
   await waitFor(() => {
-    expect(olasEditor.passages()[0].options[0].text).toBe("Please, Wait here.");
-    expect(anasEditor.passages()[0].options[0].text).toBe("Please, Wait here.");
+    expect(optionText(olasEditor)).toBe("Please, Wait here.");
+    expect(optionText(anasEditor)).toBe("Please, Wait here.");
   });
 
   // Undoing leaves what the other did alone, and says so.
-  anasEditor.setPassage(pier, { title: "On the pier" });
-  await waitFor(() => expect(olasEditor.passages()[1].title).toBe("On the pier"));
+  anasEditor.setNode(pier, { name: "On the pier" });
+  await waitFor(() => expect(olasEditor.get("passage", pier)!.name).toBe("On the pier"));
   olasEditor.undo();
-  await waitFor(() => expect(anasEditor.passages()[0].options[0].text).toBe("Please, Wait."));
+  await waitFor(() => expect(optionText(anasEditor)).toBe("Please, Wait."));
 
   // Deleting and restoring show up live, with who did it, and everything comes back whole.
-  anasEditor.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => node.id !== pier) }));
-  await waitFor(() =>
-    expect(olasEditor.open().graph.deletedPassages).toEqual([{ id: pier, title: "On the pier", deletedBy: "Ana" }]));
-  olasEditor.restorePassage(pier);
-  await waitFor(() => expect(anasEditor.passages()[1]).toMatchObject({ text: "Fog." }));
+  const leadsTo = () => olasEditor.get("options", asked)!.options[0].next;
+  anasEditor.remove(pier);
+  await waitFor(() => expect(olasEditor.open().graph.deletedNodes).toMatchObject([{ node: { id: pier, name: "On the pier" }, deletedBy: "Ana" }]));
+  expect(leadsTo()).toBeNull();
+  olasEditor.restoreNode(pier);
+  await waitFor(() => expect(anasEditor.get("passage", pier)).toMatchObject({ text: "Fog." }));
+  expect(leadsTo()).toBe(pier);
 
   // As a Reader, Ana follows along but can't change anything, even by asking the server directly.
   const anasUserId = ola.view.data.members.find((member) => member.label === "Ana")!.userId;
   await ola.ask.setTeamMemberRole({ teamId, memberUserId: anasUserId, role: { tag: "Reader" } });
   await waitFor(() => expect(anasEditor.access()).toBe("Read"));
   anasEditor.setText(passageId, "Mine now");
-  anasEditor.setPlace({ subject: "passage", id: passageId, field: "text", anchor: 0, head: 0 });
+  anasEditor.setPlace({ subject: "node", id: passageId, field: "text", anchor: 0, head: 0 });
   const rename = { conversationId, edits: [{ tag: "Rename" as const, value: "Mine" }] };
   await expect(ana.ask.editConversation(rename)).rejects.toThrow("not change it");
   olasEditor.setText(passageId, "Morning.");
@@ -108,199 +112,174 @@ test("two people write together until one of them loses access", async () => {
   for (const { page } of [olasEditor, anasEditor]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
-test("Openings and Alternates are written together", async () => {
-  const [una, leo] = await Promise.all([signIn("Nell"), signIn("Leo")]);
-  const { teamId, conversationId } = await startGame(una);
-  await joinTeam(una, teamId, leo);
-  const [unas, leos] = [openEditor(una, conversationId), openEditor(leo, conversationId)];
-  await waitFor(() => [unas, leos].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-  await unas.createStateVariable({ name: "met", type: "boolean", scope: "global", defaultValue: false });
+/** Two people with the same Conversation open. */
+async function bothIn(...names: [string, string]) {
+  const [one, other] = await Promise.all([signIn(names[0]), signIn(names[1])]);
+  const { teamId, conversationId } = await startGame(one);
+  await joinTeam(one, teamId, other);
+  const editors = [openEditor(one, conversationId), openEditor(other, conversationId)] as const;
+  await waitFor(() => editors.forEach((editor) => expect(editor.access()).toBe("Write")));
+  return {
+    conversationId, editors, first: editors[0].nodes()[0].id,
+    settled: async () => {
+      // They're told on the next tick, so they may still say that everything is saved.
+      await new Promise((resolve) => setTimeout(resolve));
+      await waitFor(() => {
+        for (const editor of editors) expect(editor.open().saving).toBe("saved");
+        const [{ start, nodes }, its] = editors.map((editor) => editor.open().graph);
+        expect({ start: its.start, nodes: its.nodes }).toEqual({ start, nodes });
+      });
+    },
+  };
+}
+
+test("Nodes of every kind are written together", async () => {
+  const { conversationId, editors: [nells, leos], first, settled } = await bothIn("Nell", "Leo");
+  await nells.createStateVariable({ name: "met", type: "boolean", scope: "global", defaultValue: false });
   await waitFor(() => expect(leos.open().graph.stateVariables).toHaveLength(1));
+  const variableId = nells.open().graph.stateVariables[0].id;
+  const condition = { kind: "compare" as const, variableId, op: "eq" as const, value: true };
 
-  const passageId = unas.passages()[0].id;
-  const condition = { kind: "compare" as const, variableId: unas.open().graph.stateVariables[0].id, op: "eq" as const, value: true };
-  const alternates = [{ id: newStoredId(), text: "You again.", condition }, { id: newStoredId(), text: "Hm." }];
-  const openings = [{ id: "a", condition, targetId: passageId }, { id: "b", targetId: null }];
-  unas.change((scene) => ({
-    ...scene, openings, startPosition: { x: -7, y: 7 }, nodes: scene.nodes.map((node) => ({ ...node, text: "Hello.", alternates })),
+  const [which, turns, change] = [newStoredId(), newStoredId(), newStoredId()];
+  const [met, unfinished] = [{ id: "11", condition, next: first }, { id: "12", next: null }];
+  nells.change((scene) => ({
+    ...scene, start: which, startPosition: { x: -7, y: 7 },
+    nodes: [
+      ...scene.nodes,
+      branch(which, turns, met, unfinished),
+      { ...sequence(turns, first, change), turns: [{ id: "21", next: first }, { id: "22", next: change }], after: "loop" },
+      {
+        ...effect(change, first, { id: "m", variableId, op: "toggle", value: true }),
+        signals: [{ id: "s", name: "horn", fields: [{ name: "loud", value: true }] }],
+      },
+    ],
   }));
-  await waitFor(() => {
-    expect(leos.open().graph).toMatchObject({ openings, startPosition: { x: -7, y: 7 } });
-    expect(leos.passages()[0]).toMatchObject({ text: "Hello.", alternates });
-  });
+  await settled();
+  expect(leos.open().graph).toMatchObject({ start: which, startPosition: { x: -7, y: 7 } });
+  expect(leos.nodes()).toHaveLength(4);
+  expect(leos.get("branch", which)).toMatchObject({ cases: [met, unfinished], otherwise: turns });
+  expect(leos.get("sequence", turns)).toMatchObject({ turns: [{ next: first }, { next: change }], after: "loop" });
+  expect(leos.get("effect", change)).toMatchObject({ mutations: [{ op: "toggle", variableId }], signals: [{ name: "horn", fields: [{ name: "loud", value: true }] }], next: first });
 
-  // They type in the same Alternate at once.
-  const setText = (editor: typeof unas, text: string) => editor.setPassage(passageId, {
-    alternates: editor.passages()[0].alternates!.map((each, at) => (at === 0 ? { ...each, text } : each)),
-  });
-  setText(unas, "Oh. You again.");
-  setText(leos, "You again. Come in.");
-  const texts = (editor: typeof unas) => editor.passages()[0].alternates?.map(({ text }) => text);
-  await waitFor(() => [unas, leos].forEach((editor) => expect(texts(editor)).toEqual(["Oh. You again. Come in.", "Hm."])));
-
-  // Another order, one less, and back again.
-  leos.change((scene) => ({
-    ...scene, openings: [openings[1], openings[0]],
-    nodes: scene.nodes.map((node) => ({ ...node, alternates: node.alternates!.slice(1) })),
-  }));
-  await waitFor(() => {
-    expect(texts(unas)).toEqual(["Hm."]);
-    expect(unas.open().graph.openings?.map(({ id }) => id)).toEqual(["b", "a"]);
-  });
-  await waitFor(() => expect(leos.open().saving).toBe("saved"));
+  // One changes the order of a Branch while the other changes where one of its cases leads.
+  const cases = (editor: typeof nells) => editor.get("branch", which)!.cases.map(({ id, next }) => [id, next]);
+  leos.setNode<"branch">(which, { cases: [unfinished, met] });
+  nells.setNode<"branch">(which, { otherwise: null, cases: [{ ...met, next: change }, unfinished] });
+  await waitFor(() => expect(cases(nells)).toEqual([["12", null], ["11", change]]));
+  await settled();
   leos.undo();
-  await waitFor(() => {
-    expect(texts(unas)).toEqual(["Oh. You again. Come in.", "Hm."]);
-    expect(unas.open().graph.openings).toEqual(openings);
-  });
+  await waitFor(() => expect(cases(nells)).toEqual([["11", change], ["12", null]]));
+  await settled();
+  nells.undo();
+  await waitFor(() => expect(cases(leos)).toEqual([["11", first], ["12", null]]));
+  expect(leos.get("branch", which)!.otherwise).toBe(turns);
 
   // Others see who is at the start.
-  unas.setPlace({ subject: "conversation", id: String(conversationId), field: "a/condition" });
-  await waitFor(() => expect(leos.page.presence).toMatchObject([{ subject: "conversation", label: "Nell", field: "a/condition" }]));
-  for (const { page } of [unas, leos]) expect(page).toMatchObject({ notes: [], problem: "" });
+  nells.setPlace({ subject: "conversation", id: String(conversationId), field: "start" });
+  await waitFor(() => expect(leos.page.presence).toMatchObject([{ subject: "conversation", label: "Nell", field: "start" }]));
+  for (const { page } of [nells, leos]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
-test("Checks are written together, and never two on one Response Option", async () => {
-  const [ida, max] = await Promise.all([signIn("Ida"), signIn("Max")]);
-  const { teamId, conversationId } = await startGame(ida);
-  await joinTeam(ida, teamId, max);
-  const [idas, maxs] = [openEditor(ida, conversationId), openEditor(max, conversationId)];
-  await waitFor(() => [idas, maxs].forEach(({ page }) => expect(page.state.phase).toBe("open")));
+test("Stacks and portals are written together", async () => {
+  const { editors: [unas, vals], first, settled } = await bothIn("Una", "Val");
+  const [second, third, pile, way, end] = [1, 2, 3, 4, 5].map(newStoredId);
+  unas.add(passage(second, null, { text: "Two" }));
+  await settled();
+
+  // One stacks the Passages while the other types in them.
+  unas.change((scene) => ({
+    ...scene, start: pile, nodes: [stack(pile, null, line(first, ""), line(second, "Two"))],
+  }));
+  vals.setText(first, "One");
+  vals.setText(second, "Two, then");
+  const inStack = (editor: typeof unas) => editor.get("stack", pile)?.items.map((each) => (each.kind === "passage" ? each.text : each.kind));
+  await waitFor(() => expect(inStack(vals)).toEqual(["One", "Two, then"]));
+  await settled();
+
+  // Both add something to it at once, and nothing is lost.
+  const add = (editor: typeof unas, text: string) => {
+    const { items } = editor.get("stack", pile)!;
+    editor.setNode<"stack">(pile, { items: [...items, line(newStoredId(), text)] });
+  };
+  add(unas, "From Una");
+  add(vals, "From Val");
+  await waitFor(() => expect([...inStack(unas)!].sort()).toEqual(["From Una", "From Val", "One", "Two, then"]));
+  await settled();
+  unas.undo();
+  await waitFor(() => expect(inStack(vals)).toEqual(["One", "Two, then", "From Val"]));
+  await settled();
+
+  // A portal, and something in the Stack moves out of it again.
+  unas.change((scene) => ({
+    ...scene, nodes: [
+      ...scene.nodes.map((node) => (node.id === pile ? { ...node, next: way } : node)),
+      portal(way, end), exit(end, third, 3), passage(third, null, { text: "Three" }),
+    ],
+  }));
+  await settled();
+  expect(vals.nodes()).toHaveLength(4);
+  expect([vals.get("stack", pile)!.next, vals.get("portal", way), vals.get("exit", end)]).toMatchObject([way, { exit: end }, { color: 3, next: third }]);
+  vals.change((scene) => ({
+    ...scene, nodes: [
+      ...scene.nodes.map((node) => (node.kind === "stack" ? { ...node, items: node.items.slice(0, 2) } : node)),
+      passage(vals.get("stack", pile)!.items[2].id, third, { text: "From Val" }),
+    ],
+  }));
+  await waitFor(() => expect(inStack(unas)).toEqual(["One", "Two, then"]));
+  expect(unas.nodes()).toHaveLength(5);
+  await settled();
+
+  // What's in a Stack goes with it, and comes back with it.
+  unas.remove(pile);
+  await waitFor(() => expect(vals.nodes()).toHaveLength(4));
+  expect(vals.open().graph.start).toBeNull();
+  vals.restoreNode(pile);
+  await waitFor(() => expect(inStack(unas)).toEqual(["One", "Two, then"]));
+  expect(unas.open().graph.start).toBe(pile);
+  for (const { page } of [unas, vals]) expect(page).toMatchObject({ notes: [], problem: "" });
+});
+
+test("Checks are written together, each with a code of its own", async () => {
+  const { editors: [idas, maxs], first, settled } = await bothIn("Ida", "Max");
   const voiceId = (await idas.createVoice({ name: "Persuasion", color: "#e6bb62" }))!;
   await waitFor(() => expect(maxs.open().graph.voices).toHaveLength(1));
-
-  const passageId = idas.passages()[0].id;
-  const nothing = { mutations: [], signals: [] };
-  const check = (change: Partial<Check> = {}): Check =>
-    ({ id: newStoredId(), name: "sway", voiceId: null, difficulty: 10, success: nothing, failure: nothing, failureTargetId: null, ...change });
-  const option = (change: Partial<ResponseOption> = {}): ResponseOption =>
-    ({ id: newStoredId(), text: "Go", targetId: null, ...nothing, ...change });
-  const checksOf = (editor: typeof idas) => editor.passages()[0].options.map((each) => each.check);
-  const setCheck = (editor: typeof idas, at: number, change: Partial<ResponseOption>) =>
-    editor.setPassage(passageId, { options: editor.passages()[0].options.map((each, i) => (i === at ? { ...each, ...change } : each)) });
-  const settled = () => waitFor(() => {
-    for (const editor of [idas, maxs]) expect(editor.open().saving).toBe("saved");
-    expect(checksOf(maxs)).toEqual(checksOf(idas));
-  });
+  const [sway, other] = [newStoredId(), newStoredId()];
 
   // Everything about one reaches the other person.
-  const whole = check({
-    voiceId, difficulty: 12.5, failureTargetId: passageId,
-    failure: { mutations: [], signals: [{ id: "s", name: "laugh", fields: [{ name: "loud", value: true }] }] },
-  });
-  idas.setPassage(passageId, { options: [option({ check: whole }), option()] });
-  await waitFor(() => expect(checksOf(maxs)).toEqual([whole, undefined]));
+  const whole = check(sway, null, first, { code: "sway", voiceId, difficulty: 12.5, onceOnly: true });
+  idas.add(whole);
+  await waitFor(() => expect(maxs.get("check", sway)).toMatchObject({ ...whole }));
 
   // Each step can be undone, also when the other person did something else meanwhile.
-  setCheck(idas, 0, { check: { ...whole, difficulty: 3 } });
+  idas.setNode<"check">(sway, { difficulty: 3 });
   await settled();
-  setCheck(maxs, 0, { check: { ...checksOf(maxs)[0]!, failureTargetId: null } });
-  await waitFor(() => expect(checksOf(idas)[0]).toMatchObject({ difficulty: 3, failureTargetId: null }));
+  maxs.setNode<"check">(sway, { failure: null });
+  await waitFor(() => expect(idas.get("check", sway)).toMatchObject({ difficulty: 3, failure: null }));
   idas.undo();
-  await waitFor(() => expect(checksOf(maxs)[0]).toMatchObject({ difficulty: 12.5, failureTargetId: null }));
-
-  // Both add one with the same name to the same Response Option at once.
-  setCheck(idas, 1, { check: check({ name: "Sway" }) });
-  setCheck(maxs, 1, { check: check({ name: "Sway" }) });
-  await waitFor(() => expect(checksOf(idas)[1]).toBeDefined());
+  await waitFor(() => expect(maxs.get("check", sway)).toMatchObject({ difficulty: 12.5, failure: null }));
   await settled();
-  expect(checksOf(idas).map((each) => each?.name)).toEqual(["sway", "Sway2"]);
 
-  // Whose arrived first is told, and gets it back when the other person undoes theirs.
-  const [first, second] = idas.page.notes.length > 0 ? [idas, maxs] : [maxs, idas];
-  expect(second.page.notes).toEqual([]);
-  expect(first.page.notes).toEqual([expect.stringMatching(/^(Ida|Max) added a Check to “Go” at the same time, which replaced yours/)]);
-  const { id } = checksOf(first)[1]!;
-  second.undo();
-  await waitFor(() => expect(checksOf(first)[1]).toBeDefined());
+  // The server numbers one of these, which stays that person's own.
+  idas.add(check(other, null, null, { code: "other" }));
   await settled();
-  expect(checksOf(first)[1]).toMatchObject({ name: "Sway2", difficulty: 10 });
-  expect(checksOf(first)[1]!.id).not.toBe(id);
-  first.undo();
-  await waitFor(() => expect(checksOf(second)[1]).toBeUndefined());
-
-  // The server numbers one of these names, which stays that person's own.
-  setCheck(idas, 1, { check: check({ name: "other" }) });
-  await settled();
-  setCheck(idas, 1, { check: { ...checksOf(idas)[1]!, name: "same" } });
-  setCheck(maxs, 0, { check: { ...checksOf(maxs)[0]!, name: "same" } });
-  await waitFor(() => expect(checksOf(idas).map((each) => each!.name).sort()).toEqual(["same", "same2"]));
+  const codes = () => [idas.get("check", sway)!.code, idas.get("check", other)!.code];
+  idas.setNode<"check">(other, { code: "same" });
+  maxs.setNode<"check">(sway, { code: "same" });
+  await waitFor(() => expect(codes().sort()).toEqual(["same", "same2"]));
   await settled();
   idas.undo();
   maxs.undo();
-  await waitFor(() => expect(checksOf(idas).map((each) => each!.name)).toEqual(["sway", "other"]));
-  await settled();
-  expect(second.page.notes).toEqual([]);
-  expect(first.page).toMatchObject({ notes: { length: 1 }, problem: "" });
-});
-
-test("Passive Checks are written together, on Response Options and on Passages", async () => {
-  const [una, val] = await Promise.all([signIn("Una"), signIn("Val")]);
-  const { teamId, conversationId } = await startGame(una);
-  await joinTeam(una, teamId, val);
-  const [unas, vals] = [openEditor(una, conversationId), openEditor(val, conversationId)];
-  await waitFor(() => [unas, vals].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-  const voiceId = (await unas.createVoice({ name: "Observation", color: "#e6bb62" }))!;
-  await waitFor(() => expect(vals.open().graph.voices).toHaveLength(1));
-
-  const passageId = unas.passages()[0].id;
-  const nothing = { mutations: [], signals: [] };
-  const check = (name: string, change: Partial<Check> = {}): Check =>
-    ({ id: newStoredId(), name, passive: true, voiceId: null, difficulty: 10, success: nothing, failure: nothing, ...change });
-  const own = (editor: typeof unas) => editor.passages()[0].check;
-  const ofOption = (editor: typeof unas) => editor.passages()[0].options[0].check;
-  const settled = () => waitFor(() => {
-    for (const editor of [unas, vals]) expect(editor.open().saving).toBe("saved");
-    expect(vals.passages()).toEqual(unas.passages());
-  });
-
-  // Nobody has chosen yet where failure leads, which isn't the same as ending the Conversation.
-  unas.setPassage(passageId, { check: check("notice", { voiceId }) });
-  await waitFor(() => expect(own(vals)).toMatchObject({ name: "notice", passive: true, voiceId }));
-  expect(own(vals)!.failureTargetId).toBeUndefined();
-  await settled();
-  vals.setPassage(passageId, { check: { ...own(vals)!, failureTargetId: null } });
-  await waitFor(() => expect(own(unas)!.failureTargetId).toBeNull());
-  unas.setPassage(passageId, { check: { ...own(unas)!, failureTargetId: passageId } });
-  await waitFor(() => expect(own(vals)!.failureTargetId).toBe(passageId));
-  await settled();
-  unas.undo();
-  await waitFor(() => expect(own(vals)!.failureTargetId).toBeNull());
-  await settled();
-  vals.undo();
-  await waitFor(() => expect(own(unas)!.failureTargetId).toBeUndefined());
+  await waitFor(() => expect(codes()).toEqual(["sway", "other"]));
   await settled();
 
-  // Making an Active one Passive keeps the rest, also when the other person changes that meanwhile.
-  const active = check("sway", { passive: undefined, voiceId, failureTargetId: passageId });
-  unas.setPassage(passageId, { options: [{ id: newStoredId(), text: "Go", targetId: null, ...nothing, check: active }] });
-  await waitFor(() => expect(vals.passages()[0].options).toHaveLength(1));
-  expect(ofOption(vals)!.passive).toBeFalsy();
+  // Both make one with the same code at once.
+  const [idasNew, maxsNew] = [newStoredId(), newStoredId()];
+  idas.add(check(idasNew, null, null, { code: "Sway" }));
+  maxs.add(check(maxsNew, null, null, { code: "Sway" }));
+  await waitFor(() => expect(idas.nodes()).toHaveLength(5));
   await settled();
-  const change = (editor: typeof unas, to: Partial<Check>) =>
-    editor.setPassage(passageId, { options: [{ ...editor.passages()[0].options[0], check: { ...ofOption(editor)!, ...to } }] });
-  change(unas, { passive: true });
-  change(vals, { difficulty: 4 });
-  await waitFor(() => expect(ofOption(vals)).toMatchObject({ passive: true, difficulty: 4, failureTargetId: passageId }));
-  await settled();
-  unas.undo();
-  await waitFor(() => expect(ofOption(vals)!.passive).toBeFalsy());
-  expect(ofOption(vals)).toMatchObject({ difficulty: 4, failureTargetId: passageId });
-
-  // Both give the Passage one of its own at once.
-  unas.setPassage(passageId, { check: undefined });
-  await waitFor(() => expect(own(vals)).toBeUndefined());
-  await settled();
-  unas.setPassage(passageId, { check: check("hear") });
-  vals.setPassage(passageId, { check: check("smell") });
-  await waitFor(() => expect(unas.page.notes.length + vals.page.notes.length).toBe(1));
-  await settled();
-  const [first, second] = unas.page.notes.length > 0 ? [unas, vals] : [vals, unas];
-  const [its, others] = first === unas ? ["hear", "smell"] : ["smell", "hear"];
-  expect(own(first)!.name).toBe(others);
-  second.undo();
-  await waitFor(() => expect(own(second)?.name).toBe(its));
-  for (const { page } of [unas, vals]) expect(page.problem).toBe("");
+  expect([idasNew, maxsNew].map((id) => idas.get("check", id)!.code).sort()).toEqual(["Sway2", "Sway3"]);
+  for (const { page } of [idas, maxs]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
 test("Voices and State Variables are shared live, and portraits are checked", async () => {
@@ -444,34 +423,32 @@ test("work goes on through a broken connection", async () => {
   const line = await startLine();
   const [dis, eds] = [openEditor(di, conversationId, line.uri), openEditor(ed, conversationId)];
   await waitFor(() => [dis, eds].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-  const passageId = dis.passages()[0].id;
-  dis.setPlace({ subject: "passage", id: passageId, field: "title" });
+  const passageId = dis.nodes()[0].id;
+  dis.setPlace({ subject: "node", id: passageId, field: "name" });
   await waitFor(() => expect(eds.page.presence).toHaveLength(1));
 
   // Cut right after sending, so that Di can't know whether it arrived.
   const added = newStoredId();
-  dis.change((scene) => ({
-    ...scene, nodes: [...scene.nodes, { id: added, title: "New", voiceId: null, text: "Fog", position: { x: 0, y: 0 }, options: [] }],
-  }));
+  dis.add(passage(added, null, { name: "New", text: "Fog" }));
   line.cut();
   await waitFor(() => expect(dis.open()).toMatchObject({ saving: "reconnecting", canEdit: true, unsaved: true }));
   expect(await dis.settle()).toBe("unsaved");
   dis.setText(passageId, "Typed while away. ");
   eds.setText(passageId, "Meanwhile.");
-  eds.setPassage(passageId, { title: "Ed's" });
+  eds.setNode(passageId, { name: "Ed's" });
   await waitFor(() => expect(eds.open().saving).toBe("saved"));
   await waitFor(() => expect(eds.page.presence).toEqual([]));
 
   line.mend();
   await waitFor(() => {
     expect(dis.open()).toMatchObject({ saving: "saved", unsaved: false });
-    expect(eds.passages()).toEqual(dis.passages());
-    expect(eds.passages()[0].title).toBe("Ed's");
-    expect(eds.passages()[0].text).toContain("Typed while away.");
-    expect(eds.passages()[0].text).toContain("Meanwhile.");
-    expect(eds.passages()[1]).toMatchObject({ id: added, title: "New", text: "Fog" });
+    expect(eds.nodes()).toEqual(dis.nodes());
+    expect(eds.nodes()[0].name).toBe("Ed's");
+    expect(eds.text()).toContain("Typed while away.");
+    expect(eds.text()).toContain("Meanwhile.");
+    expect(eds.nodes()[1]).toMatchObject({ id: added, name: "New", text: "Fog" });
   });
-  await waitFor(() => expect(eds.page.presence).toMatchObject([{ label: "Di", field: "title" }]));
+  await waitFor(() => expect(eds.page.presence).toMatchObject([{ label: "Di", field: "name" }]));
 
   // Closing the editor right after typing still saves it.
   dis.setText(passageId, "Last words.");
@@ -490,7 +467,7 @@ test("the tables themselves can't be read by anyone", async () => {
         .onConnect((conn) => {
           conn
             .subscriptionBuilder()
-            .onApplied(() => resolve(`${[...conn.db.conversationPassages.iter()].length} rows`))
+            .onApplied(() => resolve(`${[...conn.db.conversationNodes.iter()].length} rows`))
             .onError(() => resolve("refused"))
             .subscribe(query);
         })
@@ -500,102 +477,77 @@ test("the tables themselves can't be read by anyone", async () => {
     });
 
   for (const token of [undefined, tokenFor("stranger")]) {
-    const tables = ["conversation", "conversation_share", "passage", "passage_option", "check", "passage_text_update",
+    const tables = ["conversation", "conversation_share", "node", "response_option", "text_update", "node_copy",
       "presence", "voice", "state_variable", "team", "team_member", "team_invite", "game", "user", "user_identity"];
     const outcomes = await Promise.all(tables.map((table) => outcome(token, `SELECT * FROM ${table}`)));
     expect(Object.fromEntries(tables.map((table, i) => [table, outcomes[i]])))
       .toEqual(Object.fromEntries(tables.map((table) => [table, "refused"])));
-    expect(await outcome(token, "SELECT * FROM conversation_passages(1)")).toBe("0 rows");
+    expect(await outcome(token, "SELECT * FROM conversation_nodes(1)")).toBe("0 rows");
   }
 });
 
 test("Conditions and State Mutations about Checks are written together, also when one is deleted meanwhile", async () => {
-  const [nia, lou] = await Promise.all([signIn("Nia"), signIn("Lou")]);
-  const { teamId, conversationId } = await startGame(nia);
-  await joinTeam(nia, teamId, lou);
-  const [nias, lous] = [openEditor(nia, conversationId), openEditor(lou, conversationId)];
-  await waitFor(() => [nias, lous].forEach(({ page }) => expect(page.state.phase).toBe("open")));
-
-  const [passageId, sway, notice] = [nias.passages()[0].id, newStoredId(), newStoredId()];
-  const nothing = { mutations: [], signals: [] };
-  const option = (text: string, change: Partial<ResponseOption> = {}): ResponseOption =>
-    ({ id: newStoredId(), text, targetId: null, ...nothing, ...change });
-  const settled = () => waitFor(() => {
-    for (const editor of [nias, lous]) expect(editor.open().saving).toBe("saved");
-    expect(lous.passages()).toEqual(nias.passages());
-  });
-  const change = (editor: typeof nias, at: number, to: Partial<ResponseOption>) =>
-    editor.setPassage(passageId, { options: editor.passages()[0].options.map((each, i) => (i === at ? { ...each, ...to } : each)) });
+  const { editors: [nias, lous], settled } = await bothIn("Nia", "Lou");
+  const [asked, sway, notice, after, choice] = [1, 2, 3, 4, 5].map(newStoredId);
+  const noticed = (result: "succeeded" | "failed") => ({ kind: "check" as const, checkId: notice, result });
 
   // All at once, and before the Checks that they're about.
-  nias.setPassage(passageId, { options: [
-    option("Ask", { mutations: [{ id: "a", op: "lock", checkId: sway }], condition: { kind: "check", checkId: notice, result: "succeeded" } }),
-    option("Sway", { check: { id: sway, name: "sway", onceOnly: true, voiceId: null, difficulty: 10, failureTargetId: null, success: nothing,
-      failure: { mutations: [{ id: "b", op: "unlock", checkId: sway }], signals: [] } } }),
-    option("Notice", { check: { id: notice, name: "notice", passive: true, voiceId: null, difficulty: 10, success: nothing, failure: nothing } }),
-  ] });
-  await waitFor(() => expect(lous.passages()[0].options).toHaveLength(3));
+  nias.add(
+    options(asked, option(choice, sway, { condition: noticed("succeeded") })),
+    effect(after, asked, { id: "a", op: "lock", checkId: sway }, { id: "b", op: "unlock", checkId: notice }),
+    check(sway, null, after, { code: "sway" }),
+    check(notice, null, null, { code: "notice" }),
+  );
+  await waitFor(() => expect(lous.nodes()).toHaveLength(5));
   await settled();
-  expect(lous.passages()[0].options).toMatchObject([
-    { mutations: [{ op: "lock", checkId: sway }], condition: { kind: "check", checkId: notice, result: "succeeded" } },
-    { check: { id: sway, onceOnly: true, failure: { mutations: [{ op: "unlock", checkId: sway }] } } },
-    { check: { id: notice, name: "notice" } },
-  ]);
+  expect(lous.get("options", asked)!.options[0].condition).toEqual(noticed("succeeded"));
+  expect(lous.get("effect", after)!.mutations).toMatchObject([{ op: "lock", checkId: sway }, { op: "unlock", checkId: notice }]);
 
-  // One deletes a Check while the other begins to use it.
-  change(nias, 2, { check: undefined });
-  change(lous, 1, { condition: { kind: "check", checkId: notice, result: "failed" } });
-  await waitFor(() => expect(lous.passages()[0].options[2].check).toBeUndefined());
+  // One deletes a Check while the other begins to use it in another way.
+  nias.remove(notice);
+  lous.setNode<"options">(asked, { options: [option(choice, sway, { condition: noticed("failed") })] });
+  await waitFor(() => expect(lous.get("check", notice)).toBeUndefined());
   await settled();
-  expect(nias.passages()[0].options[1].condition).toEqual({ kind: "check", checkId: notice, result: "failed" });
-  for (const editor of [nias, lous]) expect(editor.open().graph.deletedChecks).toMatchObject([{ id: notice, name: "notice" }]);
+  expect(nias.get("options", asked)!.options[0].condition).toEqual(noticed("failed"));
+  for (const editor of [nias, lous]) expect(editor.open().graph.deletedNodes).toMatchObject([{ node: { id: notice, code: "notice" } }]);
 
   // It's the same one when it comes back.
   nias.undo();
-  await waitFor(() => expect(lous.passages()[0].options[2].check).toMatchObject({ id: notice, name: "notice" }));
+  await waitFor(() => expect(lous.get("check", notice)).toMatchObject({ code: "notice" }));
   await settled();
-  expect(lous.open().graph.deletedChecks).toEqual([]);
-  change(lous, 1, { check: { ...lous.passages()[0].options[1].check!, onceOnly: undefined } });
-  await waitFor(() => expect(nias.passages()[0].options[1].check!.onceOnly).toBeFalsy());
-  await settled();
+  expect(lous.open().graph.deletedNodes).toEqual([]);
   for (const { page } of [nias, lous]) expect(page).toMatchObject({ notes: [], problem: "" });
 });
 
 test("only what the server refuses is lost when two people get in each other's way", async () => {
-  const mia = await signIn("Mia");
-  const { teamId, conversationId } = await startGame(mia);
-  const ned = await signIn("Ned");
-  await joinTeam(mia, teamId, ned);
-  const [mias, neds] = [openEditor(mia, conversationId), openEditor(ned, conversationId)];
-  for (const editor of [mias, neds]) await waitFor(() => expect(editor.access()).toBe("Write"));
-  const [first, pier] = [mias.passages()[0].id, newStoredId()];
-  mias.change((scene) => ({ ...scene, nodes: [...scene.nodes, { id: pier, title: "Pier", voiceId: null, text: "", position: { x: 9, y: 9 }, options: [] }] }));
-  await waitFor(() => expect(neds.passages()).toHaveLength(2));
-  await waitFor(() => expect(mias.open().saving).toBe("saved"));
+  const { editors: [mias, neds], first, settled } = await bothIn("Mia", "Ned");
+  const asked = newStoredId();
+  mias.add(options(asked, ...Array.from({ length: 49 }, () => option(newStoredId()))));
+  await waitFor(() => expect(neds.get("options", asked)?.options).toHaveLength(49));
+  await settled();
 
-  // One deletes a Passage while the other makes it the Entry Point. Whoever is second can't.
-  mias.setPassage(first, { title: "By Mia" });
+  // There's only room for one more Response Option. Whoever is second can't add theirs.
+  const add = (editor: typeof mias, text: string) =>
+    editor.setNode<"options">(asked, { options: [...editor.get("options", asked)!.options, option(newStoredId(), null, { text })] });
+  mias.setNode(first, { name: "By Mia" });
   mias.setText(first, "Fog.");
-  mias.change((scene) => ({ ...scene, nodes: scene.nodes.filter((node) => node.id !== pier) }));
-  neds.setPassage(first, { position: { x: 5, y: 5 } });
-  neds.setPassage(first, { options: [{ id: newStoredId(), text: "By Ned", targetId: null, mutations: [], signals: [] }] });
-  neds.change((scene) => ({ ...scene, startNodeId: pier }));
-  await waitFor(() => {
-    expect(mias.page.notes.length + neds.page.notes.length).toBe(1);
-    for (const editor of [mias, neds]) expect(editor.open().saving).toBe("saved");
-    expect(mias.passages()).toEqual(neds.passages());
-  });
-  expect([...mias.page.notes, ...neds.page.notes][0]).toMatch(/^This couldn't be saved: .*Entry Point/);
-  expect(mias.passages().find(({ id }) => id === first)).toMatchObject({
-    title: "By Mia", text: "Fog.", position: { x: 5, y: 5 }, options: [{ text: "By Ned" }],
-  });
+  add(mias, "By Mia");
+  neds.setNode(first, { position: { x: 5, y: 5 } });
+  add(neds, "By Ned");
+  neds.setNode<"options">(asked, { position: { x: 9, y: 9 } });
+  await waitFor(() => expect(mias.page.notes.length + neds.page.notes.length).toBe(1));
+  await settled();
+  expect([...mias.page.notes, ...neds.page.notes][0]).toMatch(/^This couldn't be saved: There can be up to 50 Response Options/);
+  const [refused, other] = mias.page.notes.length > 0 ? [mias, neds] : [neds, mias];
+  expect(mias.get("passage", first)).toMatchObject({ name: "By Mia", text: "Fog.", position: { x: 5, y: 5 } });
+  expect(mias.get("options", asked)).toMatchObject({ position: { x: 9, y: 9 } });
+  expect(mias.get("options", asked)!.options.at(-1)!.text).toBe(refused === mias ? "By Ned" : "By Mia");
 
   // Whoever was refused can still undo the rest.
-  const [refused, other] = mias.page.notes.length > 0 ? [mias, neds] : [neds, mias];
   while (refused.open().canUndo) {
     refused.undo();
     await waitFor(() => expect(refused.open().saving).toBe("saved"));
   }
   expect(refused.page.notes).toHaveLength(1);
-  await waitFor(() => expect(other.passages()).toEqual(refused.passages()));
+  await waitFor(() => expect(other.nodes()).toEqual(refused.nodes()));
 });

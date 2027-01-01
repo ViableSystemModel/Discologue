@@ -127,6 +127,13 @@ export function same(a: unknown, b: unknown): boolean {
   return [...new Set([...Object.keys(left), ...Object.keys(right)])].every((key) => same(left[key], right[key]));
 }
 
+/** What a list of cases or turns is, apart from where they lead. Each of those is a cell of its own. */
+const outline = (ways: ReadonlyArray<Case | Turn>) => ways.map((way) => ({ ...way, next: undefined }));
+
+/** Whether a cell holds the same with either of these. */
+export const sameIn = (field: Cell["field"], a: unknown, b: unknown): boolean =>
+  ((field === "cases" || field === "turns") && Array.isArray(a) && Array.isArray(b) ? same(outline(a), outline(b)) : same(a, b));
+
 /** The cases or turns of a Node, if it has any. */
 const waysOf = (record: NodeRecord) =>
   record.kind === "branch" ? { field: "cases", ways: record.cases } as const
@@ -139,6 +146,14 @@ function withLink(record: NodeRecord, key: string, target: Target): NodeRecord {
     return { ...record, [own.field]: own.ways.map((way) => (way.id === key ? { ...way, next: target } : way)) } as NodeRecord;
   }
   return key in record ? { ...record, [key]: target } : record;
+}
+
+/** A list of cases or turns says what new ones lead to. The others may have just been linked by someone else. */
+function withField(record: NodeRecord, field: string, value: unknown): NodeRecord {
+  const own = waysOf(record);
+  if (own?.field !== field) return { ...record, [field]: value } as NodeRecord;
+  const known = new Map(own.ways.map(({ id, next }) => [id, next]));
+  return { ...record, [field]: (value as ReadonlyArray<Case | Turn>).map((way) => ({ ...way, next: known.has(way.id) ? known.get(way.id)! : way.next })) } as NodeRecord;
 }
 
 export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Content {
@@ -154,7 +169,7 @@ export function applyEdits(content: Content, edits: ReadonlyArray<Edit>): Conten
       if (edit.field === "created") {
         if (!record) nodes.set(edit.id, { ...edit.value, position: { x: 0, y: 0 }, deleted: false, createdAt: Number.MAX_SAFE_INTEGER });
       } else if (record) {
-        nodes.set(edit.id, edit.field === "link" ? withLink(record, edit.key, edit.value) : { ...record, [edit.field]: edit.value } as NodeRecord);
+        nodes.set(edit.id, edit.field === "link" ? withLink(record, edit.key, edit.value) : withField(record, edit.field, edit.value));
       }
     } else {
       const record = options.get(edit.id);
@@ -317,20 +332,17 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
   const isSameLink = (next: Target, old: Target) => next === old || (next === null && isGone(old));
   const set = (edit: Edit) => void (LINKS.has(edit.field) ? links : edits).push(edit);
 
-  /** Cases or turns. When only what they lead to differs, each of those is a change of its own. */
+  /** Cases or turns. What each of them leads to is a change of its own. */
   const compareWays = <Way extends Case | Turn>(id: string, field: "cases" | "turns", next: ReadonlyArray<Way>, old: ReadonlyArray<Way>) => {
-    const outline = (ways: ReadonlyArray<Way>) => ways.map((way) => ({ ...way, next: undefined }));
-    if (same(outline(next), outline(old))) {
-      next.forEach((way, index) => {
-        if (!isSameLink(way.next, old[index].next)) links.push({ of: "node", id, field: "link", key: way.id, value: way.next });
-      });
-      return;
+    const was = new Map(old.map((way) => [way.id, way.next]));
+    if (!sameIn(field, next, old)) {
+      const stored = (way: Way): Target =>
+        (was.has(way.id) ? readCell(content, { of: "node", id, field: "link", key: way.id }) as Target | undefined ?? null : way.next);
+      set({ of: "node", id, field, value: next.map((way) => ({ ...way, next: stored(way) })) } as Edit);
     }
-    const stored = (way: Way): Target => {
-      const was = old.find((each) => each.id === way.id);
-      return was && isSameLink(way.next, was.next) ? (readCell(content, { of: "node", id, field: "link", key: way.id }) as Target | undefined) ?? null : way.next;
-    };
-    set({ of: "node", id, field, value: next.map((way) => ({ ...way, next: stored(way) })) } as Edit);
+    for (const way of next) {
+      if (was.has(way.id) && !isSameLink(way.next, was.get(way.id)!)) links.push({ of: "node", id, field: "link", key: way.id, value: way.next });
+    }
   };
 
   const compareOptions = (nodeId: string, next: ReadonlyArray<ResponseOption>, old: ReadonlyArray<ResponseOption>) => {
