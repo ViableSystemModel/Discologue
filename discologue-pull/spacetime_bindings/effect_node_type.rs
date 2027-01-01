@@ -4,24 +4,17 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::condition_type::Condition;
+use super::signal_type::Signal;
+use super::state_mutation_type::StateMutation;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub enum AlternateChange {
-    Create(u64),
-
-    Delete,
-
-    Restore,
-
-    Place(f64),
-
-    Condition(Option<Condition>),
-
-    Text(Vec<u8>),
+pub struct EffectNode {
+    pub mutations: Vec<StateMutation>,
+    pub signals: Vec<Signal>,
+    pub next: Option<u64>,
 }
 
-impl __sdk::InModule for AlternateChange {
+impl __sdk::InModule for EffectNode {
     type Module = super::RemoteModule;
 }

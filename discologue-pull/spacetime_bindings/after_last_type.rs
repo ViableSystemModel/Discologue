@@ -4,15 +4,15 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::check_change_type::CheckChange;
-
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub struct CheckEdit {
-    pub check_id: u64,
-    pub change: CheckChange,
+#[derive(Copy, Eq, Hash)]
+pub enum AfterLast {
+    Stay,
+
+    Loop,
 }
 
-impl __sdk::InModule for CheckEdit {
+impl __sdk::InModule for AfterLast {
     type Module = super::RemoteModule;
 }

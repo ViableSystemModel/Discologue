@@ -79,10 +79,14 @@ pub fn pull(server: &Server, token: &str, game_id: &str, release_id: Option<&str
     connection.close();
 
     // Deleted Voices only while a Passage or a Check still has one, as the player sees it.
-    let contents = || conversations.iter().map(|each| &each.content);
-    let passages = contents().flat_map(|each| &each.passages).map(|passage| &passage.voice_id);
-    let used: HashSet<&str> =
-        passages.chain(contents().flat_map(Conversation::checks).map(|check| &check.voice_id)).flatten().map(String::as_str).collect();
+    let nodes = conversations.iter().flat_map(|each| &each.content.nodes);
+    let used: HashSet<&str> = nodes
+        .filter_map(|node| match &node.content {
+            discologue_rules::Content::Passage(passage) => passage.voice_id.as_deref(),
+            discologue_rules::Content::Check(check) => check.voice_id.as_deref(),
+            _ => None,
+        })
+        .collect();
     let voices = voices.into_iter().filter(|voice| !voice.deleted || used.contains(voice.voice_id.to_string().as_str()));
     let (voices, portraits) = with_portraits(server, voices.collect(), cancelled)?;
     let shared = SharedDefinitions { id: game.game_id.to_string(), name: game.name, state_variables, voices };
@@ -284,15 +288,15 @@ fn in_order(mut conversations: Vec<PulledConversation>) -> Vec<PulledConversatio
 
 /// Whose text can't be read in full, if any.
 fn damaged(content: &ConversationContent) -> Option<String> {
-    let title = |id| content.passages.iter().find(|passage| passage.passage_id == id).map(|passage| &*passage.title).unwrap_or_default();
-    let passage = content.passages.iter().find(|passage| passage.damaged).map(|passage| format!("\"{}\"", passage.title));
-    passage.or_else(|| {
-        let option = content.options.iter().find(|option| option.damaged)?;
-        Some(format!("a Response Option in \"{}\"", title(option.passage_id)))
-    })
-    .or_else(|| {
-        let passage = content.passages.iter().find(|each| each.alternates.iter().flatten().any(|alternate| alternate.damaged))?;
-        Some(format!("an Alternate of \"{}\"", passage.title))
+    let called = |node: &NodeCopy| match node.name.trim() {
+        "" => String::new(),
+        name => format!(" \"{name}\""),
+    };
+    content.nodes.iter().find_map(|node| {
+        if node.damaged {
+            return Some(format!("the Passage{}", called(node)));
+        }
+        node.options.iter().any(|option| option.damaged).then(|| format!("a Response Option in the Options{}", called(node)))
     })
 }
 

@@ -4,15 +4,13 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::passage_change_type::PassageChange;
-
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub struct PassageEdit {
-    pub passage_id: u64,
-    pub change: PassageChange,
+pub struct PassageNode {
+    pub voice_id: Option<u64>,
+    pub next: Option<u64>,
 }
 
-impl __sdk::InModule for PassageEdit {
+impl __sdk::InModule for PassageNode {
     type Module = super::RemoteModule;
 }

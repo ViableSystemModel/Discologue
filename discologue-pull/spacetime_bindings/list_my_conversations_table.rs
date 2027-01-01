@@ -4,7 +4,6 @@
 #![allow(unused, clippy::all)]
 use super::access_type::Access;
 use super::my_conversation_type::MyConversation;
-use super::opening_type::Opening;
 use super::position_type::Position;
 use super::shared_team_type::SharedTeam;
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};

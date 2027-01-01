@@ -8,15 +8,11 @@ use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
 pub mod accept_team_invite_reducer;
 pub mod access_type;
-pub mod alternate_change_type;
-pub mod alternate_copy_type;
-pub mod alternate_edit_type;
-pub mod check_change_type;
-pub mod check_copy_type;
-pub mod check_edit_type;
-pub mod check_owner_type;
+pub mod after_last_type;
+pub mod branch_case_type;
+pub mod branch_node_type;
+pub mod check_node_type;
 pub mod check_result_type;
-pub mod check_type;
 pub mod compare_operator_type;
 pub mod condition_check_type;
 pub mod condition_comparison_type;
@@ -25,17 +21,15 @@ pub mod condition_logic_type;
 pub mod condition_part_type;
 pub mod condition_rule_type;
 pub mod condition_type;
-pub mod conversation_checks_table;
 pub mod conversation_content_table;
 pub mod conversation_content_type;
 pub mod conversation_copy_type;
 pub mod conversation_editor_type;
 pub mod conversation_editors_table;
-pub mod conversation_passage_alternates_table;
-pub mod conversation_passage_options_table;
-pub mod conversation_passages_table;
+pub mod conversation_nodes_table;
 pub mod conversation_presence_table;
 pub mod conversation_presence_type;
+pub mod conversation_response_options_table;
 pub mod conversation_share_type;
 pub mod conversation_state_variables_table;
 pub mod conversation_type;
@@ -53,7 +47,8 @@ pub mod describe_game_release_reducer;
 pub mod describe_team_release_reducer;
 pub mod edit_conversation_reducer;
 pub mod edit_type;
-pub mod failure_target_type;
+pub mod effect_node_type;
+pub mod exit_node_type;
 pub mod game_release_type;
 pub mod game_releaser_type;
 pub mod game_state_variable_copy_type;
@@ -81,19 +76,20 @@ pub mod my_team_invite_type;
 pub mod my_team_member_type;
 pub mod my_team_release_type;
 pub mod my_team_type;
+pub mod new_node_type;
+pub mod node_change_type;
+pub mod node_content_type;
+pub mod node_copy_type;
+pub mod node_edit_type;
+pub mod node_link_type;
+pub mod node_text_table;
+pub mod node_text_type;
+pub mod node_type;
 pub mod open_conversation_table;
-pub mod opening_type;
-pub mod passage_alternate_type;
-pub mod passage_change_type;
-pub mod passage_copy_type;
-pub mod passage_edit_type;
-pub mod passage_option_copy_type;
-pub mod passage_option_type;
-pub mod passage_text_table;
-pub mod passage_text_type;
-pub mod passage_text_update_type;
-pub mod passage_type;
+pub mod outlet_type;
+pub mod passage_node_type;
 pub mod place_type;
+pub mod portal_node_type;
 pub mod portrait_change_type;
 pub mod position_type;
 pub mod presence_subject_type;
@@ -106,10 +102,14 @@ pub mod released_definitions_table;
 pub mod released_definitions_type;
 pub mod remove_team_member_reducer;
 pub mod response_option_change_type;
+pub mod response_option_copy_type;
 pub mod response_option_edit_type;
+pub mod response_option_type;
 pub mod restore_state_variable_reducer;
 pub mod restore_voice_reducer;
 pub mod revoke_team_invite_reducer;
+pub mod sequence_node_type;
+pub mod sequence_turn_type;
 pub mod set_can_release_game_reducer;
 pub mod set_conversation_identifier_reducer;
 pub mod set_profile_reducer;
@@ -120,6 +120,8 @@ pub mod shared_team_type;
 pub mod signal_field_type;
 pub mod signal_type;
 pub mod since_last_release_type;
+pub mod stack_node_type;
+pub mod stack_place_type;
 pub mod state_change_type;
 pub mod state_mutation_type;
 pub mod state_value_type;
@@ -134,6 +136,7 @@ pub mod team_member_type;
 pub mod team_release_type;
 pub mod team_role_type;
 pub mod team_type;
+pub mod text_update_type;
 pub mod unreleased_type;
 pub mod unshare_conversation_reducer;
 pub mod update_state_variable_reducer;
@@ -147,15 +150,11 @@ pub mod voice_type;
 
 pub use accept_team_invite_reducer::accept_team_invite;
 pub use access_type::Access;
-pub use alternate_change_type::AlternateChange;
-pub use alternate_copy_type::AlternateCopy;
-pub use alternate_edit_type::AlternateEdit;
-pub use check_change_type::CheckChange;
-pub use check_copy_type::CheckCopy;
-pub use check_edit_type::CheckEdit;
-pub use check_owner_type::CheckOwner;
+pub use after_last_type::AfterLast;
+pub use branch_case_type::BranchCase;
+pub use branch_node_type::BranchNode;
+pub use check_node_type::CheckNode;
 pub use check_result_type::CheckResult;
-pub use check_type::Check;
 pub use compare_operator_type::CompareOperator;
 pub use condition_check_type::ConditionCheck;
 pub use condition_comparison_type::ConditionComparison;
@@ -164,17 +163,15 @@ pub use condition_logic_type::ConditionLogic;
 pub use condition_part_type::ConditionPart;
 pub use condition_rule_type::ConditionRule;
 pub use condition_type::Condition;
-pub use conversation_checks_table::*;
 pub use conversation_content_table::*;
 pub use conversation_content_type::ConversationContent;
 pub use conversation_copy_type::ConversationCopy;
 pub use conversation_editor_type::ConversationEditor;
 pub use conversation_editors_table::*;
-pub use conversation_passage_alternates_table::*;
-pub use conversation_passage_options_table::*;
-pub use conversation_passages_table::*;
+pub use conversation_nodes_table::*;
 pub use conversation_presence_table::*;
 pub use conversation_presence_type::ConversationPresence;
+pub use conversation_response_options_table::*;
 pub use conversation_share_type::ConversationShare;
 pub use conversation_state_variables_table::*;
 pub use conversation_type::Conversation;
@@ -192,7 +189,8 @@ pub use describe_game_release_reducer::describe_game_release;
 pub use describe_team_release_reducer::describe_team_release;
 pub use edit_conversation_reducer::edit_conversation;
 pub use edit_type::Edit;
-pub use failure_target_type::FailureTarget;
+pub use effect_node_type::EffectNode;
+pub use exit_node_type::ExitNode;
 pub use game_release_type::GameRelease;
 pub use game_releaser_type::GameReleaser;
 pub use game_state_variable_copy_type::GameStateVariableCopy;
@@ -220,19 +218,20 @@ pub use my_team_invite_type::MyTeamInvite;
 pub use my_team_member_type::MyTeamMember;
 pub use my_team_release_type::MyTeamRelease;
 pub use my_team_type::MyTeam;
+pub use new_node_type::NewNode;
+pub use node_change_type::NodeChange;
+pub use node_content_type::NodeContent;
+pub use node_copy_type::NodeCopy;
+pub use node_edit_type::NodeEdit;
+pub use node_link_type::NodeLink;
+pub use node_text_table::*;
+pub use node_text_type::NodeText;
+pub use node_type::Node;
 pub use open_conversation_table::*;
-pub use opening_type::Opening;
-pub use passage_alternate_type::PassageAlternate;
-pub use passage_change_type::PassageChange;
-pub use passage_copy_type::PassageCopy;
-pub use passage_edit_type::PassageEdit;
-pub use passage_option_copy_type::PassageOptionCopy;
-pub use passage_option_type::PassageOption;
-pub use passage_text_table::*;
-pub use passage_text_type::PassageText;
-pub use passage_text_update_type::PassageTextUpdate;
-pub use passage_type::Passage;
+pub use outlet_type::Outlet;
+pub use passage_node_type::PassageNode;
 pub use place_type::Place;
+pub use portal_node_type::PortalNode;
 pub use portrait_change_type::PortraitChange;
 pub use position_type::Position;
 pub use presence_subject_type::PresenceSubject;
@@ -245,10 +244,14 @@ pub use released_definitions_table::*;
 pub use released_definitions_type::ReleasedDefinitions;
 pub use remove_team_member_reducer::remove_team_member;
 pub use response_option_change_type::ResponseOptionChange;
+pub use response_option_copy_type::ResponseOptionCopy;
 pub use response_option_edit_type::ResponseOptionEdit;
+pub use response_option_type::ResponseOption;
 pub use restore_state_variable_reducer::restore_state_variable;
 pub use restore_voice_reducer::restore_voice;
 pub use revoke_team_invite_reducer::revoke_team_invite;
+pub use sequence_node_type::SequenceNode;
+pub use sequence_turn_type::SequenceTurn;
 pub use set_can_release_game_reducer::set_can_release_game;
 pub use set_conversation_identifier_reducer::set_conversation_identifier;
 pub use set_profile_reducer::set_profile;
@@ -259,6 +262,8 @@ pub use shared_team_type::SharedTeam;
 pub use signal_field_type::SignalField;
 pub use signal_type::Signal;
 pub use since_last_release_type::SinceLastRelease;
+pub use stack_node_type::StackNode;
+pub use stack_place_type::StackPlace;
 pub use state_change_type::StateChange;
 pub use state_mutation_type::StateMutation;
 pub use state_value_type::StateValue;
@@ -273,6 +278,7 @@ pub use team_member_type::TeamMember;
 pub use team_release_type::TeamRelease;
 pub use team_role_type::TeamRole;
 pub use team_type::Team;
+pub use text_update_type::TextUpdate;
 pub use unreleased_type::Unreleased;
 pub use unshare_conversation_reducer::unshare_conversation;
 pub use update_state_variable_reducer::update_state_variable;
@@ -702,13 +708,11 @@ impl __sdk::Reducer for Reducer {
 #[allow(non_snake_case)]
 #[doc(hidden)]
 pub struct DbUpdate {
-    conversation_checks: __sdk::TableUpdate<Check>,
     conversation_content: __sdk::TableUpdate<ConversationContent>,
     conversation_editors: __sdk::TableUpdate<ConversationEditor>,
-    conversation_passage_alternates: __sdk::TableUpdate<PassageAlternate>,
-    conversation_passage_options: __sdk::TableUpdate<PassageOption>,
-    conversation_passages: __sdk::TableUpdate<Passage>,
+    conversation_nodes: __sdk::TableUpdate<Node>,
     conversation_presence: __sdk::TableUpdate<ConversationPresence>,
+    conversation_response_options: __sdk::TableUpdate<ResponseOption>,
     conversation_state_variables: __sdk::TableUpdate<StateVariable>,
     conversation_voices: __sdk::TableUpdate<ConversationVoice>,
     game_state_variables: __sdk::TableUpdate<StateVariable>,
@@ -721,8 +725,8 @@ pub struct DbUpdate {
     list_my_team_members: __sdk::TableUpdate<MyTeamMember>,
     list_my_teams: __sdk::TableUpdate<MyTeam>,
     list_team_releases: __sdk::TableUpdate<MyTeamRelease>,
+    node_text: __sdk::TableUpdate<NodeText>,
     open_conversation: __sdk::TableUpdate<MyConversation>,
-    passage_text: __sdk::TableUpdate<PassageText>,
     released_conversation: __sdk::TableUpdate<ConversationContent>,
     released_definitions: __sdk::TableUpdate<ReleasedDefinitions>,
 }
@@ -733,28 +737,20 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
         let mut db_update = DbUpdate::default();
         for table_update in __sdk::transaction_update_iter_table_updates(raw) {
             match &table_update.table_name[..] {
-                "conversation_checks" => db_update
-                    .conversation_checks
-                    .append(conversation_checks_table::parse_table_update(table_update)?),
                 "conversation_content" => db_update.conversation_content.append(
                     conversation_content_table::parse_table_update(table_update)?,
                 ),
                 "conversation_editors" => db_update.conversation_editors.append(
                     conversation_editors_table::parse_table_update(table_update)?,
                 ),
-                "conversation_passage_alternates" => {
-                    db_update.conversation_passage_alternates.append(
-                        conversation_passage_alternates_table::parse_table_update(table_update)?,
-                    )
-                }
-                "conversation_passage_options" => db_update.conversation_passage_options.append(
-                    conversation_passage_options_table::parse_table_update(table_update)?,
-                ),
-                "conversation_passages" => db_update.conversation_passages.append(
-                    conversation_passages_table::parse_table_update(table_update)?,
-                ),
+                "conversation_nodes" => db_update
+                    .conversation_nodes
+                    .append(conversation_nodes_table::parse_table_update(table_update)?),
                 "conversation_presence" => db_update.conversation_presence.append(
                     conversation_presence_table::parse_table_update(table_update)?,
+                ),
+                "conversation_response_options" => db_update.conversation_response_options.append(
+                    conversation_response_options_table::parse_table_update(table_update)?,
                 ),
                 "conversation_state_variables" => db_update.conversation_state_variables.append(
                     conversation_state_variables_table::parse_table_update(table_update)?,
@@ -792,12 +788,12 @@ impl TryFrom<__ws::v2::TransactionUpdate> for DbUpdate {
                 "list_team_releases" => db_update
                     .list_team_releases
                     .append(list_team_releases_table::parse_table_update(table_update)?),
+                "node_text" => db_update
+                    .node_text
+                    .append(node_text_table::parse_table_update(table_update)?),
                 "open_conversation" => db_update
                     .open_conversation
                     .append(open_conversation_table::parse_table_update(table_update)?),
-                "passage_text" => db_update
-                    .passage_text
-                    .append(passage_text_table::parse_table_update(table_update)?),
                 "released_conversation" => db_update.released_conversation.append(
                     released_conversation_table::parse_table_update(table_update)?,
                 ),
@@ -830,8 +826,6 @@ impl __sdk::DbUpdate for DbUpdate {
     ) -> AppliedDiff<'_> {
         let mut diff = AppliedDiff::default();
 
-        diff.conversation_checks =
-            cache.apply_diff_to_table::<Check>("conversation_checks", &self.conversation_checks);
         diff.conversation_content = cache.apply_diff_to_table::<ConversationContent>(
             "conversation_content",
             &self.conversation_content,
@@ -840,19 +834,15 @@ impl __sdk::DbUpdate for DbUpdate {
             "conversation_editors",
             &self.conversation_editors,
         );
-        diff.conversation_passage_alternates = cache.apply_diff_to_table::<PassageAlternate>(
-            "conversation_passage_alternates",
-            &self.conversation_passage_alternates,
-        );
-        diff.conversation_passage_options = cache.apply_diff_to_table::<PassageOption>(
-            "conversation_passage_options",
-            &self.conversation_passage_options,
-        );
-        diff.conversation_passages = cache
-            .apply_diff_to_table::<Passage>("conversation_passages", &self.conversation_passages);
+        diff.conversation_nodes =
+            cache.apply_diff_to_table::<Node>("conversation_nodes", &self.conversation_nodes);
         diff.conversation_presence = cache.apply_diff_to_table::<ConversationPresence>(
             "conversation_presence",
             &self.conversation_presence,
+        );
+        diff.conversation_response_options = cache.apply_diff_to_table::<ResponseOption>(
+            "conversation_response_options",
+            &self.conversation_response_options,
         );
         diff.conversation_state_variables = cache.apply_diff_to_table::<StateVariable>(
             "conversation_state_variables",
@@ -891,10 +881,9 @@ impl __sdk::DbUpdate for DbUpdate {
             cache.apply_diff_to_table::<MyTeam>("list_my_teams", &self.list_my_teams);
         diff.list_team_releases = cache
             .apply_diff_to_table::<MyTeamRelease>("list_team_releases", &self.list_team_releases);
+        diff.node_text = cache.apply_diff_to_table::<NodeText>("node_text", &self.node_text);
         diff.open_conversation = cache
             .apply_diff_to_table::<MyConversation>("open_conversation", &self.open_conversation);
-        diff.passage_text =
-            cache.apply_diff_to_table::<PassageText>("passage_text", &self.passage_text);
         diff.released_conversation = cache.apply_diff_to_table::<ConversationContent>(
             "released_conversation",
             &self.released_conversation,
@@ -910,26 +899,20 @@ impl __sdk::DbUpdate for DbUpdate {
         let mut db_update = DbUpdate::default();
         for table_rows in raw.tables {
             match &table_rows.table[..] {
-                "conversation_checks" => db_update
-                    .conversation_checks
-                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_content" => db_update
                     .conversation_content
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_editors" => db_update
                     .conversation_editors
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
-                "conversation_passage_alternates" => db_update
-                    .conversation_passage_alternates
-                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
-                "conversation_passage_options" => db_update
-                    .conversation_passage_options
-                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
-                "conversation_passages" => db_update
-                    .conversation_passages
+                "conversation_nodes" => db_update
+                    .conversation_nodes
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_presence" => db_update
                     .conversation_presence
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "conversation_response_options" => db_update
+                    .conversation_response_options
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "conversation_state_variables" => db_update
                     .conversation_state_variables
@@ -967,11 +950,11 @@ impl __sdk::DbUpdate for DbUpdate {
                 "list_team_releases" => db_update
                     .list_team_releases
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
+                "node_text" => db_update
+                    .node_text
+                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "open_conversation" => db_update
                     .open_conversation
-                    .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
-                "passage_text" => db_update
-                    .passage_text
                     .append(__sdk::parse_row_list_as_inserts(table_rows.rows)?),
                 "released_conversation" => db_update
                     .released_conversation
@@ -992,26 +975,20 @@ impl __sdk::DbUpdate for DbUpdate {
         let mut db_update = DbUpdate::default();
         for table_rows in raw.tables {
             match &table_rows.table[..] {
-                "conversation_checks" => db_update
-                    .conversation_checks
-                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "conversation_content" => db_update
                     .conversation_content
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "conversation_editors" => db_update
                     .conversation_editors
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
-                "conversation_passage_alternates" => db_update
-                    .conversation_passage_alternates
-                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
-                "conversation_passage_options" => db_update
-                    .conversation_passage_options
-                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
-                "conversation_passages" => db_update
-                    .conversation_passages
+                "conversation_nodes" => db_update
+                    .conversation_nodes
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "conversation_presence" => db_update
                     .conversation_presence
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "conversation_response_options" => db_update
+                    .conversation_response_options
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "conversation_state_variables" => db_update
                     .conversation_state_variables
@@ -1049,11 +1026,11 @@ impl __sdk::DbUpdate for DbUpdate {
                 "list_team_releases" => db_update
                     .list_team_releases
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
+                "node_text" => db_update
+                    .node_text
+                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "open_conversation" => db_update
                     .open_conversation
-                    .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
-                "passage_text" => db_update
-                    .passage_text
                     .append(__sdk::parse_row_list_as_deletes(table_rows.rows)?),
                 "released_conversation" => db_update
                     .released_conversation
@@ -1076,13 +1053,11 @@ impl __sdk::DbUpdate for DbUpdate {
 #[allow(non_snake_case)]
 #[doc(hidden)]
 pub struct AppliedDiff<'r> {
-    conversation_checks: __sdk::TableAppliedDiff<'r, Check>,
     conversation_content: __sdk::TableAppliedDiff<'r, ConversationContent>,
     conversation_editors: __sdk::TableAppliedDiff<'r, ConversationEditor>,
-    conversation_passage_alternates: __sdk::TableAppliedDiff<'r, PassageAlternate>,
-    conversation_passage_options: __sdk::TableAppliedDiff<'r, PassageOption>,
-    conversation_passages: __sdk::TableAppliedDiff<'r, Passage>,
+    conversation_nodes: __sdk::TableAppliedDiff<'r, Node>,
     conversation_presence: __sdk::TableAppliedDiff<'r, ConversationPresence>,
+    conversation_response_options: __sdk::TableAppliedDiff<'r, ResponseOption>,
     conversation_state_variables: __sdk::TableAppliedDiff<'r, StateVariable>,
     conversation_voices: __sdk::TableAppliedDiff<'r, ConversationVoice>,
     game_state_variables: __sdk::TableAppliedDiff<'r, StateVariable>,
@@ -1095,8 +1070,8 @@ pub struct AppliedDiff<'r> {
     list_my_team_members: __sdk::TableAppliedDiff<'r, MyTeamMember>,
     list_my_teams: __sdk::TableAppliedDiff<'r, MyTeam>,
     list_team_releases: __sdk::TableAppliedDiff<'r, MyTeamRelease>,
+    node_text: __sdk::TableAppliedDiff<'r, NodeText>,
     open_conversation: __sdk::TableAppliedDiff<'r, MyConversation>,
-    passage_text: __sdk::TableAppliedDiff<'r, PassageText>,
     released_conversation: __sdk::TableAppliedDiff<'r, ConversationContent>,
     released_definitions: __sdk::TableAppliedDiff<'r, ReleasedDefinitions>,
     __unused: std::marker::PhantomData<&'r ()>,
@@ -1112,11 +1087,6 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
         event: &EventContext,
         callbacks: &mut __sdk::DbCallbacks<RemoteModule>,
     ) {
-        callbacks.invoke_table_row_callbacks::<Check>(
-            "conversation_checks",
-            &self.conversation_checks,
-            event,
-        );
         callbacks.invoke_table_row_callbacks::<ConversationContent>(
             "conversation_content",
             &self.conversation_content,
@@ -1127,24 +1097,19 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
             &self.conversation_editors,
             event,
         );
-        callbacks.invoke_table_row_callbacks::<PassageAlternate>(
-            "conversation_passage_alternates",
-            &self.conversation_passage_alternates,
-            event,
-        );
-        callbacks.invoke_table_row_callbacks::<PassageOption>(
-            "conversation_passage_options",
-            &self.conversation_passage_options,
-            event,
-        );
-        callbacks.invoke_table_row_callbacks::<Passage>(
-            "conversation_passages",
-            &self.conversation_passages,
+        callbacks.invoke_table_row_callbacks::<Node>(
+            "conversation_nodes",
+            &self.conversation_nodes,
             event,
         );
         callbacks.invoke_table_row_callbacks::<ConversationPresence>(
             "conversation_presence",
             &self.conversation_presence,
+            event,
+        );
+        callbacks.invoke_table_row_callbacks::<ResponseOption>(
+            "conversation_response_options",
+            &self.conversation_response_options,
             event,
         );
         callbacks.invoke_table_row_callbacks::<StateVariable>(
@@ -1195,14 +1160,10 @@ impl<'r> __sdk::AppliedDiff<'r> for AppliedDiff<'r> {
             &self.list_team_releases,
             event,
         );
+        callbacks.invoke_table_row_callbacks::<NodeText>("node_text", &self.node_text, event);
         callbacks.invoke_table_row_callbacks::<MyConversation>(
             "open_conversation",
             &self.open_conversation,
-            event,
-        );
-        callbacks.invoke_table_row_callbacks::<PassageText>(
-            "passage_text",
-            &self.passage_text,
             event,
         );
         callbacks.invoke_table_row_callbacks::<ConversationContent>(
@@ -1939,13 +1900,11 @@ impl __sdk::SpacetimeModule for RemoteModule {
     type QueryBuilder = __sdk::QueryBuilder;
 
     fn register_tables(client_cache: &mut __sdk::ClientCache<Self>) {
-        conversation_checks_table::register_table(client_cache);
         conversation_content_table::register_table(client_cache);
         conversation_editors_table::register_table(client_cache);
-        conversation_passage_alternates_table::register_table(client_cache);
-        conversation_passage_options_table::register_table(client_cache);
-        conversation_passages_table::register_table(client_cache);
+        conversation_nodes_table::register_table(client_cache);
         conversation_presence_table::register_table(client_cache);
+        conversation_response_options_table::register_table(client_cache);
         conversation_state_variables_table::register_table(client_cache);
         conversation_voices_table::register_table(client_cache);
         game_state_variables_table::register_table(client_cache);
@@ -1958,8 +1917,8 @@ impl __sdk::SpacetimeModule for RemoteModule {
         list_my_team_members_table::register_table(client_cache);
         list_my_teams_table::register_table(client_cache);
         list_team_releases_table::register_table(client_cache);
+        node_text_table::register_table(client_cache);
         open_conversation_table::register_table(client_cache);
-        passage_text_table::register_table(client_cache);
         released_conversation_table::register_table(client_cache);
         released_definitions_table::register_table(client_cache);
     }

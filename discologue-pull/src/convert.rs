@@ -1,11 +1,11 @@
 //! From how the server stores dialogue to how files hold it. The editor has the same in
 //! `discologue-editor/src/backend/dialogue.ts`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use discologue_rules::{
-    Alternate, Check, CompareOp, Condition, Conversation, Kind, LatestResult, Logic, Mutation, Opening, Outcome, Passage, ResponseOption, Scope,
-    Signal, SignalField, StateVariable, Value, Voice,
+    AfterLast, Branch, Case, Check, CompareOp, Condition, Content, Conversation, Effect, Kind, LatestResult, Logic, Mutation, Node, Options,
+    Passage, ResponseOption, Scope, Sequence, Signal, SignalField, StateVariable, Target, Turn, Value, Voice,
 };
 
 use crate::spacetime_bindings as stored;
@@ -77,80 +77,152 @@ pub fn voice(row: stored::ConversationVoice, portrait: Option<String>) -> Voice 
 }
 
 /// What was stored is already in the order it goes in the file, which stays the same, so that only what
-/// writers changed shows up as changed.
+/// writers changed shows up as changed. Stacks and portals are only for writing, so games get what's in
+/// them and what they lead to.
 pub fn conversation(content: stored::ConversationContent, identifier: String) -> Conversation {
     let row = content.conversation;
-    // By the Passage, and by the Response Option when it isn't the Passage's own.
-    let mut checks: HashMap<_, _> =
-        content.checks.into_iter().map(|check| ((check.passage_id, check.passage_option_id), check)).collect();
-    let mut options: HashMap<u64, Vec<ResponseOption>> = HashMap::new();
-    for row in content.options {
-        let check = checks.remove(&(row.passage_id, Some(row.passage_option_id)));
-        options.entry(row.passage_id).or_default().push(option(row, check));
-    }
-    let passages = content.passages.into_iter().map(|row| Passage {
-        id: row.passage_id.to_string(),
-        title: row.title,
-        voice_id: row.voice_id.map(|id| id.to_string()),
-        text: row.text,
-        alternates: row.alternates.unwrap_or_default().into_iter().map(alternate).collect(),
-        options: options.remove(&row.passage_id).unwrap_or_default(),
-        check: checks.remove(&(row.passage_id, None)).map(check),
-        target_id: row.target_passage_id.map(|id| id.to_string()),
-    });
+    let ways = Ways::of(&content.nodes);
     Conversation {
         id: row.conversation_id.to_string(),
         title: row.name,
         identifier,
-        start_node_id: row.entry_point.to_string(),
-        openings: row.openings.unwrap_or_default().into_iter().map(opening).collect(),
+        start: ways.entry(row.start),
         voices: vec![],
-        passages: passages.collect(),
+        nodes: content.nodes.into_iter().filter_map(|each| node(each, &ways)).collect(),
         state_variables: content.state_variables.into_iter().map(|each| own_variable(each, row.conversation_id)).collect(),
     }
 }
 
-fn opening(row: stored::Opening) -> Opening {
-    Opening { id: row.id, condition: row.condition.map(condition), target_id: row.target_passage_id.map(|id| id.to_string()) }
+/// Where links lead without Stacks and portals.
+struct Ways {
+    /// What's in a Node's place, if it's there.
+    places: HashMap<u64, Way>,
+    /// What comes after something in a Stack.
+    after: HashMap<u64, Option<u64>>,
 }
 
-fn alternate(row: stored::AlternateCopy) -> Alternate {
-    Alternate { id: row.passage_alternate_id.to_string(), text: row.text, condition: row.condition.map(condition) }
+#[derive(Clone, Copy)]
+enum Way {
+    /// It's played itself.
+    Here,
+    /// It only leads on.
+    On(Option<u64>),
 }
 
-fn option(row: stored::PassageOptionCopy, check: Option<stored::CheckCopy>) -> ResponseOption {
-    ResponseOption {
-        id: row.passage_option_id.to_string(),
-        text: row.text,
-        target_id: row.target_passage_id.map(|id| id.to_string()),
-        condition: row.condition.map(condition),
-        hide_when_unmet: row.hide_when_unmet,
-        mutations: row.mutations.into_iter().map(mutation).collect(),
-        signals: row.signals.into_iter().map(signal).collect(),
-        tone_tag: row.tone_tag.unwrap_or_default(),
-        check: check.map(self::check),
+impl Ways {
+    fn of(nodes: &[stored::NodeCopy]) -> Self {
+        let stacks: HashMap<_, _> = nodes
+            .iter()
+            .filter_map(|node| match &node.content {
+                stored::NodeContent::Stack(stack) => Some((node.node_id, stack.next)),
+                _ => None,
+            })
+            .collect();
+        let mut items: BTreeMap<u64, Vec<(f64, u64)>> = BTreeMap::new();
+        for node in nodes {
+            if let Some(within) = &node.within {
+                items.entry(within.stack_id).or_default().push((within.place, node.node_id));
+            }
+        }
+        let (mut after, mut first) = (HashMap::new(), HashMap::new());
+        for (stack, mut items) in items {
+            // What's in a deleted Stack is gone with it.
+            let Some(next) = stacks.get(&stack) else { continue };
+            items.sort_by(|(one, a), (other, b)| one.total_cmp(other).then(a.cmp(b)));
+            first.insert(stack, items[0].1);
+            for (index, (_, id)) in items.iter().enumerate() {
+                after.insert(*id, items.get(index + 1).map(|(_, id)| *id).or(*next));
+            }
+        }
+        let places = nodes.iter().filter_map(|node| {
+            let way = match &node.content {
+                _ if node.within.is_some() => match after.contains_key(&node.node_id) {
+                    true => Way::Here,
+                    false => return None,
+                },
+                stored::NodeContent::Stack(stack) => Way::On(first.get(&node.node_id).copied().or(stack.next)),
+                stored::NodeContent::Portal(portal) => Way::On(Some(portal.exit_id)),
+                stored::NodeContent::Exit(exit) => Way::On(exit.next),
+                _ => Way::Here,
+            };
+            Some((node.node_id, way))
+        });
+        Ways { places: places.collect(), after }
+    }
+
+    /// What a link to this leads to. One to something deleted ends the Conversation, as do portals that only
+    /// lead to each other.
+    fn entry(&self, target: Option<u64>) -> Target {
+        let (mut at, mut seen) = (target?, HashSet::new());
+        loop {
+            match self.places.get(&at)? {
+                Way::Here => return Some(at.to_string()),
+                Way::On(next) if seen.insert(at) => at = (*next)?,
+                Way::On(_) => return None,
+            }
+        }
+    }
+
+    /// What comes after this Passage or Effect, which has its own link only while it isn't in a Stack.
+    fn next(&self, id: u64, own: Option<u64>) -> Target {
+        self.entry(self.after.get(&id).copied().unwrap_or(own))
     }
 }
 
-fn check(row: stored::CheckCopy) -> Check {
-    let outcome = |mutations: Vec<stored::StateMutation>, signals: Vec<stored::Signal>| Outcome {
-        mutations: mutations.into_iter().map(mutation).collect(),
-        signals: signals.into_iter().map(signal).collect(),
+/// None for what's only for writing, or gone with its Stack.
+fn node(row: stored::NodeCopy, ways: &Ways) -> Option<Node> {
+    let id = row.node_id;
+    if !matches!(ways.places.get(&id)?, Way::Here) {
+        return None;
+    }
+    let content = match row.content {
+        stored::NodeContent::Passage(passage) => Content::Passage(Passage {
+            voice_id: passage.voice_id.map(|id| id.to_string()),
+            text: row.text,
+            next: ways.next(id, passage.next),
+        }),
+        stored::NodeContent::Options => Content::Options(Options { options: row.options.into_iter().map(|each| option(each, ways)).collect() }),
+        stored::NodeContent::Check(check) => Content::Check(Check {
+            code: check.code,
+            once_only: check.once_only,
+            voice_id: check.voice_id.map(|id| id.to_string()),
+            difficulty: check.difficulty,
+            success: ways.entry(check.success),
+            failure: ways.entry(check.failure),
+        }),
+        stored::NodeContent::Branch(branch) => {
+            let case = |case: stored::BranchCase| Case {
+                id: case.id.to_string(),
+                condition: case.condition.map(condition),
+                next: ways.entry(case.next),
+            };
+            Content::Branch(Branch { cases: branch.cases.into_iter().map(case).collect(), otherwise: ways.entry(branch.otherwise) })
+        }
+        stored::NodeContent::Sequence(sequence) => Content::Sequence(Sequence {
+            turns: sequence.turns.into_iter().map(|turn| Turn { id: turn.id.to_string(), next: ways.entry(turn.next) }).collect(),
+            after: match sequence.after_last {
+                stored::AfterLast::Stay => AfterLast::Stay,
+                stored::AfterLast::Loop => AfterLast::Loop,
+            },
+        }),
+        stored::NodeContent::Effect(effect) => Content::Effect(Effect {
+            mutations: effect.mutations.into_iter().map(mutation).collect(),
+            signals: effect.signals.into_iter().map(signal).collect(),
+            next: ways.next(id, effect.next),
+        }),
+        stored::NodeContent::Stack(_) | stored::NodeContent::Portal(_) | stored::NodeContent::Exit(_) => return None,
     };
-    Check {
-        id: row.check_id.to_string(),
-        name: row.name,
-        voice_id: row.voice_id.map(|id| id.to_string()),
-        difficulty: row.difficulty,
-        passive: row.passive,
-        once_only: row.once_only,
-        success: outcome(row.success_mutations, row.success_signals),
-        failure: outcome(row.failure_mutations, row.failure_signals),
-        failure_target_id: match row.failure_target {
-            stored::FailureTarget::Passage(id) => Some(id.to_string()),
-            stored::FailureTarget::End | stored::FailureTarget::Unchosen => None,
-        },
-        success_target_id: row.success_target.map(|id| id.to_string()),
+    Some(Node { id: id.to_string(), name: row.name, content })
+}
+
+fn option(row: stored::ResponseOptionCopy, ways: &Ways) -> ResponseOption {
+    ResponseOption {
+        id: row.response_option_id.to_string(),
+        text: row.text,
+        condition: row.condition.map(condition),
+        hide_when_unmet: row.hide_when_unmet,
+        tone_tag: row.tone_tag.unwrap_or_default(),
+        next: ways.entry(row.next),
     }
 }
 
@@ -297,5 +369,97 @@ mod tests {
         ] {
             assert_eq!(read(parts), UNREADABLE);
         }
+    }
+
+    fn stored_node(node_id: u64, content: stored::NodeContent) -> stored::NodeCopy {
+        stored::NodeCopy {
+            node_copy_id: node_id,
+            conversation_copy_id: 1,
+            node_id,
+            name: String::new(),
+            position: stored::Position { x: 0.0, y: 0.0 },
+            within: None,
+            content,
+            options: vec![],
+            text: String::new(),
+            damaged: false,
+            created_at: spacetimedb_sdk::Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    fn passage(id: u64, next: Option<u64>) -> stored::NodeCopy {
+        stored_node(id, stored::NodeContent::Passage(stored::PassageNode { voice_id: None, next }))
+    }
+
+    fn stack(id: u64, next: Option<u64>) -> stored::NodeCopy {
+        stored_node(id, stored::NodeContent::Stack(stored::StackNode { next }))
+    }
+
+    fn portal(id: u64, exit_id: u64) -> stored::NodeCopy {
+        stored_node(id, stored::NodeContent::Portal(stored::PortalNode { exit_id }))
+    }
+
+    fn exit(id: u64, next: Option<u64>) -> stored::NodeCopy {
+        stored_node(id, stored::NodeContent::Exit(stored::ExitNode { color: 0, next }))
+    }
+
+    fn within(stack_id: u64, place: f64, node: stored::NodeCopy) -> stored::NodeCopy {
+        stored::NodeCopy { within: Some(stored::StackPlace { stack_id, place }), ..node }
+    }
+
+    /// The start, and every Passage with what comes after it.
+    fn played(start: u64, nodes: Vec<stored::NodeCopy>) -> String {
+        let conversation = conversation(
+            stored::ConversationContent {
+                conversation: stored::ConversationCopy {
+                    conversation_copy_id: 1,
+                    conversation_id: 1,
+                    team_id: 1,
+                    name: "Pier".to_string(),
+                    identifier: "pier".to_string(),
+                    start: Some(start),
+                    start_position: stored::Position { x: 0.0, y: 0.0 },
+                    changed_at: spacetimedb_sdk::Timestamp::UNIX_EPOCH,
+                },
+                nodes,
+                state_variables: vec![],
+            },
+            "pier".to_string(),
+        );
+        let or_end = |target: &Target| target.clone().unwrap_or_else(|| "end".to_string());
+        let mut links = vec![or_end(&conversation.start)];
+        for node in &conversation.nodes {
+            let Content::Passage(passage) = &node.content else { panic!("only Passages are left") };
+            links.push(format!("{}>{}", node.id, or_end(&passage.next)));
+        }
+        links.join(" ")
+    }
+
+    #[test]
+    fn plays_what_is_in_a_stack_in_order() {
+        // By their places, whatever else they were linked to before.
+        let items = || vec![within(5, 2.0, passage(1, Some(2))), within(5, 1.0, passage(2, None)), within(5, 1.5, passage(3, Some(9)))];
+        let with = |more: Vec<stored::NodeCopy>| items().into_iter().chain(more).collect::<Vec<_>>();
+        assert_eq!(played(5, with(vec![stack(5, Some(4)), passage(4, Some(5))])), "2 1>4 2>3 3>1 4>2");
+        // All of them are gone with a deleted Stack.
+        assert_eq!(played(4, with(vec![passage(4, Some(5)), passage(6, Some(3))])), "4 4>end 6>end");
+        // An empty one leads on.
+        assert_eq!(played(5, vec![stack(5, Some(6)), stack(6, Some(4)), passage(4, None)]), "4 4>end");
+    }
+
+    #[test]
+    fn goes_through_portals() {
+        assert_eq!(played(1, vec![passage(1, Some(2)), portal(2, 3), exit(3, Some(4)), passage(4, None)]), "1 1>4 4>end");
+        // From one to another, and into a Stack.
+        let nodes = vec![passage(1, Some(2)), portal(2, 3), exit(3, Some(4)), portal(4, 5), exit(5, Some(6)), stack(6, Some(2)), within(6, 0.0, passage(7, None))];
+        assert_eq!(played(2, nodes), "7 1>7 7>7");
+        // Without an exit, and around in circles.
+        assert_eq!(played(1, vec![passage(1, Some(2)), portal(2, 3)]), "1 1>end");
+        assert_eq!(played(1, vec![passage(1, Some(2)), portal(2, 3), exit(3, Some(2))]), "1 1>end");
+    }
+
+    #[test]
+    fn ends_at_what_was_deleted() {
+        assert_eq!(played(9, vec![passage(1, Some(8)), passage(2, Some(1))]), "end 1>end 2>1");
     }
 }

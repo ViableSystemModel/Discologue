@@ -5,8 +5,6 @@
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
 use super::condition_type::Condition;
-use super::signal_type::Signal;
-use super::state_mutation_type::StateMutation;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
@@ -19,15 +17,11 @@ pub enum ResponseOptionChange {
 
     Place(f64),
 
-    Target(Option<u64>),
+    Next(Option<u64>),
 
     ToneTag(Option<String>),
 
     Condition(Option<Condition>),
-
-    Mutations(Vec<StateMutation>),
-
-    Signals(Vec<Signal>),
 
     Text(Vec<u8>),
 

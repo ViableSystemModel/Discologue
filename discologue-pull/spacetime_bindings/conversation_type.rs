@@ -4,7 +4,6 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::opening_type::Opening;
 use super::position_type::Position;
 use super::user_edit_event_type::UserEditEvent;
 
@@ -15,13 +14,12 @@ pub struct Conversation {
     pub team_id: u64,
     pub name: String,
     pub identifier: String,
-    pub entry_point: u64,
+    pub start: Option<u64>,
+    pub start_position: Position,
     pub created: UserEditEvent,
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
     pub identified: Option<UserEditEvent>,
-    pub openings: Option<Vec<Opening>>,
-    pub start_position: Option<Position>,
 }
 
 impl __sdk::InModule for Conversation {
@@ -36,13 +34,12 @@ pub struct ConversationCols {
     pub team_id: __sdk::__query_builder::Col<Conversation, u64>,
     pub name: __sdk::__query_builder::Col<Conversation, String>,
     pub identifier: __sdk::__query_builder::Col<Conversation, String>,
-    pub entry_point: __sdk::__query_builder::Col<Conversation, u64>,
+    pub start: __sdk::__query_builder::Col<Conversation, Option<u64>>,
+    pub start_position: __sdk::__query_builder::Col<Conversation, Position>,
     pub created: __sdk::__query_builder::Col<Conversation, UserEditEvent>,
     pub updated: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
     pub identified: __sdk::__query_builder::Col<Conversation, Option<UserEditEvent>>,
-    pub openings: __sdk::__query_builder::Col<Conversation, Option<Vec<Opening>>>,
-    pub start_position: __sdk::__query_builder::Col<Conversation, Option<Position>>,
 }
 
 impl __sdk::__query_builder::HasCols for Conversation {
@@ -53,13 +50,12 @@ impl __sdk::__query_builder::HasCols for Conversation {
             team_id: __sdk::__query_builder::Col::new(table_name, "team_id"),
             name: __sdk::__query_builder::Col::new(table_name, "name"),
             identifier: __sdk::__query_builder::Col::new(table_name, "identifier"),
-            entry_point: __sdk::__query_builder::Col::new(table_name, "entry_point"),
+            start: __sdk::__query_builder::Col::new(table_name, "start"),
+            start_position: __sdk::__query_builder::Col::new(table_name, "start_position"),
             created: __sdk::__query_builder::Col::new(table_name, "created"),
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
             deleted: __sdk::__query_builder::Col::new(table_name, "deleted"),
             identified: __sdk::__query_builder::Col::new(table_name, "identified"),
-            openings: __sdk::__query_builder::Col::new(table_name, "openings"),
-            start_position: __sdk::__query_builder::Col::new(table_name, "start_position"),
         }
     }
 }
@@ -69,7 +65,6 @@ impl __sdk::__query_builder::HasCols for Conversation {
 /// Provides typed access to indexed columns for query building.
 pub struct ConversationIxCols {
     pub conversation_id: __sdk::__query_builder::IxCol<Conversation, u64>,
-    pub entry_point: __sdk::__query_builder::IxCol<Conversation, u64>,
     pub team_id: __sdk::__query_builder::IxCol<Conversation, u64>,
 }
 
@@ -78,7 +73,6 @@ impl __sdk::__query_builder::HasIxCols for Conversation {
     fn ix_cols(table_name: &'static str) -> Self::IxCols {
         ConversationIxCols {
             conversation_id: __sdk::__query_builder::IxCol::new(table_name, "conversation_id"),
-            entry_point: __sdk::__query_builder::IxCol::new(table_name, "entry_point"),
             team_id: __sdk::__query_builder::IxCol::new(table_name, "team_id"),
         }
     }

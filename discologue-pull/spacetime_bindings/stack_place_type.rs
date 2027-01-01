@@ -4,15 +4,13 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::alternate_change_type::AlternateChange;
-
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub struct AlternateEdit {
-    pub passage_alternate_id: u64,
-    pub change: AlternateChange,
+pub struct StackPlace {
+    pub stack_id: u64,
+    pub place: f64,
 }
 
-impl __sdk::InModule for AlternateEdit {
+impl __sdk::InModule for StackPlace {
     type Module = super::RemoteModule;
 }

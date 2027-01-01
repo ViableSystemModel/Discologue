@@ -4,16 +4,15 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::condition_type::Condition;
+use super::outlet_type::Outlet;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub struct Opening {
-    pub id: String,
-    pub condition: Option<Condition>,
-    pub target_passage_id: Option<u64>,
+pub struct NodeLink {
+    pub outlet: Outlet,
+    pub target: Option<u64>,
 }
 
-impl __sdk::InModule for Opening {
+impl __sdk::InModule for NodeLink {
     type Module = super::RemoteModule;
 }

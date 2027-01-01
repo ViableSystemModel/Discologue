@@ -538,7 +538,6 @@ fn a_revoked_invite_lets_nobody_in() {
 
 // ---- Editing ----
 
-
 #[test]
 fn every_kind_of_edit_is_kept() {
     let (world, scene) = World::new();
@@ -584,7 +583,9 @@ fn every_kind_of_edit_is_kept() {
         node(effect, NodeChange::Within(Some(StackPlace { stack_id: stack, place: 2.0 }))),
         new(stack, NodeContent::Stack(StackNode { next: None })),
         link(stack, Outlet::Next, Some(portal)),
-        new(portal, NodeContent::Portal(PortalNode { exit_id: exit })),
+        new(portal, NodeContent::Portal(PortalNode { exit_id: 707 })),
+        new(707, NodeContent::Exit(ExitNode { color: 4, next: None })),
+        node(portal, NodeChange::Exit(exit)),
         new(exit, NodeContent::Exit(ExitNode { color: 3, next: None })),
         link(exit, Outlet::Next, Some(OPTIONS)),
         new(SECOND, empty_passage()),
@@ -613,7 +614,7 @@ fn every_kind_of_edit_is_kept() {
         let conversation = world.open(OLA, scene.conversation).unwrap();
         assert_eq!((conversation.name.as_str(), conversation.start), ("Pier ", Some(SECOND)));
         assert_eq!(conversation.start_position, Position { x: -3.0, y: 4.5 });
-        assert_eq!(conversation_nodes(&world.view(OLA), scene.conversation).len(), 10);
+        assert_eq!(conversation_nodes(&world.view(OLA), scene.conversation).len(), 11);
 
         let content = |id| world.node(&scene, id).content;
         assert_eq!(content(branch), NodeContent::Branch(BranchNode {

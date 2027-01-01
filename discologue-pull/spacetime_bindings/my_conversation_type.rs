@@ -5,7 +5,6 @@
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
 use super::access_type::Access;
-use super::opening_type::Opening;
 use super::position_type::Position;
 use super::shared_team_type::SharedTeam;
 
@@ -17,9 +16,8 @@ pub struct MyConversation {
     pub team_id: u64,
     pub name: String,
     pub identifier: String,
-    pub entry_point: u64,
-    pub openings: Vec<Opening>,
-    pub start_position: Option<Position>,
+    pub start: Option<u64>,
+    pub start_position: Position,
     pub user_id: u64,
     pub access: Access,
     pub game_access: Access,
@@ -40,9 +38,8 @@ pub struct MyConversationCols {
     pub team_id: __sdk::__query_builder::Col<MyConversation, u64>,
     pub name: __sdk::__query_builder::Col<MyConversation, String>,
     pub identifier: __sdk::__query_builder::Col<MyConversation, String>,
-    pub entry_point: __sdk::__query_builder::Col<MyConversation, u64>,
-    pub openings: __sdk::__query_builder::Col<MyConversation, Vec<Opening>>,
-    pub start_position: __sdk::__query_builder::Col<MyConversation, Option<Position>>,
+    pub start: __sdk::__query_builder::Col<MyConversation, Option<u64>>,
+    pub start_position: __sdk::__query_builder::Col<MyConversation, Position>,
     pub user_id: __sdk::__query_builder::Col<MyConversation, u64>,
     pub access: __sdk::__query_builder::Col<MyConversation, Access>,
     pub game_access: __sdk::__query_builder::Col<MyConversation, Access>,
@@ -59,8 +56,7 @@ impl __sdk::__query_builder::HasCols for MyConversation {
             team_id: __sdk::__query_builder::Col::new(table_name, "team_id"),
             name: __sdk::__query_builder::Col::new(table_name, "name"),
             identifier: __sdk::__query_builder::Col::new(table_name, "identifier"),
-            entry_point: __sdk::__query_builder::Col::new(table_name, "entry_point"),
-            openings: __sdk::__query_builder::Col::new(table_name, "openings"),
+            start: __sdk::__query_builder::Col::new(table_name, "start"),
             start_position: __sdk::__query_builder::Col::new(table_name, "start_position"),
             user_id: __sdk::__query_builder::Col::new(table_name, "user_id"),
             access: __sdk::__query_builder::Col::new(table_name, "access"),

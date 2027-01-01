@@ -4,28 +4,18 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
+use super::node_content_type::NodeContent;
 use super::position_type::Position;
+use super::stack_place_type::StackPlace;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
-pub enum PassageChange {
-    Create,
-
-    Delete,
-
-    Restore,
-
-    Title(String),
-
-    Voice(Option<u64>),
-
-    Position(Position),
-
-    Text(Vec<u8>),
-
-    Target(Option<u64>),
+pub struct NewNode {
+    pub position: Position,
+    pub within: Option<StackPlace>,
+    pub content: NodeContent,
 }
 
-impl __sdk::InModule for PassageChange {
+impl __sdk::InModule for NewNode {
     type Module = super::RemoteModule;
 }
