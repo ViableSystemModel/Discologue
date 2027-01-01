@@ -63,6 +63,13 @@ it("begins with a Check where there are no State Variables", () => {
   expect(rules()).toEqual([1, 2].map(() => ({ kind: "check", checkId: "1", result: "succeeded" })));
 });
 
+it("says on hover why there is no Condition to add without a State Variable or a Check", () => {
+  show({ variables: new Map(), checks: new Map() });
+  const button = [...document.querySelectorAll("button")].find((each) => each.textContent!.trim() === "+ if")!;
+  expect(button.disabled).toBe(true);
+  expect(button.title).toBe("Needs a State Variable or a Check first, as a Condition compares one of them");
+});
+
 it("still shows a deleted Check, which can't be picked again", () => {
   show({ variables, checks });
   setCondition({ kind: "check", checkId: "3", result: "failed" });

@@ -384,6 +384,11 @@ export function ConditionBuilder(props: ConditionBuilderProps) {
               type="button"
               class="font-mono text-sm text-violet-400 hover:underline disabled:opacity-40"
               disabled={!canCompare()}
+              title={
+                canCompare()
+                  ? "Add a Condition that compares a State Variable or the result of a Check"
+                  : "Needs a State Variable or a Check first, as a Condition compares one of them"
+              }
               onClick={enableCondition}
             >
               + if
