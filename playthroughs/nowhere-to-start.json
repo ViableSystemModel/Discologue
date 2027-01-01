@@ -1,0 +1,104 @@
+{
+  "scene": {
+    "schemaVersion": 9,
+    "id": "nowhere-to-start",
+    "title": "Nowhere to start",
+    "identifier": "nowhere_to_start",
+    "start": null,
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "passage",
+        "id": "alone",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is alone.",
+        "next": null
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "ends at once",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "ended",
+            "passage": null
+          }
+        },
+        {
+          "do": "startAgain",
+          "expect": {
+            "standing": "ended"
+          }
+        },
+        {
+          "do": "startAt",
+          "node": "alone",
+          "expect": {
+            "standing": "ended",
+            "passage": "alone"
+          }
+        }
+      ]
+    }
+  ]
+}

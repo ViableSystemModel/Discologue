@@ -68,13 +68,11 @@ import UpdateVoiceReducer from "./update_voice_reducer";
 import * as PreviewTeamReleaseProcedure from "./preview_team_release_procedure";
 
 // Import all table schema definitions
-import ConversationChecksRow from "./conversation_checks_table";
 import ConversationContentRow from "./conversation_content_table";
 import ConversationEditorsRow from "./conversation_editors_table";
-import ConversationPassageAlternatesRow from "./conversation_passage_alternates_table";
-import ConversationPassageOptionsRow from "./conversation_passage_options_table";
-import ConversationPassagesRow from "./conversation_passages_table";
+import ConversationNodesRow from "./conversation_nodes_table";
 import ConversationPresenceRow from "./conversation_presence_table";
+import ConversationResponseOptionsRow from "./conversation_response_options_table";
 import ConversationStateVariablesRow from "./conversation_state_variables_table";
 import ConversationVoicesRow from "./conversation_voices_table";
 import GameStateVariablesRow from "./game_state_variables_table";
@@ -87,8 +85,8 @@ import ListMyTeamInvitesRow from "./list_my_team_invites_table";
 import ListMyTeamMembersRow from "./list_my_team_members_table";
 import ListMyTeamsRow from "./list_my_teams_table";
 import ListTeamReleasesRow from "./list_team_releases_table";
+import NodeTextRow from "./node_text_table";
 import OpenConversationRow from "./open_conversation_table";
-import PassageTextRow from "./passage_text_table";
 import ReleasedConversationRow from "./released_conversation_table";
 import ReleasedDefinitionsRow from "./released_definitions_table";
 
@@ -96,13 +94,6 @@ import ReleasedDefinitionsRow from "./released_definitions_table";
 
 /** The schema information for all tables in this module. This is defined the same was as the tables would have been defined in the server. */
 const tablesSchema = __schema({
-  conversationChecks: __table({
-    name: 'conversation_checks',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, ConversationChecksRow),
   conversationContent: __table({
     name: 'conversation_content',
     indexes: [
@@ -117,27 +108,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ConversationEditorsRow),
-  conversationPassageAlternates: __table({
-    name: 'conversation_passage_alternates',
+  conversationNodes: __table({
+    name: 'conversation_nodes',
     indexes: [
     ],
     constraints: [
     ],
-  }, ConversationPassageAlternatesRow),
-  conversationPassageOptions: __table({
-    name: 'conversation_passage_options',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, ConversationPassageOptionsRow),
-  conversationPassages: __table({
-    name: 'conversation_passages',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, ConversationPassagesRow),
+  }, ConversationNodesRow),
   conversationPresence: __table({
     name: 'conversation_presence',
     indexes: [
@@ -145,6 +122,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ConversationPresenceRow),
+  conversationResponseOptions: __table({
+    name: 'conversation_response_options',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, ConversationResponseOptionsRow),
   conversationStateVariables: __table({
     name: 'conversation_state_variables',
     indexes: [
@@ -229,6 +213,13 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, ListTeamReleasesRow),
+  nodeText: __table({
+    name: 'node_text',
+    indexes: [
+    ],
+    constraints: [
+    ],
+  }, NodeTextRow),
   openConversation: __table({
     name: 'open_conversation',
     indexes: [
@@ -236,13 +227,6 @@ const tablesSchema = __schema({
     constraints: [
     ],
   }, OpenConversationRow),
-  passageText: __table({
-    name: 'passage_text',
-    indexes: [
-    ],
-    constraints: [
-    ],
-  }, PassageTextRow),
   releasedConversation: __table({
     name: 'released_conversation',
     indexes: [
@@ -299,20 +283,16 @@ const proceduresSchema = __procedures(
 
 type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "tables"> & {
   tables: typeof tablesSchema.schemaType.tables & {
-    /** @deprecated Use `conversationChecks` instead. This alias will be removed in the next major version. */
-    readonly "conversation_checks": Omit<typeof tablesSchema.schemaType.tables["conversationChecks"], "accessorName"> & { readonly accessorName: "conversation_checks" };
     /** @deprecated Use `conversationContent` instead. This alias will be removed in the next major version. */
     readonly "conversation_content": Omit<typeof tablesSchema.schemaType.tables["conversationContent"], "accessorName"> & { readonly accessorName: "conversation_content" };
     /** @deprecated Use `conversationEditors` instead. This alias will be removed in the next major version. */
     readonly "conversation_editors": Omit<typeof tablesSchema.schemaType.tables["conversationEditors"], "accessorName"> & { readonly accessorName: "conversation_editors" };
-    /** @deprecated Use `conversationPassageAlternates` instead. This alias will be removed in the next major version. */
-    readonly "conversation_passage_alternates": Omit<typeof tablesSchema.schemaType.tables["conversationPassageAlternates"], "accessorName"> & { readonly accessorName: "conversation_passage_alternates" };
-    /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
-    readonly "conversation_passage_options": Omit<typeof tablesSchema.schemaType.tables["conversationPassageOptions"], "accessorName"> & { readonly accessorName: "conversation_passage_options" };
-    /** @deprecated Use `conversationPassages` instead. This alias will be removed in the next major version. */
-    readonly "conversation_passages": Omit<typeof tablesSchema.schemaType.tables["conversationPassages"], "accessorName"> & { readonly accessorName: "conversation_passages" };
+    /** @deprecated Use `conversationNodes` instead. This alias will be removed in the next major version. */
+    readonly "conversation_nodes": Omit<typeof tablesSchema.schemaType.tables["conversationNodes"], "accessorName"> & { readonly accessorName: "conversation_nodes" };
     /** @deprecated Use `conversationPresence` instead. This alias will be removed in the next major version. */
     readonly "conversation_presence": Omit<typeof tablesSchema.schemaType.tables["conversationPresence"], "accessorName"> & { readonly accessorName: "conversation_presence" };
+    /** @deprecated Use `conversationResponseOptions` instead. This alias will be removed in the next major version. */
+    readonly "conversation_response_options": Omit<typeof tablesSchema.schemaType.tables["conversationResponseOptions"], "accessorName"> & { readonly accessorName: "conversation_response_options" };
     /** @deprecated Use `conversationStateVariables` instead. This alias will be removed in the next major version. */
     readonly "conversation_state_variables": Omit<typeof tablesSchema.schemaType.tables["conversationStateVariables"], "accessorName"> & { readonly accessorName: "conversation_state_variables" };
     /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */
@@ -337,10 +317,10 @@ type __SchemaWithTableAccessorAliases = Omit<typeof tablesSchema.schemaType, "ta
     readonly "list_my_teams": Omit<typeof tablesSchema.schemaType.tables["listMyTeams"], "accessorName"> & { readonly accessorName: "list_my_teams" };
     /** @deprecated Use `listTeamReleases` instead. This alias will be removed in the next major version. */
     readonly "list_team_releases": Omit<typeof tablesSchema.schemaType.tables["listTeamReleases"], "accessorName"> & { readonly accessorName: "list_team_releases" };
+    /** @deprecated Use `nodeText` instead. This alias will be removed in the next major version. */
+    readonly "node_text": Omit<typeof tablesSchema.schemaType.tables["nodeText"], "accessorName"> & { readonly accessorName: "node_text" };
     /** @deprecated Use `openConversation` instead. This alias will be removed in the next major version. */
     readonly "open_conversation": Omit<typeof tablesSchema.schemaType.tables["openConversation"], "accessorName"> & { readonly accessorName: "open_conversation" };
-    /** @deprecated Use `passageText` instead. This alias will be removed in the next major version. */
-    readonly "passage_text": Omit<typeof tablesSchema.schemaType.tables["passageText"], "accessorName"> & { readonly accessorName: "passage_text" };
     /** @deprecated Use `releasedConversation` instead. This alias will be removed in the next major version. */
     readonly "released_conversation": Omit<typeof tablesSchema.schemaType.tables["releasedConversation"], "accessorName"> & { readonly accessorName: "released_conversation" };
     /** @deprecated Use `releasedDefinitions` instead. This alias will be removed in the next major version. */
@@ -354,7 +334,7 @@ const REMOTE_MODULE = {
     cliVersion: "2.19.0" as const,
   },
   tables: tablesSchema.schemaType.tables as __SchemaWithTableAccessorAliases["tables"],
-  viewsWithArgs: ["conversation_checks", "conversation_content", "conversation_editors", "conversation_passage_alternates", "conversation_passage_options", "conversation_passages", "conversation_presence", "conversation_state_variables", "conversation_voices", "game_state_variables", "game_voices", "open_conversation", "passage_text", "released_conversation", "released_definitions"],
+  viewsWithArgs: ["conversation_content", "conversation_editors", "conversation_nodes", "conversation_presence", "conversation_response_options", "conversation_state_variables", "conversation_voices", "game_state_variables", "game_voices", "node_text", "open_conversation", "released_conversation", "released_definitions"],
   reducers: reducersSchema.reducersType.reducers,
   ...proceduresSchema,
 } satisfies __RemoteModule<
@@ -364,13 +344,11 @@ const REMOTE_MODULE = {
 >;
 
 const tableAccessorAliases = {
-  "conversation_checks": "conversationChecks",
   "conversation_content": "conversationContent",
   "conversation_editors": "conversationEditors",
-  "conversation_passage_alternates": "conversationPassageAlternates",
-  "conversation_passage_options": "conversationPassageOptions",
-  "conversation_passages": "conversationPassages",
+  "conversation_nodes": "conversationNodes",
   "conversation_presence": "conversationPresence",
+  "conversation_response_options": "conversationResponseOptions",
   "conversation_state_variables": "conversationStateVariables",
   "conversation_voices": "conversationVoices",
   "game_state_variables": "gameStateVariables",
@@ -383,8 +361,8 @@ const tableAccessorAliases = {
   "list_my_team_members": "listMyTeamMembers",
   "list_my_teams": "listMyTeams",
   "list_team_releases": "listTeamReleases",
+  "node_text": "nodeText",
   "open_conversation": "openConversation",
-  "passage_text": "passageText",
   "released_conversation": "releasedConversation",
   "released_definitions": "releasedDefinitions",
 } as const;
@@ -409,20 +387,16 @@ export type DbView = __DbConnectionImpl<typeof REMOTE_MODULE>["db"];
 
 type __TablesBase = __QueryBuilder<typeof tablesSchema.schemaType>;
 export type Tables = __TablesBase & {
-  /** @deprecated Use `conversationChecks` instead. This alias will be removed in the next major version. */
-  readonly "conversation_checks": __TablesBase["conversationChecks"];
   /** @deprecated Use `conversationContent` instead. This alias will be removed in the next major version. */
   readonly "conversation_content": __TablesBase["conversationContent"];
   /** @deprecated Use `conversationEditors` instead. This alias will be removed in the next major version. */
   readonly "conversation_editors": __TablesBase["conversationEditors"];
-  /** @deprecated Use `conversationPassageAlternates` instead. This alias will be removed in the next major version. */
-  readonly "conversation_passage_alternates": __TablesBase["conversationPassageAlternates"];
-  /** @deprecated Use `conversationPassageOptions` instead. This alias will be removed in the next major version. */
-  readonly "conversation_passage_options": __TablesBase["conversationPassageOptions"];
-  /** @deprecated Use `conversationPassages` instead. This alias will be removed in the next major version. */
-  readonly "conversation_passages": __TablesBase["conversationPassages"];
+  /** @deprecated Use `conversationNodes` instead. This alias will be removed in the next major version. */
+  readonly "conversation_nodes": __TablesBase["conversationNodes"];
   /** @deprecated Use `conversationPresence` instead. This alias will be removed in the next major version. */
   readonly "conversation_presence": __TablesBase["conversationPresence"];
+  /** @deprecated Use `conversationResponseOptions` instead. This alias will be removed in the next major version. */
+  readonly "conversation_response_options": __TablesBase["conversationResponseOptions"];
   /** @deprecated Use `conversationStateVariables` instead. This alias will be removed in the next major version. */
   readonly "conversation_state_variables": __TablesBase["conversationStateVariables"];
   /** @deprecated Use `conversationVoices` instead. This alias will be removed in the next major version. */
@@ -447,10 +421,10 @@ export type Tables = __TablesBase & {
   readonly "list_my_teams": __TablesBase["listMyTeams"];
   /** @deprecated Use `listTeamReleases` instead. This alias will be removed in the next major version. */
   readonly "list_team_releases": __TablesBase["listTeamReleases"];
+  /** @deprecated Use `nodeText` instead. This alias will be removed in the next major version. */
+  readonly "node_text": __TablesBase["nodeText"];
   /** @deprecated Use `openConversation` instead. This alias will be removed in the next major version. */
   readonly "open_conversation": __TablesBase["openConversation"];
-  /** @deprecated Use `passageText` instead. This alias will be removed in the next major version. */
-  readonly "passage_text": __TablesBase["passageText"];
   /** @deprecated Use `releasedConversation` instead. This alias will be removed in the next major version. */
   readonly "released_conversation": __TablesBase["releasedConversation"];
   /** @deprecated Use `releasedDefinitions` instead. This alias will be removed in the next major version. */

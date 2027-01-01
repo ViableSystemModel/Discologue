@@ -133,8 +133,8 @@ const KEPT_BY_BROWSER = new Set([
 ]);
 /** With Ctrl, keys also reach the editor from a text field, where these are needed. */
 const FOR_TEXT = /^Mod\+([ACVX]|Shift\+V|(Shift\+)?(Backspace|Delete|Arrow\w+))$/;
-/** The keys for Passages that do what they do to text, and so may be used with a text field in focus. */
-const PASSAGE_KEYS: Partial<Record<Action, string>> = { copyPassages: "Mod+C", cutPassages: "Mod+X", pastePassages: "Mod+V" };
+/** The keys that do the same to Nodes and to text, and so may be used with a text field in focus. */
+const COPY_KEYS: Partial<Record<Action, string>> = { copySelected: "Mod+C", cutSelected: "Mod+X", pasteCopied: "Mod+V" };
 
 /** Whether an action can be given keys. Those that need a place to be pointed at can't. */
 export function takesKeys(action: Action): boolean {
@@ -161,8 +161,8 @@ export function refusal(action: Action, text: string, mac = false): string | und
   if (isGesture && keysOnly) return "This takes a key, as the mouse or your finger is busy then.";
   if (!isGesture && !takesKeys(action)) return "This needs a mouse or a finger, to point out where.";
   if (KEPT_BY_BROWSER.has(combo)) return `The browser or the computer keeps “${name}” for itself.`;
-  // Copying, cutting and pasting Passages leave text fields alone, so they can have the keys that do the same to text.
-  if (FOR_TEXT.test(combo) && PASSAGE_KEYS[action] !== combo) return `“${name}” is needed for editing text.`;
+  // Copying, cutting and pasting Nodes leave text fields alone, so they can have the keys that do the same to text.
+  if (FOR_TEXT.test(combo) && COPY_KEYS[action] !== combo) return `“${name}” is needed for editing text.`;
   if (!isInput(text)) return `“${name}” is more than can be held at once.`;
   if (on && where !== on) return `This only works ${PLACES[on]}.`;
 }

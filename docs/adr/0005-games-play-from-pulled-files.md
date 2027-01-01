@@ -8,7 +8,7 @@ A Pull takes a **Game Release**, or **Latest** when none is chosen, finished or 
 
 **The rules for playing a Conversation are a Rust library of their own**, which knows nothing of Godot or the network, and is tested against `playthroughs/`. The plugin uses it directly, and the editor's playtest runs it as WebAssembly. What that's built to is kept in the repository, as the site is built where there's no Rust.
 
-**The running game's values live in the plugin**, in one `Discologue` object that hands them over as plain data for the game's own save file. That includes where each running Conversation is. Several Conversations can run at once and share the values, but one Conversation can't run twice at once. When a **Response Option** is selected, its **State Mutations** apply, then its **Signals** reach the game, and only then does the next **Passage** arrive. A game can therefore do a check when it gets a Signal, and set a **State Variable** that the next Passage's **Conditions** use.
+**The running game's values live in the plugin**, in one `Discologue` object that hands them over as plain data for the game's own save file. That includes where each running Conversation is. Several Conversations can run at once and share the values, but one Conversation can't run twice at once. When one gets to an **Effect**, its **State Mutations** apply, then its **Signals** reach the game, and only then does the Conversation go on. A game can therefore set a **State Variable** when it gets a Signal, which decides where the next **Branch** goes.
 
 **Game code refers to a State Variable through a generated constant**, grouped by what it belongs to:
 

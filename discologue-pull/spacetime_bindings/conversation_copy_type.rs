@@ -4,7 +4,7 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::opening_type::Opening;
+use super::position_type::Position;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
@@ -14,9 +14,9 @@ pub struct ConversationCopy {
     pub team_id: u64,
     pub name: String,
     pub identifier: String,
-    pub entry_point: u64,
+    pub start: Option<u64>,
+    pub start_position: Position,
     pub changed_at: __sdk::Timestamp,
-    pub openings: Option<Vec<Opening>>,
 }
 
 impl __sdk::InModule for ConversationCopy {
@@ -32,9 +32,9 @@ pub struct ConversationCopyCols {
     pub team_id: __sdk::__query_builder::Col<ConversationCopy, u64>,
     pub name: __sdk::__query_builder::Col<ConversationCopy, String>,
     pub identifier: __sdk::__query_builder::Col<ConversationCopy, String>,
-    pub entry_point: __sdk::__query_builder::Col<ConversationCopy, u64>,
+    pub start: __sdk::__query_builder::Col<ConversationCopy, Option<u64>>,
+    pub start_position: __sdk::__query_builder::Col<ConversationCopy, Position>,
     pub changed_at: __sdk::__query_builder::Col<ConversationCopy, __sdk::Timestamp>,
-    pub openings: __sdk::__query_builder::Col<ConversationCopy, Option<Vec<Opening>>>,
 }
 
 impl __sdk::__query_builder::HasCols for ConversationCopy {
@@ -49,9 +49,9 @@ impl __sdk::__query_builder::HasCols for ConversationCopy {
             team_id: __sdk::__query_builder::Col::new(table_name, "team_id"),
             name: __sdk::__query_builder::Col::new(table_name, "name"),
             identifier: __sdk::__query_builder::Col::new(table_name, "identifier"),
-            entry_point: __sdk::__query_builder::Col::new(table_name, "entry_point"),
+            start: __sdk::__query_builder::Col::new(table_name, "start"),
+            start_position: __sdk::__query_builder::Col::new(table_name, "start_position"),
             changed_at: __sdk::__query_builder::Col::new(table_name, "changed_at"),
-            openings: __sdk::__query_builder::Col::new(table_name, "openings"),
         }
     }
 }

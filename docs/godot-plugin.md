@@ -12,7 +12,12 @@ This builds the plugin and copies it to `addons/discologue` in the project. For 
 
 After an update, the plugin may say that a file is from an older version. Pull again, or export the Conversation again.
 
-The first version had `passage.skill_check`. That's gone: use [`passage.checks`](#what-led-to-a-passage), which says how each Check went. Godot only notices a script that still reads the old one when it runs.
+In the version where Conversations got Nodes of several kinds, this changed for scripts. Godot only notices most of it when they run:
+
+- `run.passage` is null until the first Passage arrives, at the end of the frame in which the Conversation started. Use `passage_arrived`, which gives it.
+- `options_changed` also comes when the Conversation got to other Response Options without anything new being said.
+- `check.is_passive` is gone. There's one kind of Check.
+- Saved games from before can't be loaded.
 
 ## Getting the Conversations
 
@@ -72,24 +77,28 @@ func show_passage(passage: DiscoPassage) -> void:
 		print(option.text, " (locked)" if option.is_locked else "")
 ```
 
-A writer can let a Conversation begin in different places, such as for a first visit and a later one. `Discologue.start` decides which it is, from the values and results of Checks at that moment. So set the State Variables that it depends on before, as later changes only count the next time.
+The first Passage arrives at the end of the frame, so there's time to connect. `run.passage` is null until then. A writer can let a Conversation begin differently, such as for a first visit and a later one. That's decided by the values and results of Checks at the end of that frame, and doesn't change afterwards.
 
-The first Passage arrives at the end of the frame, so there's time to connect. The Conversation then waits until the game calls one of these:
+The Conversation then waits until the game calls one of these:
 
-- `run.choose(option.id)` selects a Response Option. If that has a Check, [the game decides how it goes](#checks).
-- `run.proceed()` goes on from a Passage with `passage.is_continuing` to the one that comes next. Most lines are like that: they have no Response Options, and lead straight to the next. The same goes for [success targets](#success-targets).
+- `run.choose(option.id)` selects a Response Option.
+- `run.proceed()` goes on from a Passage with `passage.is_continuing` to what comes next. Most lines are like that: there's nothing to choose yet.
 - `run.end()` ends it. After a Passage with `is_last` comes nothing, and the Conversation goes on until the game calls this.
-- `run.go_to(passage_id)` goes straight to a Passage, whose own [Check](#passive-ones) comes first if it has one.
+- `run.go_to(node_id)` goes straight to a Node, and on from there.
+
+Of the Nodes in the editor, a game only notices three: a Passage arrives, Options come along with it or after it, and [a Check](#checks) has to be answered. The Conversation goes through the others by itself. Effects change [State Variables and send Signals](#state-variables-and-signals) on the way.
+
+`passage_arrived` comes whenever something is said. When Options follow right after the Passage, `passage.options` has them already. Otherwise they come later, with `options_changed`: after the game called `proceed()`, or when a choice or a Check led to Options without anyone saying something. What was said last stays, so the game gets the same Passage again, with these options.
 
 Some things an interface should expect:
 
 - `passage.voice` is null when the writer hasn't picked one, and `passage.voice.portrait` when it has no portrait.
-- `passage.text` is the text that the writer wants at that moment. A Passage can have several, called Alternates, and which one it is gets decided when it arrives. So the same Passage can say something else the next time, but never while the player is there.
+- `passage.id` and `passage.text` are empty when a Conversation begins with Options, before anyone said something.
 - `option.text` is empty when there's nothing to say, only a way to continue.
 - With `passage.is_stuck`, nothing can be chosen until a State Variable or a [Check Lock](#check-locks) changes, and the game decides what to do.
 - With `passage.is_continuing`, there's nothing to choose, and the game calls `run.proceed()` when it's ready, such as when the player presses a key. It gives false, and changes nothing, when nothing comes next without a choice.
-- `run.passage` is null while a [Check](#passive-ones) comes before the first Passage.
-- `run.passage_missing` is emitted instead of `passage_arrived` when the Passage was deleted. The game can end the Conversation or go elsewhere.
+- `run.passage` is null while a Check comes before the first Passage.
+- `run.passage_missing` is emitted when what comes next was deleted. The game can end the Conversation or go elsewhere.
 
 An interface that isn't what starts the Conversations can use `Discologue.conversation_started`, which gives the `run`.
 
@@ -104,7 +113,7 @@ Discologue.signal_emitted.connect(func(signal_name, fields, run): ...)
 
 Numbers are always floats. `set_value` returns false, and changes nothing, when the State Variable can't have the value.
 
-When something is chosen, its State Mutations apply first, then its Signals reach the game, and only then does the next Passage arrive or [a Check](#checks) begin. So when it gets a Signal, a game can still set a State Variable that the text or the Response Options of the next Passage depend on. The functions connected to `signal_emitted` have to do that right away, as the Passage doesn't wait for an `await`. If the game calls `run.end()` or `run.go_to()` meanwhile, that happens at once, and the remaining Signals still arrive after it, because the choice was made.
+When a Conversation gets to an Effect, its State Mutations apply first, then its Signals reach the game, and only then does the Conversation go on. So when it gets a Signal, a game can still set a State Variable that decides what comes next. The functions connected to `signal_emitted` have to do that right away, as the Conversation doesn't wait for an `await`. If the game calls `run.end()` or `run.go_to()` meanwhile, that happens at once, and the remaining Signals of that Effect still arrive after it.
 
 `value_changed` gives the value that a State Variable has at that moment. When a function connected to it changes one that the game hasn't heard of yet, the game only hears of the new value.
 
@@ -114,7 +123,7 @@ A name that Godot doesn't allow gets a `_` at the end, such as `DiscoState.Voice
 
 ## Checks
 
-A writer can give a Response Option or a Passage a Check: a difficulty, and what follows success and failure. It can also have a Voice, such as the skill that it takes. Whether the player succeeds is up to the game. It knows what the player is good at, what the difficulty means, and how to roll dice.
+A Check has a difficulty, and leads somewhere on success and somewhere else on failure. It can also have a Voice, such as the skill that it takes. Whether the player succeeds is up to the game. It knows what the player is good at, what the difficulty means, and how to roll dice.
 
 ```gdscript
 func _ready() -> void:
@@ -130,56 +139,36 @@ func decide(check: DiscoCheck) -> void:
 
 A game with Checks has to connect to `check_attempted`. If nothing does, the plugin prints an error and the Conversation keeps waiting.
 
-`check.voice` is null when the writer gave the Check no Voice, which a new one doesn't have yet. `check.name` is always there.
+`check.voice` is null when the writer gave the Check no Voice, which a new one doesn't have yet. `check.name` is the code that the Check has in the editor, and is always there.
 
-A Check is either Active or Passive, which `check.is_passive` tells. The game answers both the same way, but may show them differently, for example without dice for a Passive one.
+The game gets `check_attempted` when the Conversation gets to a Check. It waits until the game calls `check.answer(true)` or `check.answer(false)`, right away or much later. Until then `run.check` is the Check, `run.passage` is still what was said last, and nothing can be chosen. What's asked stays asked, whatever changes meanwhile. Several Checks can follow each other, and one can come before the first Passage.
 
-### Active ones
+### Checks that the player chooses
 
-`option.check` is the Check of a Response Option, or null when it has none. The game can show what the player is in for:
+When a Response Option leads to a Check, `option.check` is that one, also when there's an Effect on the way to it. Otherwise it's null. The game can show what the player is in for:
 
 ```gdscript
 for option in passage.options:
-	if option.check and not option.check.is_passive:
+	if option.check:
 		print(option.check.voice.name if option.check.voice else option.check.name, " ", option.check.difficulty)
 ```
 
 `option.check.succeeded` is null, as this attempt hasn't begun. [`get_check_result`](#answers-and-results) has how the last one went, and `is_check_locked` whether a [Check Lock](#check-locks) is why the Response Option can't be chosen. Only the Check that `check_attempted` gives can be answered.
 
-The player attempts it by choosing the Response Option:
-
-1. Its own State Mutations apply, and its Signals reach the game.
-2. The game gets `check_attempted`. The Conversation waits until it calls `check.answer(true)` or `check.answer(false)`, right away or much later. Until then `run.check` is the Check, `run.passage` is still the Passage where it was chosen, and nothing can be chosen.
-3. The State Mutations of that outcome apply, and its Signals reach the game.
-4. The next Passage arrives, or the Conversation ends.
-
-### Passive ones
-
-Nobody chooses a Passive Check. The game gets `check_attempted` for it when the Conversation gets to where it is.
-
-**On a Passage**, it's attempted before the Passage arrives, also at the Entry Point. After success, the Passage arrives. After failure it never does, and the Conversation goes on to the Passage that failure leads to, or ends. That Passage can have a Check too, so the game may have to answer several in a row. Until one arrives, `run.passage` is still the Passage before it, without anything to choose.
-
-**On a Response Option**, it's attempted once each time the player gets to its Passage, before that arrives. After failure, the Response Option is locked or hidden for as long as the player is there. `option.check.succeeded` is how it went, or null when it wasn't attempted.
-
-- They're attempted in the order of the Response Options, after the Passage's own.
-- One is only attempted if the Condition of its Response Option is met and it isn't [locked](#check-locks). If that only becomes so while the player is already at the Passage, it's attempted then: the game gets `check_attempted`, nothing can be chosen meanwhile, and after the answer it gets `options_changed`.
-
-What's asked stays asked, whatever changes meanwhile. State Mutations and Signals of an outcome apply before anything else is attempted.
-
-Failure can lead round to a Passage that already failed, or whose Check is still locked. The Conversation ends then, as it could go on forever otherwise. Between one Passage that arrives and the next, each one fails at most once. The editor points out such loops.
-
-### Success targets
-
-A Passage's own Passive Check can lead somewhere else on success. Then success shows the Passage's text, with `passage.is_continuing` and no Response Options, and the game calls `run.proceed()` to go on to that Passage. Its Response Options are never offered, even if it has some. Failure doesn't show the Passage: it goes to the failure target, as before. Without a success target, the Passage goes on as it would without a Check.
+Any other Check is attempted without the player asking for it. A game may want to show those differently, for example without dice. It can tell them apart by remembering `option.check.id` when the player chooses.
 
 ### What led to a Passage
 
-`passage.checks` has the Checks that led there from the Passage before, in order: the Active one that the player chose, those of Passages that failed on the way, and the Passage's own. An interface can use it to show "Persuasion: Success". It's empty when none did.
+`passage.checks` has the Checks that led there since the player last read or chose something, in order. An interface can use it to show "Persuasion: Success". It's empty when none did.
 
 ```gdscript
 for check in passage.checks:
 	print(check.voice.name if check.voice else check.name, ": ", "Success" if check.succeeded else "Failure")
 ```
+
+### Going round
+
+Failure can lead round to a Check that was already answered, without anything to read or choose in between. The Conversation ends then, as it could go on forever otherwise. The editor points out such loops.
 
 ### Answers and results
 
@@ -191,13 +180,13 @@ The plugin remembers the latest result of each Check:
 Discologue.get_check_result(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # true, false, or null if never attempted
 ```
 
-`check.id` is the same as that constant, so a game can treat a particular one differently. If a writer renames the Check, the name of the constant changes too, but not the id, so saved games keep working.
+`check.id` is the same as that constant, so a game can treat a particular one differently. If a writer changes its code, the name of the constant changes too, but not the id, so saved games keep working.
 
 Writers can use the latest result in the Conditions of the same Conversation, without the game doing anything for it.
 
 ### Check Locks
 
-A Check with a Check Lock can't be attempted. The Response Option of an Active one is locked or hidden meanwhile, as the writer chose. A Passive one goes the way of failure, but without `check_attempted`, State Mutations or Signals. Nothing was attempted, so the latest result stays what it was.
+A Check with a Check Lock can't be attempted. A Response Option that leads to it is locked or hidden meanwhile, as the writer chose. When the Conversation gets to it in any other way, it goes the way of failure, but without `check_attempted`. Nothing was attempted, so the latest result stays what it was.
 
 `option.is_locked` is something else: the player sees that Response Option but can't choose it, for whichever reason.
 
@@ -205,7 +194,7 @@ A writer can also make a Check **Once Only**. As soon as the game has answered i
 
 Other locks come from two places:
 
-- A writer's State Mutations can lock and unlock Checks of the same Conversation.
+- A writer's Effects can lock and unlock Checks of the same Conversation.
 - The game can lock and unlock any of them, whether or not their Conversation is going on:
 
 | To lock | To unlock | Which |
@@ -235,17 +224,17 @@ Discologue.unlock_check(DiscoState.Conversations.gate.Checks.FORCE_DOOR)
 Discologue.is_check_locked(DiscoState.Conversations.gate.Checks.FORCE_DOOR)  # false
 ```
 
-What's on screen follows at once: the game gets `options_changed`, or `check_attempted` when a Passive Check of a Response Option is unlocked that wasn't attempted since the player got there. One that waits for its answer still takes it, also when it's locked meanwhile. A Passive one that already succeeded keeps its Response Option available until the player leaves the Passage.
+What's on screen follows at once: the game gets `options_changed`. A Check that waits for its answer still takes it, also when it's locked meanwhile.
 
-No signal says that a lock changed, whether Once Only, a State Mutation or the game did it. If the game shows locks somewhere else, such as in a journal, it can ask `is_check_locked` when it needs to know. When a writer's lock should be news to the game, the writer can add a Signal next to it.
+No signal says that a lock changed, whether Once Only, an Effect or the game did it. If the game shows locks somewhere else, such as in a journal, it can ask `is_check_locked` when it needs to know. When a writer's lock should be news to the game, the writer can add a Signal to the same Effect.
 
 ## Saved games
 
-`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Check, which ones are locked, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, also those that the game starts when it hears `ended`, puts the values back at their defaults, forgets the results, and unlocks every Check. If the game starts the same Conversation again whenever it ends, that second run stops without `ended`, as it would go on forever otherwise. An interface that stays open until then can close when `run.has_ended()`. What was said so far isn't part of it: an interface that shows it has to save it.
+`Discologue.save_data()` gives a Dictionary with every value, the latest result of each Check, which ones are locked, how far Sequences are, and where each Conversation is, for the game to put in its own file. `Discologue.load_data(data)` goes back to that, and starts those Conversations again through `conversation_started`. `Discologue.reset()` is for a new playthrough: it ends every Conversation, also those that the game starts when it hears `ended`, puts the values back at their defaults, forgets the results, unlocks every Check, and lets Sequences begin again. If the game starts the same Conversation again whenever it ends, that second run stops without `ended`, as it would go on forever otherwise. An interface that stays open until then can close when `run.has_ended()`. What was said so far isn't part of it: an interface that shows it has to save it.
 
-Saved games keep working when the Conversations change. A Check that's new in an update of the game isn't locked in them, even if the game had locked all others like it. When that matters, lock them again after `load_data`. Saved games from older versions of the plugin can be loaded too. In those from before there were Check Locks, nothing is locked.
+Saved games keep working when the Conversations change. A Check that's new in an update of the game isn't locked in them, even if the game had locked all others like it. When that matters, lock them again after `load_data`. When something that a saved game was at is gone, the game gets `passage_missing`.
 
-A game can be saved while a Conversation waits for a Check. After loading, it gets `check_attempted` for it again instead of a Passage. `run.passage` is the one where an Active Check was chosen, or the one before a Passive one. What was already answered isn't asked again.
+A game can be saved while a Conversation waits for a Check. After loading, it gets `check_attempted` for it again instead of a Passage. `run.passage` is what was said last. What was already answered isn't asked again.
 
 That happens at the end of the frame in which the game calls `load_data`. If what handles Checks may only connect later, for example because the game changes scenes after loading, it has to look for one that's already waiting:
 

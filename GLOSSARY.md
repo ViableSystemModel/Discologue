@@ -21,7 +21,19 @@ _Avoid_: permission
 Said of a **Conversation** that its owning **Team** has opened to another Team in the same **Game**, as Read or Write. A member of that other Team gets the lower of their own level on the Team and the level it was Shared at. Only the owning Team can share a Conversation.
 
 **Conversation**:
-A dialogue scene made up of connected **Passages**. A Conversation is owned by exactly one **Team** and may be **Shared** with others in the same **Game**. Each time the engine receives a Passage, the Conversation pauses until the engine resumes it, leaving pacing and continuation behavior to the game.
+A dialogue scene made up of connected **Nodes**. A Conversation is owned by exactly one **Team** and may be **Shared** with others in the same **Game**. It begins at its **Start**, and goes from one Node to the next until there's something to read, to choose or to answer.
+
+**Node**:
+One step of a **Conversation**: a **Passage**, **Options**, a **Check**, a **Branch**, a **Sequence** or an **Effect**. Each does one thing, and its **Outlets** say what comes next. **Stacks** and **Portals** with their **Exits** are Nodes too, but only for writing: a game never gets them. A Node may have a name, which only **Developers** see. A deleted one can be restored, with everything in it. Until then, what leads to it ends the Conversation.
+_Avoid_: block, step
+
+**Outlet**:
+Where a **Node** leads on from, to one other Node or to the end of the **Conversation**. A **Passage** and an **Effect** have one, **Options** have one for each **Response Option**, a **Check** has one for success and one for failure, a **Branch** has one for each case and one for otherwise, and a **Sequence** has one for each turn.
+_Avoid_: port, edge, target
+
+**Start**:
+What a **Conversation** begins with: a card in the editor that leads to the first **Node**. There's exactly one, and nothing leads to it. To begin differently, such as on a later visit, it leads to a **Branch** or a **Sequence**.
+_Avoid_: Entry Point, Opening
 
 **Voice**:
 The source or identity associated with a **Passage** line, such as a character, narrator, or skill. A Voice belongs to a **Game**, so every **Team** working on that Game writes with the same Voices. It has a name, which needn't be unique, and an **Identifier**. It may have a title, a color, and a portrait; game-specific skill mechanics are defined by each game.
@@ -32,18 +44,37 @@ What game code calls a **Voice** or **Conversation**. It is unique within the **
 _Avoid_: slug, key, code name
 
 **Passage**:
-A unit of dialogue within a **Conversation** containing one line from a **Voice**, which may have **Alternates**, and optional **Response Options**. A Response Option either leads to another **Passage** or ends the **Conversation**. A Passage without any goes on to its **Next Passage**, or ends the Conversation when it has none. A deleted Passage can be restored, with everything in it. Until then, whatever leads to it keeps its link and is flagged for attention.
+A **Node** with one line from a **Voice**. When the **Conversation** gets to it, it arrives in the game, together with the **Options** that directly follow it, if any. Without those, the game goes on to what comes next when it's ready, such as when the player presses a key.
 
-**Next Passage**:
-The **Passage** that comes after one without **Response Options**, without a choice. Most lines of dialogue have one. The **Conversation** still pauses at each Passage, and the game decides when to go on, such as when the player presses a key. It has no effect while the Passage has Response Options.
-_Avoid_: continuation, auto-advance
+**Options**:
+A **Node** with a list of **Response Options** for the player to choose from. Any number of **Nodes** can lead to the same Options, so that the player can return to them after a different line each time. When they don't directly follow a **Passage**, the line that was said last stays.
+_Avoid_: choices, menu, hub
 
-**Alternate**:
-Another version of a **Passage's** line, for when a **Condition** is met. Each time the **Conversation** gets to the Passage, its Alternates are tried in order, and the first whose Condition is met takes the place of the Passage's own text. It stays until the player gets there again. Only the text differs: the **Voice** and **Response Options** are the Passage's. An Alternate without a Condition is unfinished and never used.
-_Avoid_: variant, variation
+**Branch**:
+A **Node** that goes one of several ways by **Condition**, without a pause. Its cases are tried in order, and the first whose Condition is met decides, or else "otherwise". A case without a Condition is unfinished and never taken.
+_Avoid_: switch, if
+
+**Sequence**:
+A **Node** that goes another way each time the **Conversation** gets to it, in order, without a pause. Each way is called a turn. After the last, it takes that one again every time, or begins from the first. It's counted for the whole playthrough, also when the Conversation ends in between.
+_Avoid_: counter, cycle
+
+**Effect**:
+A **Node** with **State Mutations** and **Signals**, without a pause. The State Mutations apply first. The **Conversation** goes on after the game got the Signals, so what it changes then counts for what comes next.
+_Avoid_: action, event
+
+**Stack**:
+Several **Passages** and **Effects** that follow each other, in the room of one **Node**. Nothing leads to one in the middle. It's only for writing, and plays like the same Nodes linked one after the other.
+_Avoid_: group, block
+
+**Portal**:
+A **Node** that goes on at its **Exit**, so that no long link has to run there. Any number of Portals can share an Exit. They're only for writing, and play like a link to what comes after the Exit.
+_Avoid_: jump, goto
+
+**Exit**:
+Where one or more **Portals** go on. Nothing else leads to it.
 
 **Condition**:
-A rule evaluated against **State Variables**, and the latest results of **Checks** in the same **Conversation**, to determine whether a **Response Option** is available, an **Alternate** is used, or a **Conversation** begins with an **Opening**. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable or Check was deleted, isn't met, even when negated. Text is compared without regard to upper and lower case.
+A rule evaluated against **State Variables**, and the latest results of **Checks** in the same **Conversation**, to determine whether a **Response Option** is available, or which way a **Branch** goes. It is made of comparisons joined by "all of" or "any of" into groups; a group may contain other groups, and may be negated. A Condition that can't be worked out, because a comparison is unfinished or its State Variable or Check was deleted, isn't met, even when negated. Text is compared without regard to upper and lower case.
 
 **State Variable**:
 A named value that **Conditions** check and **State Mutations** change. **Developers** define State Variables in Discologue; the running game holds their current values. A State Variable is global (belonging to the **Game**), character-scoped (belonging to one **Voice**), or conversation-scoped (belonging to one **Conversation**). Its name is unique only within what it belongs to, so two Voices may each have a "trust". Renaming one doesn't affect the Conditions and State Mutations that use it. Values last for the whole playthrough, except that a conversation-scoped State Variable may be set to **Auto-reset**.
@@ -52,44 +83,30 @@ A named value that **Conditions** check and **State Mutations** change. **Develo
 Said of a conversation-scoped **State Variable** that returns to its default each time its **Conversation** starts. Off unless chosen.
 
 **State Mutation**:
-A change to a **State Variable**, or to the **Check Lock** of a **Check** in the same **Conversation**, caused by selecting a **Response Option** or by the result of a Check. One that can't be applied, because what it changes was deleted or can no longer have the value, changes nothing and is flagged for attention. The others still apply.
+A change to a **State Variable**, or to the **Check Lock** of a **Check** in the same **Conversation**, made by an **Effect**. One that can't be applied, because what it changes was deleted or can no longer have the value, changes nothing and is flagged for attention. The others still apply.
 
 **Conversation Pause**:
-The wait after the game engine receives a **Passage** and before it resumes the **Conversation** by selecting a **Response Option**, going on to the **Next Passage**, or ending the Conversation. Every received Passage pauses; pacing and continuation behavior belong to the game. When a Passage has Response Options but none is available, the Conversation stays paused until the game changes that or ends it.
+The wait at a **Passage**, **Options** or a **Check**, until the game engine goes on: by proceeding from a line, selecting a **Response Option**, answering the Check, or ending the **Conversation**. Pacing and continuation behavior belong to the game. When there are Response Options but none is available, the Conversation stays paused until the game changes that or ends it. A Conversation that comes back to a **Node** without a pause in between ends, as it would otherwise go round forever.
 
 **Response Option**:
-A possible continuation from a **Passage**, represented in the graph with a target **Passage** or a conversation-ending outcome. A player may select one, or the game engine may select one after the **Conversation** pauses.
+Something the player can say or do, in the list of an **Options** **Node**. It leads to another Node or ends the **Conversation**. A player may select one, or the game engine may after the Conversation pauses.
 _Avoid_: Player Choice
 
 **Unavailable**:
-Said of a **Response Option** whose **Condition** isn't met, whose **Passive** **Check** failed, or whose Check can't be attempted because of a **Check Lock**. Nobody can select it, not even the game. The writer decides what the player sees: **Locked**, which shows it as something that can't be chosen, or **Hidden**, which doesn't show it at all. It is Locked unless the writer chooses Hidden. One with neither a Condition nor a Check is always available.
+Said of a **Response Option** whose **Condition** isn't met, or that leads to a **Check** that can't be attempted because of a **Check Lock**. Nobody can select it, not even the game. The writer decides what the player sees: **Locked**, which shows it as something that can't be chosen, or **Hidden**, which doesn't show it at all. It is Locked unless the writer chooses Hidden.
 
 **Check**:
-A test that succeeds or fails, on a **Response Option** or a **Passage**, each of which has at most one. It has a difficulty, a number whose meaning each game decides, and may have a **Voice**, such as the skill it takes. The **Conversation** waits while the game decides the result. Success and failure may each have their own **State Mutations** and **Signals**. It is either **Active** or **Passive**, and has a name, unique within its Conversation.
-_Avoid_: Skill Check, roll
-
-**Active**:
-Said of a **Check** that is attempted by selecting its **Response Option**. Success and failure each lead to a **Passage** or end the **Conversation**.
-
-**Passive**:
-Said of a **Check** that is attempted without anyone choosing it. On a **Passage**, it is attempted when the **Conversation** gets there: success shows the Passage, and failure goes elsewhere without showing it. Success goes on to a success target when the Passage has one, without a choice, and then the Passage's **Response Options** are never offered and its **Next Passage** isn't used. On a **Response Option**, it is attempted when its Passage is reached, and failure leaves the Response Option **Unavailable**.
+A **Node** that succeeds or fails, and leads somewhere for each. It has a difficulty, a number whose meaning each game decides, and may have a **Voice**, such as the skill it takes. The **Conversation** waits while the game decides the result. Its code, unique within its Conversation, is what game code calls it. A **Response Option** that leads to one, also through **Effects**, shows the player what they're in for. Any other is attempted without the player choosing it.
+_Avoid_: Skill Check, roll, Active, Passive
 
 **Check Lock**:
-What keeps a **Check** from being attempted until it is unlocked. An **Active** one's **Response Option** is **Unavailable** meanwhile, and a **Passive** one goes the way of failure. The game can lock and unlock a single Check, or all of those in the **Game**, in a **Conversation**, or of one **Voice**; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.
+What keeps a **Check** from being attempted until it is unlocked. A **Response Option** that leads to it is **Unavailable** meanwhile, and anything else that leads to it goes the way of failure. The game can lock and unlock a single Check, or all of those in the **Game**, in a **Conversation**, or of one **Voice**; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.
 
 **Once Only**:
 Said of a **Check** that can only be attempted once in a playthrough, whether it succeeds or fails. After that it is as if it had a **Check Lock** that nothing can unlock. Off unless chosen.
 
 **Tone Tag**:
 A short label on a **Response Option** hinting at its skill or tone. It is only shown, and has no effect on whether the Response Option is available.
-
-**Entry Point**:
-The **Passage** where a **Conversation** begins unless one of its **Openings** decides otherwise. Every Conversation has one, so it can't be deleted until another Passage is chosen as the Entry Point.
-_Avoid_: start node
-
-**Opening**:
-A way for a **Conversation** to begin somewhere other than its **Entry Point**: a **Condition**, and the **Passage** it leads to. When the Conversation starts, its Openings are tried in order, and it begins with the first whose Condition is met. What changes later doesn't matter until it starts again. An Opening without a Condition or a Passage is unfinished and never used. The editor shows Openings and the Entry Point together, on a card called Start.
-_Avoid_: branch, start node
 
 **Team Release**:
 An unchanging copy of every **Conversation** a **Team** owns, as they were when it was made. Making one lets everyone on the **Game's** Teams, and the Game's owner, read those Conversations as they were then. The Team's owners may make them, and so may members they allow, whatever their **Access**. It has a number, counted per Team, may have a name and notes, and says who made it and when. It has no **Voices**, global or character-scoped **State Variables**, or **Identifiers** of its own: the Game has a single version of those, and a Team Release that no longer fits them is flagged for attention.
@@ -107,11 +124,11 @@ Copying a **Game** from Discologue into its Godot project as files, either a **G
 _Avoid_: sync, import
 
 **CRDT-based real-time collaboration**:
-Concurrent edits to the text of a **Passage**, **Alternate** or **Response Option** are represented by conflict-free replicated data types and merged as updates synchronize. The editor currently uses Yjs for this collaboration. Everything else in a **Conversation** keeps the last change made to it.
+Concurrent edits to the text of a **Passage** or **Response Option** are represented by conflict-free replicated data types and merged as updates synchronize. The editor currently uses Yjs for this collaboration. Everything else in a **Conversation** keeps the last change made to it.
 _Avoid_: Google Docs-style merging
 
 **Signal Hook**:
-A programmer-defined integration point exposed to Discologue for a game engine to handle. Signal Hooks are defined for a **Game** and shared across its **Teams**. The Game keeps a working catalog that writers can assign to dialogue lifecycle points in the inspector; syncing that catalog from source is a discrete event. If a sync changes or removes an assigned hook, Discologue flags the assignment for attention and lets the developer remove it immediately or review it manually.
+A programmer-defined integration point exposed to Discologue for a game engine to handle. Signal Hooks are defined for a **Game** and shared across its **Teams**. The Game keeps a working catalog that writers can assign to **Effects** in the inspector; syncing that catalog from source is a discrete event. If a sync changes or removes an assigned hook, Discologue flags the assignment for attention and lets the developer remove it immediately or review it manually.
 
 **Signal**:
-An engine-neutral event that a **Signal Hook** makes available for assignment to dialogue lifecycle points. Hooks are available when a **Passage** is reached and when a **Response Option** is selected. A Signal may carry named fields, each a boolean, a number, or text.
+An engine-neutral event that a **Signal Hook** makes available. An **Effect** sends it when the **Conversation** gets there. A Signal may carry named fields, each a boolean, a number, or text.

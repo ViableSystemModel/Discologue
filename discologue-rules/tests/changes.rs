@@ -1,65 +1,39 @@
-//! What becomes of a game that was saved while it waited, when a writer changed the Check since.
+//! What becomes of a game that was saved when a writer changed the Conversation since.
 
-use discologue_rules::{Attempt, Conversation, Game, Place, Standing, Step, Values, Visit, answer, choose, look, settle};
+use discologue_rules::{Conversation, Game, Place, Refusal, Spot, Standing, Values, answer, choose, look, proceed};
 
-/// A Response Option with a Check that's attempted once, unless its Condition isn't met.
-fn conversation(passive: bool, talked: bool) -> Conversation {
-    let nothing = r#"{"mutations": [], "signals": []}"#;
+fn conversation(nodes: &str) -> Conversation {
     Conversation::from_json(&format!(
-        r##"{{"schemaVersion": 8, "id": "1", "title": "", "identifier": "gate", "subtitle": "", "startNodeId": "gate",
-            "stateVariables": [{{"id": "2", "name": "talked", "type": "boolean", "scope": "global", "defaultValue": {talked}}}],
-            "voices": [{{"id": "3", "name": "Reasoning", "identifier": "reasoning", "color": "#ffffff"}}],
-            "nodes": [
-                {{"id": "gate", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, "options": [
-                    {{"id": "leave", "text": "", "targetId": null, "mutations": [], "signals": []}},
-                    {{"id": "talk", "text": "", "targetId": "yard", "mutations": [], "signals": [],
-                        "condition": {{"kind": "compare", "variableId": "2", "op": "eq", "value": false}},
-                        "check": {{"id": "4", "name": "talk", "passive": {passive}, "voiceId": "3", "difficulty": 1,
-                            "failureTargetId": "yard", "success": {nothing}, "failure": {nothing}}}}}
-                ]}},
-                {{"id": "yard", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, "options": []}}
-            ]}}"##
+        r#"{{"schemaVersion": 9, "id": "1", "title": "", "identifier": "gate", "start": null, "stateVariables": [], "voices": [], "nodes": [{nodes}]}}"#
     ))
     .unwrap()
 }
 
-/// Where it waits for the only Check there is.
-fn waiting(chosen: bool) -> Place {
-    let asks = Some(Attempt { check_id: "4".into(), chosen });
-    Place::Passage(Visit { passage_id: "gate".into(), arrived: true, asks, ..Visit::default() })
+fn saved_at(node_id: &str) -> Place {
+    Place { spot: Spot::At { node_id: node_id.into() }, line: Some("line".into()), ..Place::default() }
 }
 
-fn loaded(conversation: &Conversation, saved: Place) -> (Game, Place) {
-    let mut game = Game::default();
-    game.add(&conversation.voices, &conversation.state_variables);
-    let place = settle(conversation, saved, &game, &Values::default());
-    (game, place)
-}
+const LINE: &str = r#"{"kind": "passage", "id": "line", "voiceId": null, "text": "Well?", "next": null}"#;
 
 #[test]
-fn a_passive_one_that_became_active_has_to_be_chosen() {
-    let now = conversation(false, false);
-    let (game, place) = loaded(&now, waiting(false));
-    let mut values = Values::default();
+fn what_it_waited_for_can_be_gone() {
+    let now = conversation(LINE);
+    let (game, mut values) = (Game::default(), Values::default());
+    let place = saved_at("check");
     let seen = look(&now, &place, &game, &values);
-    assert_eq!((seen.standing, seen.choices.len()), (Standing::Open, 2));
-    let Step { to, .. } = choose(&now, &place, "talk", &game, &mut values).unwrap();
-    assert_eq!(to, waiting(true));
+    assert_eq!((seen.standing, seen.line.map(|line| line.node.id.as_str())), (Standing::Missing, Some("line")));
+    assert_eq!(answer(&now, &place, "check", true, &mut values), Err(Refusal::Unasked));
+    assert_eq!(choose(&now, &place, "option", &game, &values), Err(Refusal::Absent));
+    assert_eq!(proceed(&now, &place, &game, &values), Err(Refusal::NotContinuing));
+    assert_eq!(values, Values::default());
 }
 
 #[test]
-fn an_active_one_that_became_passive_is_only_asked_if_its_condition_is_met() {
-    // Choosing it may have changed that.
-    let now = conversation(true, true);
-    let (game, place) = loaded(&now, waiting(true));
-    assert_eq!(look(&now, &place, &game, &Values::default()).standing, Standing::Open);
-
-    let now = conversation(true, false);
-    let (game, place) = loaded(&now, waiting(true));
-    assert_eq!(place, waiting(false));
-    let mut values = Values::default();
-    let Step { to, .. } = answer(&now, &place, "4", false, &game, &mut values).unwrap();
-    let to = settle(&now, to, &game, &values);
-    // Failing it no longer leads anywhere.
-    assert_eq!((to.passage_id(), look(&now, &to, &game, &values).standing), (Some("gate"), Standing::Open));
+fn the_line_can_be_gone_while_what_came_after_it_is_there() {
+    let now = conversation(r#"{"kind": "options", "id": "ways", "options": [{"id": "leave", "text": "Leave.", "next": null}]}"#);
+    let (game, values) = (Game::default(), Values::default());
+    let place = saved_at("ways");
+    let seen = look(&now, &place, &game, &values);
+    assert_eq!((seen.standing, seen.line.is_none(), seen.choices.len()), (Standing::Open, true, 1));
+    assert!(choose(&now, &place, "leave", &game, &values).is_ok());
 }

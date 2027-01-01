@@ -29,7 +29,8 @@ import {
   formatGdscriptEmit,
   usable,
 } from "~/domain/schema";
-import type { EmittedSignal, State } from "~/playtest/rules";
+import type { State } from "~/playtest/module";
+import type { EmittedSignal } from "~/playtest/rules";
 import type { NewStateVariable, Place, Presence, StateVariableChange } from "~/backend/conversation";
 import { createTask } from "~/lib/task";
 import { CheckList } from "./CheckList";
@@ -505,7 +506,7 @@ export function StateAndSignalsPanel(props: StateAndSignalsPanelProps) {
           when={props.diagnostics.length > 0}
           fallback={
             <div class="rounded-[2px] border px-3 py-2.5 font-mono text-sm" style={{ color: "var(--valid-fg)", background: "var(--valid-bg)", "border-color": "var(--valid-border)" }}>
-              All passages, conditions, typed states & signals valid.
+              Nothing to fix.
             </div>
           }
         >

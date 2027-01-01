@@ -1,52 +1,100 @@
 import { Context, Effect, Layer, Schema } from "effect";
 import address from "../../../discologue-rules/web/discologue_rules.wasm?url";
-import type { StateValue, Verdict } from "../domain/schema";
-import type { Place, Script, Standing, State } from "./rules";
+import type { OnCanvas } from "../domain/nodes";
+import type { ConversationGraph, StateValue, Target, Verdict } from "../domain/schema";
 
 /** Such as when the connection is gone, or the site was updated since the page was opened. */
 export class RulesNotLoaded extends Schema.TaggedError<RulesNotLoaded>()("RulesNotLoaded", {
   cause: Schema.Defect(),
 }) {}
 
+/** What the rules play: a Conversation without Stacks and portals. */
+export type Script = Pick<ConversationGraph, "start" | "stateVariables" | "voices"> & { readonly nodes: ReadonlyArray<OnCanvas> };
+
+/** What a playthrough's Conversations share, and what decides where they go. */
+export type State = {
+  /** By State Variable id, and only of those that were set. May hold some that no longer fit. */
+  readonly values: Readonly<Record<string, StateValue>>;
+  /** Whether each Check that was attempted succeeded the last time, by its id. */
+  readonly results: Readonly<Record<string, boolean>>;
+  /** The ids of the Checks with a Check Lock. Like results, they stay when someone deletes the Check, who may restore it. */
+  readonly locked: ReadonlyArray<string>;
+  /** How often each Sequence was reached, by its id. */
+  readonly visits: Readonly<Record<string, number>>;
+};
+
+/** Where a Conversation is. */
+export type Place = {
+  readonly spot:
+    | { readonly kind: "toward"; readonly target: Target }
+    /** Paused there. Someone may have deleted it since. */
+    | { readonly kind: "at"; readonly nodeId: string }
+    /** Coming round without a pause ends it too. */
+    | { readonly kind: "end"; readonly wentRound: boolean };
+  /** The Passage that arrived last, which the player still sees at Options and Checks. */
+  readonly line: string | null;
+  /** The Checks that were answered since the last Passage or Options, in order. */
+  readonly ledHere: ReadonlyArray<{ readonly checkId: string; readonly succeeded: boolean }>;
+  /** What it went through by itself since then. */
+  readonly passed: ReadonlyArray<string>;
+};
+
 export type Step =
   | { do: "choose"; optionId: string }
-  /** Goes on to the Passage that comes next without a choice. */
+  /** Goes on from a line that has nothing to choose. */
   | { do: "proceed" }
   | { do: "answer"; checkId: string; succeeded: boolean }
-  /** Goes straight to a Passage, which isn't settled until it's looked at. */
-  | { do: "goTo"; passageId: string }
+  /** Goes straight to a Node. */
+  | { do: "goTo"; nodeId: string }
   | { do: "set"; variableId: string; value: StateValue }
   | { do: "setLocked"; checkId: string; locked: boolean }
-  /** Puts every value back at its default, and forgets the results and Check Locks. */
+  /** Puts every value back at its default, and forgets the results and Check Locks, and how far Sequences are. */
   | { do: "reset" }
   /** The Conversation starts again. */
   | { do: "start" };
 
 /** What's in the way of a Response Option. */
-export type Obstacle = "condition" | "failed" | "usedUp" | "locked";
+export type Obstacle = "condition" | "usedUp" | "locked";
+
+/**
+ * - `open`: waits for a choice.
+ * - `continue`: there's only the line to read, and something comes after it. The game goes on with `proceed`.
+ * - `waiting`: waits for the result of a Check. Nothing can be chosen until then.
+ * - `stuck`: every Response Option is unavailable. The Conversation is still paused, and what happens next is
+ *   up to the game.
+ * - `ended`: what was chosen or how a Check went ended it, or nothing comes after the line.
+ * - `missing`: what it's at was deleted, or never existed.
+ */
+export type Standing = "open" | "continue" | "waiting" | "stuck" | "ended" | "missing";
 
 export type Seen = {
-  /** Where that leads: until a Check needs a result, or the Passage arrives. */
-  at: Place;
   standing: Standing;
-  passageId: string | null;
-  /** Null when it shows the Passage's own text. */
-  alternateId: string | null;
-  /** In the order of the Passage's Response Options. */
-  choices: ReadonlyArray<{ hidden: boolean; obstacle: Obstacle | null; verdict: Verdict | null }>;
-  asked: { checkId: string; passageId: string; optionId: string | null } | null;
+  lineId: string | null;
+  /** The Options that the choices are from. */
+  optionsId: string | null;
+  /** In the order of those. */
+  choices: ReadonlyArray<{ hidden: boolean; obstacle: Obstacle | null; verdict: Verdict | null; checkId: string | null }>;
+  /** The Check that it waits for. */
+  askedId: string | null;
+  /** Of every State Variable that isn't deleted. */
   values: State["values"];
 };
 
 export type Took =
-  | { at: Place; state: State; emitted: ReadonlyArray<{ name: string; payload: Record<string, StateValue> }> }
+  | {
+    at: Place;
+    state: State;
+    /** What it went through by itself, and which way it left each. */
+    ways: ReadonlyArray<{ nodeId: string; outlet: string }>;
+    /** With the Effect that each is from. */
+    emitted: ReadonlyArray<{ nodeId: string; name: string; payload: Record<string, StateValue> }>;
+  }
   | { refused: "unavailable" | "absent" | "waiting" | "unasked" | "value" | "notContinuing" };
 
 /** The rules of `discologue-rules`, as they are. Its `web` folder is the other side of this. */
 export class Module extends Context.Service<Module, {
-  /** A place of null is where the Conversation begins. */
-  look(script: Script, at: Place | null, state: State): Seen;
-  take(script: Script, at: Place | null, state: State, step: Step): Took;
+  look(script: Script, at: Place, state: State): Seen;
+  take(script: Script, at: Place, state: State, step: Step): Took;
 }>()("discologue/playtest/Module") {
   static readonly from = (read: () => Promise<BufferSource>) => Layer.effect(
     Module,
@@ -72,17 +120,15 @@ type Exports = {
   reply: () => number;
 };
 
-/** The rules don't use titles or what's said, so typing doesn't change this. Reading it all again takes a while. */
-const needed = ({ startNodeId, openings, stateVariables, voices, nodes }: Script) => ({
-  startNodeId,
-  openings,
+/** The rules don't use names or what's said, so typing doesn't change this. Reading it all again takes a while. */
+const needed = ({ start, stateVariables, voices, nodes }: Script) => ({
+  start,
   stateVariables,
   voices,
-  nodes: nodes.map(({ id, voiceId, alternates, check, targetId, options }) => ({
-    id, title: "", voiceId, text: "", check, targetId,
-    alternates: alternates?.map((alternate) => ({ ...alternate, text: "" })),
-    options: options.map((option) => ({ ...option, text: "" })),
-  })),
+  nodes: nodes.map(({ name: _, position: __, ...node }) =>
+    node.kind === "passage" ? { ...node, text: "" }
+    : node.kind === "options" ? { ...node, options: node.options.map((option) => ({ ...option, text: "" })) }
+    : node),
 });
 
 function connect({ memory, room, load, take, reply }: Exports): Module["Service"] {
@@ -96,7 +142,7 @@ function connect({ memory, room, load, take, reply }: Exports): Module["Service"
 
   let last: Script | undefined;
   let loaded = "";
-  const ask = (script: Script, at: Place | null, { values, results, locked }: State, step: Step | { do: "look" }) => {
+  const ask = (script: Script, at: Place, { values, results, locked, visits }: State, step: Step | { do: "look" }) => {
     if (script !== last) {
       const content = JSON.stringify(needed(script));
       const problem: string | null = content === loaded ? null : call(load, content);
@@ -104,7 +150,7 @@ function connect({ memory, room, load, take, reply }: Exports): Module["Service"
       loaded = content;
       last = script;
     }
-    return call(take, JSON.stringify({ at, state: { values, results, locked }, step }));
+    return call(take, JSON.stringify({ at, state: { values, results, locked, visits }, step }));
   };
 
   return {

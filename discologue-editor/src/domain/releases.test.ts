@@ -3,6 +3,7 @@ import { findMisfits, type SharedDefinitions, withShared } from "./releases";
 import { createEditorRuntime } from "./runtime";
 import type { ConversationGraph, StateVariable } from "./schema";
 import { EMPTY_GRAPH } from "./seed";
+import { effect, option, options, passage } from "./testing";
 
 const MADE_AT = 1000;
 const mood: StateVariable = { id: "1", name: "mood", type: "enum", scope: "global", defaultValue: "calm", enumValues: ["calm", "tense"] };
@@ -20,16 +21,13 @@ const shared = (change: Partial<SharedDefinitions> = {}, changedAt: { voice?: nu
 const released: ConversationGraph = {
   ...EMPTY_GRAPH,
   title: "Dockside",
-  startNodeId: "10",
+  start: "10",
   stateVariables: [{ id: "3", name: "own", type: "boolean", scope: "conversation", defaultValue: false }],
-  nodes: [{
-    id: "10", title: "Pier", voiceId: "7", text: "Fog.", position: { x: 0, y: 0 },
-    options: [{
-      id: "20", text: "Wait.", targetId: null, signals: [],
-      condition: { kind: "compare", variableId: "1", op: "eq", value: "tense" },
-      mutations: [{ id: "a", variableId: "2", op: "increment", value: 1 }, { id: "b", variableId: "3", op: "toggle", value: true }],
-    }],
-  }],
+  nodes: [
+    passage("10", "20", { name: "Pier", voiceId: "7", text: "Fog." }),
+    options("20", option("21", "30", { text: "Wait.", condition: { kind: "compare", variableId: "1", op: "eq", value: "tense" } }), option("22")),
+    { ...effect("30", null, { id: "a", variableId: "2", op: "increment", value: 1 }, { id: "b", variableId: "3", op: "toggle", value: true }), name: "Warm up" },
+  ],
 };
 
 describe("what no longer fits a release", () => {
@@ -51,11 +49,11 @@ describe("what no longer fits a release", () => {
     expect(misfits(now)).toEqual([
       {
         of: "voice", id: "7", name: "Mara", deleted: true, changedAt: 2000,
-        problems: [{ conversation: "Dockside", message: 'Passage "Pier" uses the deleted Voice "Mara".' }],
+        problems: [{ conversation: "Dockside", message: 'Passage “Pier” uses the deleted Voice “Mara”.' }],
       },
       {
         of: "stateVariable", id: "2", name: "mara.trust", deleted: true, changedAt: 2000,
-        problems: [{ conversation: "Dockside", message: 'State Mutation in "Pier" uses the deleted State Variable "mara.trust".' }],
+        problems: [{ conversation: "Dockside", message: 'Effect “Warm up” changes the deleted State Variable “mara.trust”.' }],
       },
     ]);
   });

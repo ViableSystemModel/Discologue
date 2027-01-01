@@ -1,4 +1,4 @@
-use discologue_rules::{Availability, Choice, Game, Look, Passage, Standing, Voice};
+use discologue_rules::{Availability, Choice, Game, Line, Look, Standing, Voice};
 use godot::classes::{ResourceLoader, Texture2D};
 use godot::prelude::*;
 
@@ -6,44 +6,42 @@ use crate::check::DiscoCheck;
 use crate::conversation::FOLDER;
 use crate::run::DiscoRun;
 
-/// What the game shows while a Conversation is paused. It doesn't change: when its Response Options
-/// do, the game gets another one. Its text stays the same until the player gets here again.
+/// What the game shows while a Conversation is paused: the line that was said last, and what the player
+/// can say now. It doesn't change: when its Response Options do, the game gets another one.
 #[derive(GodotClass)]
 #[class(no_init, base=RefCounted)]
 pub struct DiscoPassage {
+    /// Empty when there are Response Options before anything was said.
     #[var(no_set)]
     id: GString,
-    /// What writers call it. Not for players.
+    /// What writers call it. Often empty, and not for players.
     #[var(no_set)]
     title: GString,
     /// Null when the writer hasn't picked one.
     #[var(no_set)]
     voice: Option<Gd<DiscoVoice>>,
-    /// That of the Alternate whose Condition was met when it arrived, if it has one.
     #[var(no_set)]
     text: GString,
-    /// The Checks that led here from the Passage before, in order, with how they went. Those are
-    /// the one that the player chose, those of Passages that never arrived because they failed, and
-    /// this Passage's own. Often empty.
+    /// The Checks that led here since the player last read or chose something, in order, with how they
+    /// went. Often empty.
     #[var(no_set)]
     checks: Array<Gd<DiscoCheck>>,
     /// What the player sees, including those that are locked. Empty while the Conversation waits for
-    /// a Check.
+    /// a Check, or for `DiscoRun.proceed()`.
     #[var(no_set)]
     options: Array<Gd<DiscoOption>>,
     /// What the player doesn't see, because the writer chose to hide it while it's unavailable. Only
     /// useful for debugging.
     #[var(no_set)]
     hidden_options: Array<Gd<DiscoOption>>,
-    /// Nothing comes after it: it has no Response Options, and no other Passage is next. The Conversation
-    /// ends when the game calls `end()`.
+    /// Nothing comes after it. The Conversation ends when the game calls `end()`.
     #[var(no_set)]
     is_last: bool,
     /// There are Response Options, but none can be chosen for now. The Conversation stays paused
     /// until a State Variable or a Check Lock changes that, or the game ends it.
     #[var(no_set)]
     is_stuck: bool,
-    /// Another Passage comes next without a choice, so its text is all there is to show. That's how most
+    /// Something comes next without a choice, so its text is all there is to show for now. That's how most
     /// lines are. The game goes on with `DiscoRun.proceed()`.
     #[var(no_set)]
     is_continuing: bool,
@@ -52,19 +50,21 @@ pub struct DiscoPassage {
 }
 
 impl DiscoPassage {
-    pub fn new(passage: &Passage, look: &Look, checks: Array<Gd<DiscoCheck>>, game: &Game, run: &Gd<DiscoRun>) -> Gd<Self> {
+    pub fn new(look: &Look, checks: Array<Gd<DiscoCheck>>, game: &Game, run: &Gd<DiscoRun>) -> Gd<Self> {
         let options = |hidden: bool| {
             look.choices
                 .iter()
                 .filter(|choice| (choice.availability == Availability::Hidden) == hidden)
-                .map(|choice| DiscoOption::new(choice, game, run))
+                .map(|choice| DiscoOption::new(choice, run))
                 .collect()
         };
+        let line = look.line.as_ref();
+        let text = |read: for<'a> fn(&'a Line<'a>) -> &'a str| line.map(|line| read(line).into()).unwrap_or_default();
         Gd::from_object(DiscoPassage {
-            id: passage.id.as_str().into(),
-            title: passage.title.as_str().into(),
-            voice: passage.voice_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
-            text: look.text().unwrap_or_default().into(),
+            id: text(|line| &line.node.id),
+            title: text(|line| &line.node.name),
+            voice: line.and_then(|line| line.passage.voice_id.as_deref()).and_then(|id| game.voice(id)).map(DiscoVoice::new),
+            text: text(|line| &line.passage.text),
             checks,
             options: options(false),
             hidden_options: options(true),
@@ -75,9 +75,8 @@ impl DiscoPassage {
         })
     }
 
-    pub fn is_the_same_as(&self, other: &Self) -> bool {
-        // Until it has arrived, it can still get another Alternate.
-        self.availability == other.availability && self.text == other.text
+    pub fn offers_the_same_as(&self, other: &Self) -> bool {
+        self.availability == other.availability
     }
 }
 
@@ -97,21 +96,20 @@ pub struct DiscoOption {
     /// Hints at its skill or tone. Often empty.
     #[var(no_set)]
     tone_tag: GString,
-    /// Null when it has none. An Active one is attempted when the player chooses this, so its
-    /// `succeeded` is null here. That of a Passive one is how it went since the player got to this
-    /// Passage, or null when it wasn't attempted. This is locked or hidden then, and also when it failed.
+    /// The one that's attempted when the player chooses this, also when Effects come before it. Null when
+    /// it has none. Its `succeeded` is null here. This is locked or hidden while it can't be attempted.
     #[var(no_set)]
     check: Option<Gd<DiscoCheck>>,
 }
 
 impl DiscoOption {
-    fn new(choice: &Choice, game: &Game, run: &Gd<DiscoRun>) -> Gd<Self> {
+    fn new(choice: &Choice, run: &Gd<DiscoRun>) -> Gd<Self> {
         Gd::from_object(DiscoOption {
             id: choice.option.id.as_str().into(),
             text: choice.option.text.as_str().into(),
             is_locked: choice.availability != Availability::Available,
             tone_tag: choice.option.tone_tag.as_str().into(),
-            check: choice.option.check.as_ref().map(|check| DiscoCheck::new(check, choice.tried, run.clone(), game)),
+            check: choice.check.as_ref().map(|check| DiscoCheck::new(check, None, run.clone())),
         })
     }
 }

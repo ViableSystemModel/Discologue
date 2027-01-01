@@ -137,7 +137,7 @@ pub fn write(folder: &Path, pulled: &Pulled) -> Result<Report, String> {
             }
             Some(file) if has_same(file, content) => {
                 report.unchanged += 1;
-                // Something may have changed that isn't in the file, such as where a Passage is on the
+                // Something may have changed that isn't in the file, such as where a Node is on the
                 // canvas. That's no reason to touch it.
                 if file.changed_at.is_some() {
                     continue;
@@ -302,11 +302,10 @@ mod tests {
             id: id.to_string(),
             title: title.to_string(),
             identifier: identifier.to_string(),
-            start_node_id: "1".to_string(),
-            openings: vec![],
+            start: None,
             state_variables: vec![],
             voices: vec![],
-            passages: vec![],
+            nodes: vec![],
         }
     }
 
@@ -425,7 +424,7 @@ mod tests {
         let new = all(folder);
         let set_version = |version: &str| {
             for name in ["game.json", "conversations/gate.disco"] {
-                fs::write(folder.join(name), new[name].replace("\"schemaVersion\": 8", &format!("\"schemaVersion\": {version}"))).unwrap();
+                fs::write(folder.join(name), new[name].replace("\"schemaVersion\": 9", &format!("\"schemaVersion\": {version}"))).unwrap();
             }
         };
         set_version("5");
@@ -435,7 +434,7 @@ mod tests {
         assert_eq!(all(folder), new);
 
         // Someone else on the project has a newer plugin. This one would undo what theirs wrote.
-        set_version("9");
+        set_version("10");
         assert!(write(folder, &all_of_it).unwrap_err().contains("newer version"));
     }
 

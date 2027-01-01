@@ -10,8 +10,9 @@ import {
   type StateValue,
   type StateVariable,
 } from "./schema";
-import { type Script, BEGINNING } from "../playtest/rules";
+import { type Played, beginning } from "../playtest/rules";
 import { loadRules } from "../playtest/testing";
+import { check, options, option } from "./testing";
 
 const stateVariables: StateVariable[] = [
   { id: "1", name: "trust", type: "number", scope: "character", voiceId: "7", defaultValue: 2 },
@@ -34,17 +35,14 @@ const not = (...rules: ConditionExpr[]): ConditionExpr => ({ kind: "group", logi
 const went = (checkId: string, result: CheckOutcome): ConditionExpr => ({ kind: "check", checkId, result });
 
 const { look } = await loadRules();
-const nothing = { mutations: [], signals: [] };
 /** Whether a Response Option with this Condition can be chosen. */
 const evaluate = (condition: ConditionExpr, values = {}, results = {}) => {
-  const checks = [["1", "sway"], ["2", "other"]].map(([id, name]) =>
-    ({ id, text: "", targetId: null, ...nothing, check: { id, name, voiceId: "7", difficulty: 1, success: nothing, failure: nothing } }));
-  const option = { id: "o", text: "", targetId: null, ...nothing, condition };
-  const script: Script = {
-    startNodeId: "a", stateVariables, voices, deletedChecks: [{ id: "4", name: "charm" }],
-    nodes: [{ id: "a", title: "", voiceId: null, text: "", position: { x: 0, y: 0 }, options: [option, ...checks] }],
+  const script: Played = {
+    start: "a", startPosition: { x: 0, y: 0 }, stateVariables, voices, deletedNodes: [{ node: check("4", null, null, { code: "charm" }) }],
+    nodes: [options("a", option("o", null, { condition })), check("1", null, null, { code: "sway" }), check("2", null, null, { code: "other" })],
   };
-  return look({ ...BEGINNING, values, results }, script).choices[0].availability;
+  const { isAvailable, reason } = look({ ...beginning(0), opening: undefined, at: { spot: { kind: "at", nodeId: "a" }, line: null, ledHere: [], passed: [] }, values, results }, script).choices[0];
+  return { passed: isAvailable, reason };
 };
 const passes = (expr: ConditionExpr, values = {}, results = {}) => evaluate(expr, values, results).passed;
 const reasonFor = (expr: ConditionExpr, results = {}) => evaluate(expr, {}, results).reason;

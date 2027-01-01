@@ -4,19 +4,15 @@
 #![allow(unused, clippy::all)]
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 
-use super::check_copy_type::CheckCopy;
 use super::conversation_copy_type::ConversationCopy;
-use super::passage_copy_type::PassageCopy;
-use super::passage_option_copy_type::PassageOptionCopy;
+use super::node_copy_type::NodeCopy;
 use super::state_variable_copy_type::StateVariableCopy;
 
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
 pub struct ConversationContent {
     pub conversation: ConversationCopy,
-    pub passages: Vec<PassageCopy>,
-    pub options: Vec<PassageOptionCopy>,
-    pub checks: Vec<CheckCopy>,
+    pub nodes: Vec<NodeCopy>,
     pub state_variables: Vec<StateVariableCopy>,
 }
 
@@ -29,9 +25,7 @@ impl __sdk::InModule for ConversationContent {
 /// Provides typed access to columns for query building.
 pub struct ConversationContentCols {
     pub conversation: __sdk::__query_builder::Col<ConversationContent, ConversationCopy>,
-    pub passages: __sdk::__query_builder::Col<ConversationContent, Vec<PassageCopy>>,
-    pub options: __sdk::__query_builder::Col<ConversationContent, Vec<PassageOptionCopy>>,
-    pub checks: __sdk::__query_builder::Col<ConversationContent, Vec<CheckCopy>>,
+    pub nodes: __sdk::__query_builder::Col<ConversationContent, Vec<NodeCopy>>,
     pub state_variables: __sdk::__query_builder::Col<ConversationContent, Vec<StateVariableCopy>>,
 }
 
@@ -40,9 +34,7 @@ impl __sdk::__query_builder::HasCols for ConversationContent {
     fn cols(table_name: &'static str) -> Self::Cols {
         ConversationContentCols {
             conversation: __sdk::__query_builder::Col::new(table_name, "conversation"),
-            passages: __sdk::__query_builder::Col::new(table_name, "passages"),
-            options: __sdk::__query_builder::Col::new(table_name, "options"),
-            checks: __sdk::__query_builder::Col::new(table_name, "checks"),
+            nodes: __sdk::__query_builder::Col::new(table_name, "nodes"),
             state_variables: __sdk::__query_builder::Col::new(table_name, "state_variables"),
         }
     }

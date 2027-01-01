@@ -20,7 +20,7 @@ interface InputRecorderProps {
   onCancel: () => void;
 }
 
-const THINGS: Record<Where, string> = { background: "the background", card: "the Passage", dot: "the link dot", line: "the link" };
+const THINGS: Record<Where, string> = { background: "the background", card: "the node", dot: "the link dot", line: "the link" };
 
 function instructions(action: Action, device: Device, mac: boolean): string {
   const { takes, on, keysOnly } = infoOf(action);
@@ -176,7 +176,7 @@ export function InputRecorder(props: InputRecorderProps) {
                 data-node-id={id}
                 class={["paper-grain absolute h-[52%] w-[34%] rounded-sm border border-bone-300/30 bg-ink-900 p-2.5 shadow-lg", at, { "opacity-40": dimmed("card") && dimmed("dot") }]}
               >
-                <span class={{ "opacity-40": dimmed("card") }}>Passage</span>
+                <span class={{ "opacity-40": dimmed("card") }}>Node</span>
                 <Show when={id === "a"}>
                   <span class={["pointer-events-none absolute top-[81%] right-3.5 -translate-y-1/2", { "opacity-40": dimmed("dot") }]}>link dot</span>
                   <span

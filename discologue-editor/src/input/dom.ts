@@ -6,19 +6,18 @@ export function targetOf(element: EventTarget | null): Target | undefined {
   if (!(element instanceof Element)) return undefined;
   const { nodeId: cardId } = element.closest<HTMLElement>("[data-node-id]")?.dataset ?? {};
   const dot = element.closest<HTMLElement>("[data-dot]");
-  // Empty for a Passage's own Check.
-  if (dot) return { on: "dot", cardId, optionId: dot.dataset.dot || undefined, failure: "failure" in dot.dataset };
+  if (dot) return { on: "dot", cardId, key: dot.dataset.dot };
   if (element.closest("button, a, input, [data-control]")) return undefined;
   if (cardId !== undefined) return { on: "card", cardId };
   const line = element.closest<SVGElement>("[data-line]")?.dataset;
-  if (line) return { on: "line", cardId: line.line, optionId: line.option, failure: "failure" in line };
+  if (line) return { on: "line", cardId: line.line, key: line.key };
   return { on: "background" };
 }
 
 /** About as far as a finger lands from where someone meant it to. */
 const REACH = 24;
 
-/** The closest link dot to a finger that's on the canvas, or on the same Passage as the dot. */
+/** The closest link dot to a finger that's on the canvas, or on the same card as the dot. */
 export function dotNear(canvas: Element, on: Target, { clientX, clientY }: { clientX: number; clientY: number }): Target | undefined {
   let [closest, reach] = [undefined as Target | undefined, REACH];
   for (const dot of canvas.querySelectorAll("[data-dot]")) {
@@ -26,7 +25,7 @@ export function dotNear(canvas: Element, on: Target, { clientX, clientY }: { cli
     const distance = Math.hypot(left + width / 2 - clientX, top + height / 2 - clientY);
     if (distance >= reach) continue;
     const target = targetOf(dot);
-    // Another Passage may be on top of it.
+    // Another card may be on top of it.
     if ((on.on === "card" || on.on === "dot") && target?.cardId !== on.cardId) continue;
     [closest, reach] = [target, distance];
   }

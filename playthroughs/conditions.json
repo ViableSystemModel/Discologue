@@ -1,282 +1,495 @@
 {
   "scene": {
-    "schemaVersion": 8,
+    "schemaVersion": 9,
     "id": "conditions",
     "title": "Conditions",
     "identifier": "conditions",
-    "subtitle": "",
-    "startNodeId": "comparisons",
+    "start": "comparisons",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
     "stateVariables": [
-      {"id": "trust", "name": "trust", "type": "number", "scope": "global", "defaultValue": 1},
-      {"id": "ready", "name": "ready", "type": "boolean", "scope": "global", "defaultValue": false},
-      {"id": "name", "name": "name", "type": "string", "scope": "global", "defaultValue": "Harbour Master"},
-      {"id": "mood", "name": "mood", "type": "enum", "scope": "global", "defaultValue": "calm", "enumValues": ["calm", "tense"]},
-      {"id": "gone", "name": "gone", "type": "boolean", "scope": "global", "defaultValue": true, "deleted": "itself"}
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
     ],
-    "voices": [{"id": "mara", "name": "Mara", "identifier": "mara", "color": "#5cb0d6"}],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
     "nodes": [
       {
+        "kind": "passage",
         "id": "comparisons",
-        "title": "comparisons",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "voiceId": "mara",
         "text": "This is comparisons.",
-        "position": {"x": 0, "y": 0},
+        "next": "comparisons-options"
+      },
+      {
+        "kind": "options",
+        "id": "comparisons-options",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "options": [
           {
             "id": "trust-is-1",
             "text": "trust-is-1",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "trust", "op": "eq", "value": 1},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "eq",
+              "value": 1
+            },
+            "next": null
           },
           {
             "id": "trust-isnt-1",
             "text": "trust-isnt-1",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "trust", "op": "neq", "value": 1},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "neq",
+              "value": 1
+            },
+            "next": null
           },
           {
             "id": "trust-over-1",
             "text": "trust-over-1",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "trust", "op": "gt", "value": 1},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "gt",
+              "value": 1
+            },
+            "next": null
           },
           {
             "id": "trust-from-1",
             "text": "trust-from-1",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "trust", "op": "gte", "value": 1},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "gte",
+              "value": 1
+            },
+            "next": null
           },
           {
             "id": "trust-under-1",
             "text": "trust-under-1",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "trust", "op": "lt", "value": 1},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "lt",
+              "value": 1
+            },
+            "next": null
           },
           {
             "id": "trust-to-1",
             "text": "trust-to-1",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "trust", "op": "lte", "value": 1},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "lte",
+              "value": 1
+            },
+            "next": null
           },
           {
             "id": "ready",
             "text": "ready",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "ready", "op": "eq", "value": true},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "ready",
+              "op": "eq",
+              "value": true
+            },
+            "next": null
           },
           {
             "id": "tense",
             "text": "tense",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "mood", "op": "eq", "value": "tense"},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "mood",
+              "op": "eq",
+              "value": "tense"
+            },
+            "next": null
           },
           {
             "id": "name-any-case",
             "text": "name-any-case",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "name", "op": "eq", "value": "HARBOUR master"},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "name",
+              "op": "eq",
+              "value": "HARBOUR master"
+            },
+            "next": null
           },
           {
             "id": "name-contains",
             "text": "name-contains",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "name", "op": "contains", "value": "our M"},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "name",
+              "op": "contains",
+              "value": "our M"
+            },
+            "next": null
           },
           {
             "id": "name-isnt",
             "text": "name-isnt",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "name", "op": "neq", "value": "harbour master"},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "name",
+              "op": "neq",
+              "value": "harbour master"
+            },
+            "next": null
           }
         ]
       },
       {
+        "kind": "passage",
         "id": "groups",
-        "title": "groups",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "voiceId": "mara",
         "text": "This is groups.",
-        "position": {"x": 0, "y": 0},
+        "next": "groups-options"
+      },
+      {
+        "kind": "options",
+        "id": "groups-options",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "options": [
-          {"id": "no-condition", "text": "no-condition", "targetId": null, "mutations": [], "signals": []},
+          {
+            "id": "no-condition",
+            "text": "no-condition",
+            "next": null
+          },
           {
             "id": "all-of",
             "text": "all-of",
-            "targetId": null,
-            "condition": {
-              "kind": "group",
-              "logic": "and",
-              "negate": false,
-              "rules": [{"kind": "compare", "variableId": "ready", "op": "eq", "value": true}, {"kind": "compare", "variableId": "trust", "op": "gte", "value": 2}]
-            },
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "any-of",
-            "text": "any-of",
-            "targetId": null,
-            "condition": {
-              "kind": "group",
-              "logic": "or",
-              "negate": false,
-              "rules": [{"kind": "compare", "variableId": "ready", "op": "eq", "value": true}, {"kind": "compare", "variableId": "trust", "op": "gte", "value": 2}]
-            },
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "none-of",
-            "text": "none-of",
-            "targetId": null,
-            "condition": {
-              "kind": "group",
-              "logic": "or",
-              "negate": true,
-              "rules": [{"kind": "compare", "variableId": "ready", "op": "eq", "value": true}, {"kind": "compare", "variableId": "trust", "op": "gte", "value": 2}]
-            },
-            "mutations": [],
-            "signals": []
-          },
-          {
-            "id": "nested",
-            "text": "nested",
-            "targetId": null,
             "condition": {
               "kind": "group",
               "logic": "and",
               "negate": false,
               "rules": [
-                {"kind": "compare", "variableId": "ready", "op": "eq", "value": true},
+                {
+                  "kind": "compare",
+                  "variableId": "ready",
+                  "op": "eq",
+                  "value": true
+                },
+                {
+                  "kind": "compare",
+                  "variableId": "trust",
+                  "op": "gte",
+                  "value": 2
+                }
+              ]
+            },
+            "next": null
+          },
+          {
+            "id": "any-of",
+            "text": "any-of",
+            "condition": {
+              "kind": "group",
+              "logic": "or",
+              "negate": false,
+              "rules": [
+                {
+                  "kind": "compare",
+                  "variableId": "ready",
+                  "op": "eq",
+                  "value": true
+                },
+                {
+                  "kind": "compare",
+                  "variableId": "trust",
+                  "op": "gte",
+                  "value": 2
+                }
+              ]
+            },
+            "next": null
+          },
+          {
+            "id": "none-of",
+            "text": "none-of",
+            "condition": {
+              "kind": "group",
+              "logic": "or",
+              "negate": true,
+              "rules": [
+                {
+                  "kind": "compare",
+                  "variableId": "ready",
+                  "op": "eq",
+                  "value": true
+                },
+                {
+                  "kind": "compare",
+                  "variableId": "trust",
+                  "op": "gte",
+                  "value": 2
+                }
+              ]
+            },
+            "next": null
+          },
+          {
+            "id": "nested",
+            "text": "nested",
+            "condition": {
+              "kind": "group",
+              "logic": "and",
+              "negate": false,
+              "rules": [
+                {
+                  "kind": "compare",
+                  "variableId": "ready",
+                  "op": "eq",
+                  "value": true
+                },
                 {
                   "kind": "group",
                   "logic": "or",
                   "negate": false,
                   "rules": [
-                    {"kind": "compare", "variableId": "trust", "op": "gte", "value": 2},
-                    {"kind": "compare", "variableId": "mood", "op": "eq", "value": "tense"}
+                    {
+                      "kind": "compare",
+                      "variableId": "trust",
+                      "op": "gte",
+                      "value": 2
+                    },
+                    {
+                      "kind": "compare",
+                      "variableId": "mood",
+                      "op": "eq",
+                      "value": "tense"
+                    }
                   ]
                 }
               ]
             },
-            "mutations": [],
-            "signals": []
+            "next": null
           },
           {
             "id": "empty",
             "text": "empty",
-            "targetId": null,
-            "condition": {"kind": "group", "logic": "and", "negate": false, "rules": []},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "group",
+              "logic": "and",
+              "negate": false,
+              "rules": []
+            },
+            "next": null
           },
           {
             "id": "empty-negated",
             "text": "empty-negated",
-            "targetId": null,
-            "condition": {"kind": "group", "logic": "and", "negate": true, "rules": []},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "group",
+              "logic": "and",
+              "negate": true,
+              "rules": []
+            },
+            "next": null
           }
         ]
       },
       {
+        "kind": "passage",
         "id": "unworkable",
-        "title": "unworkable",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "voiceId": "mara",
         "text": "This is unworkable.",
-        "position": {"x": 0, "y": 0},
+        "next": "unworkable-options"
+      },
+      {
+        "kind": "options",
+        "id": "unworkable-options",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
         "options": [
-          {"id": "fine", "text": "fine", "targetId": null, "mutations": [], "signals": []},
+          {
+            "id": "fine",
+            "text": "fine",
+            "next": null
+          },
           {
             "id": "unfinished",
             "text": "unfinished",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": null, "op": "eq", "value": true},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": null,
+              "op": "eq",
+              "value": true
+            },
+            "next": null
           },
           {
             "id": "unfinished-negated",
             "text": "unfinished-negated",
-            "targetId": null,
-            "condition": {"kind": "group", "logic": "and", "negate": true, "rules": [{"kind": "compare", "variableId": null, "op": "eq", "value": true}]},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "group",
+              "logic": "and",
+              "negate": true,
+              "rules": [
+                {
+                  "kind": "compare",
+                  "variableId": null,
+                  "op": "eq",
+                  "value": true
+                }
+              ]
+            },
+            "next": null
           },
           {
             "id": "deleted",
             "text": "deleted",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "gone", "op": "eq", "value": true},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "gone",
+              "op": "eq",
+              "value": true
+            },
+            "next": null
           },
           {
             "id": "deleted-in-any-of",
             "text": "deleted-in-any-of",
-            "targetId": null,
             "condition": {
               "kind": "group",
               "logic": "or",
               "negate": false,
-              "rules": [{"kind": "compare", "variableId": "gone", "op": "eq", "value": true}, {"kind": "compare", "variableId": "trust", "op": "eq", "value": 1}]
+              "rules": [
+                {
+                  "kind": "compare",
+                  "variableId": "gone",
+                  "op": "eq",
+                  "value": true
+                },
+                {
+                  "kind": "compare",
+                  "variableId": "trust",
+                  "op": "eq",
+                  "value": 1
+                }
+              ]
             },
-            "mutations": [],
-            "signals": []
+            "next": null
           },
           {
             "id": "unknown",
             "text": "unknown",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "nowhere", "op": "neq", "value": 1},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "nowhere",
+              "op": "neq",
+              "value": 1
+            },
+            "next": null
           },
           {
             "id": "wrong-operator",
             "text": "wrong-operator",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "ready", "op": "gt", "value": false},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "ready",
+              "op": "gt",
+              "value": false
+            },
+            "next": null
           },
           {
             "id": "wrong-type",
             "text": "wrong-type",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "trust", "op": "neq", "value": "1"},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "trust",
+              "op": "neq",
+              "value": "1"
+            },
+            "next": null
           },
           {
             "id": "removed-value",
             "text": "removed-value",
-            "targetId": null,
-            "condition": {"kind": "compare", "variableId": "mood", "op": "neq", "value": "furious"},
-            "mutations": [],
-            "signals": []
+            "condition": {
+              "kind": "compare",
+              "variableId": "mood",
+              "op": "neq",
+              "value": "furious"
+            },
+            "next": null
           }
         ]
       }
@@ -288,62 +501,216 @@
       "steps": [
         {
           "do": "start",
-          "expect": {"standing": "open", "passage": "comparisons", "available": ["trust-is-1", "trust-from-1", "trust-to-1", "name-any-case", "name-contains"]}
+          "expect": {
+            "standing": "open",
+            "passage": "comparisons",
+            "available": [
+              "trust-is-1",
+              "trust-from-1",
+              "trust-to-1",
+              "name-any-case",
+              "name-contains"
+            ]
+          }
         },
         {
           "do": "set",
           "variable": "trust",
           "value": 1.5,
-          "expect": {"available": ["trust-isnt-1", "trust-over-1", "trust-from-1", "name-any-case", "name-contains"]}
+          "expect": {
+            "available": [
+              "trust-isnt-1",
+              "trust-over-1",
+              "trust-from-1",
+              "name-any-case",
+              "name-contains"
+            ]
+          }
         },
         {
           "do": "set",
           "variable": "trust",
           "value": -3,
-          "expect": {"available": ["trust-isnt-1", "trust-under-1", "trust-to-1", "name-any-case", "name-contains"]}
+          "expect": {
+            "available": [
+              "trust-isnt-1",
+              "trust-under-1",
+              "trust-to-1",
+              "name-any-case",
+              "name-contains"
+            ]
+          }
         },
         {
           "do": "set",
           "variable": "ready",
           "value": true,
-          "expect": {"available": ["trust-isnt-1", "trust-under-1", "trust-to-1", "ready", "name-any-case", "name-contains"]}
+          "expect": {
+            "available": [
+              "trust-isnt-1",
+              "trust-under-1",
+              "trust-to-1",
+              "ready",
+              "name-any-case",
+              "name-contains"
+            ]
+          }
         },
         {
           "do": "set",
           "variable": "mood",
           "value": "tense",
-          "expect": {"available": ["trust-isnt-1", "trust-under-1", "trust-to-1", "ready", "tense", "name-any-case", "name-contains"]}
+          "expect": {
+            "available": [
+              "trust-isnt-1",
+              "trust-under-1",
+              "trust-to-1",
+              "ready",
+              "tense",
+              "name-any-case",
+              "name-contains"
+            ]
+          }
         },
         {
           "do": "set",
           "variable": "name",
           "value": "",
-          "expect": {"available": ["trust-isnt-1", "trust-under-1", "trust-to-1", "ready", "tense", "name-isnt"]}
+          "expect": {
+            "available": [
+              "trust-isnt-1",
+              "trust-under-1",
+              "trust-to-1",
+              "ready",
+              "tense",
+              "name-isnt"
+            ]
+          }
         }
       ]
     },
     {
       "name": "combines comparisons in groups",
       "steps": [
-        {"do": "startAt", "passage": "groups", "expect": {"available": ["no-condition", "none-of", "empty"]}},
-        {"do": "set", "variable": "ready", "value": true, "expect": {"available": ["no-condition", "any-of", "empty"]}},
-        {"do": "set", "variable": "mood", "value": "tense", "expect": {"available": ["no-condition", "any-of", "nested", "empty"]}},
-        {"do": "set", "variable": "trust", "value": 2, "expect": {"available": ["no-condition", "all-of", "any-of", "nested", "empty"]}},
-        {"do": "set", "variable": "ready", "value": false, "expect": {"available": ["no-condition", "any-of", "empty"]}}
+        {
+          "do": "startAt",
+          "expect": {
+            "available": [
+              "no-condition",
+              "none-of",
+              "empty"
+            ]
+          },
+          "node": "groups"
+        },
+        {
+          "do": "set",
+          "variable": "ready",
+          "value": true,
+          "expect": {
+            "available": [
+              "no-condition",
+              "any-of",
+              "empty"
+            ]
+          }
+        },
+        {
+          "do": "set",
+          "variable": "mood",
+          "value": "tense",
+          "expect": {
+            "available": [
+              "no-condition",
+              "any-of",
+              "nested",
+              "empty"
+            ]
+          }
+        },
+        {
+          "do": "set",
+          "variable": "trust",
+          "value": 2,
+          "expect": {
+            "available": [
+              "no-condition",
+              "all-of",
+              "any-of",
+              "nested",
+              "empty"
+            ]
+          }
+        },
+        {
+          "do": "set",
+          "variable": "ready",
+          "value": false,
+          "expect": {
+            "available": [
+              "no-condition",
+              "any-of",
+              "empty"
+            ]
+          }
+        }
       ]
     },
     {
       "name": "never makes a Response Option available when its Condition can't be worked out",
-      "steps": [{"do": "startAt", "passage": "unworkable", "expect": {"standing": "open", "available": ["fine", "removed-value"]}}]
+      "steps": [
+        {
+          "do": "startAt",
+          "expect": {
+            "standing": "open",
+            "available": [
+              "fine",
+              "removed-value"
+            ]
+          },
+          "node": "unworkable"
+        }
+      ]
     },
     {
       "name": "refuses a locked Response Option",
       "steps": [
-        {"do": "start"},
-        {"do": "choose", "option": "ready", "expect": {"refused": "unavailable", "standing": "open", "passage": "comparisons", "values": {"trust": 1}}},
-        {"do": "choose", "option": "all-of", "expect": {"refused": "absent", "passage": "comparisons"}},
-        {"do": "set", "variable": "ready", "value": true},
-        {"do": "choose", "option": "ready", "expect": {"standing": "ended", "passage": null}}
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "ready",
+          "expect": {
+            "refused": "unavailable",
+            "standing": "open",
+            "passage": "comparisons",
+            "values": {
+              "trust": 1
+            }
+          }
+        },
+        {
+          "do": "choose",
+          "option": "all-of",
+          "expect": {
+            "refused": "absent",
+            "passage": "comparisons"
+          }
+        },
+        {
+          "do": "set",
+          "variable": "ready",
+          "value": true
+        },
+        {
+          "do": "choose",
+          "option": "ready",
+          "expect": {
+            "standing": "ended",
+            "passage": null
+          }
+        }
       ]
     }
   ]

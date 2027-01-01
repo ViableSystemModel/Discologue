@@ -2,242 +2,116 @@ import { Cause, Logger } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { alsoLogTo } from "../errors/errors";
 import { createEditorRuntime } from "./runtime";
-import { type ConversationGraph, type PassageNode, type ResponseOption, type Check, type StateVariable, START_ID, voiceLabel } from "./schema";
+import { type ConditionExpr, type ConversationGraph, type GraphNode, type StateMutation, type StateVariable, type Target, START_ID, voiceLabel } from "./schema";
+import { branch, check, effect, exit, graphOf, line, option, options, passage, portal, sequence, stack } from "./testing";
 
 const trust: StateVariable = { id: "1", name: "trust", type: "number", scope: "global", defaultValue: 1 };
 const ready: StateVariable = { id: "2", name: "ready", type: "boolean", scope: "conversation", defaultValue: false };
+const isReady: ConditionExpr = { kind: "compare", variableId: "2", op: "eq", value: true };
+const says = (id: string, next: Target = null, voiceId: string | null = "7") => passage(id, next, { voiceId });
 
-describe("checking and exporting", () => {
-  let dispose: (() => Promise<void>) | undefined;
-  afterEach(async () => { await dispose?.(); dispose = undefined; });
-  const start = () => {
-    const runtime = createEditorRuntime();
-    dispose = runtime.dispose;
-    return runtime;
-  };
+let dispose: (() => Promise<void>) | undefined;
+afterEach(async () => { await dispose?.(); dispose = undefined; });
+const start = () => {
+  const runtime = createEditorRuntime();
+  dispose = runtime.dispose;
+  return runtime;
+};
+/** Starts with the first one. */
+const graph = (...nodes: GraphNode[]): ConversationGraph => ({
+  ...graphOf(nodes[0]?.id ?? null, ...nodes),
+  voices: [
+    { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
+    { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
+    { id: "9", name: "Unused", identifier: "unused", color: "#5cb0d6" },
+  ],
+  stateVariables: [trust, ready, { ...trust, id: "5", name: "unused" }, { ...trust, id: "6", name: "warmth", scope: "character", voiceId: "9" }],
+});
+const found = (written: ConversationGraph) => start().validateGraph(written).map(({ severity, nodeId, message }) => `${severity} ${nodeId}: ${message}`);
 
-  const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
-    ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
-  const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 8, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
-    voices: [
-      { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
-      { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
-      { id: "9", name: "Unused", identifier: "unused", color: "#5cb0d6" },
-    ],
-    stateVariables: [trust, ready, { ...trust, id: "5", name: "unused" }, { ...trust, id: "6", name: "warmth", scope: "character", voiceId: "9" }],
+describe("checking", () => {
+  it("has nothing to say about what's fine, also when it goes round by way of the player", () => {
+    expect(found(graph(says("a", "o"), options("o", option("1", "k"), option("2", "s"), option("3")), check("k", "e", "o"), effect("e", "o"), sequence("s", "b", "c"), says("b", "o"), says("c", "o")))).toEqual([]);
   });
 
-  it("points out Passages without a Voice, or with a deleted one", () => {
-    const messages = (voiceId: string | null) =>
-      start().validateGraph(graph([passage("a", { voiceId })])).map((diagnostic) => diagnostic.message);
-    expect(messages("7")).toEqual([]);
-    expect(messages(null)).toEqual(['Passage "a" has no Voice.']);
-    expect(messages("8")).toEqual(['Passage "a" uses the deleted Voice "Ivo".']);
+  it("points out a start that leads nowhere", () => {
+    expect(found({ ...graph(says("a")), start: null })).toEqual([`error ${START_ID}: The start leads nowhere, so there’s nothing to play.`]);
   });
 
-  it("tells Voices with the same name apart by identifier", () => {
-    const voice = (id: string, name: string, identifier: string) => ({ id, name, identifier, color: "#5cb0d6" });
-    const voices = [voice("1", "Guard", "guard"), voice("2", "guard", "gate_guard"), voice("3", "Mara", "mara")];
-    expect(voices.map((each) => voiceLabel(each, voices))).toEqual(["Guard (guard)", "guard (gate_guard)", "Mara"]);
+  it("points out Voices that are missing or deleted", () => {
+    expect(found(graph(says("a", null, null)))).toEqual(["warning a: Passage “a” has no Voice."]);
+    expect(found(graph(says("a", null, "8")))).toEqual(["warning a: Passage “a” uses the deleted Voice “Ivo”."]);
+    expect(found(graph(check("k", null, null, { voiceId: "99" })))).toEqual(["warning k: Check “k” uses a Voice that doesn’t exist."]);
+    expect(found(graph(check("k")))).toEqual([]);
   });
 
-  it("points out a Response Option that leads to a deleted Passage", () => {
-    const option = { id: "o", text: "Go on", targetId: "gone", mutations: [], signals: [] };
-    const withDeleted = { ...graph([passage("a", { options: [option] })]), deletedPassages: [{ id: "gone", title: "Pier" }] };
-    const messages = start().validateGraph(withDeleted).map(({ message }) => message);
-    expect(messages).toContain('Option "Go on" in "a" leads to the deleted Passage "Pier".');
+  it("points out Options that players get stuck at", () => {
+    expect(found(graph(options("o")))).toEqual([expect.stringMatching(/^error o: .* has nothing to choose, so players get stuck there\.$/)]);
+    expect(found(graph(options("o", option("1", null, { condition: isReady }))))).toEqual([expect.stringMatching(/^info o: .* has a Condition on every Response Option/)]);
   });
 
-  it("exports only what the Conversation uses", async () => {
-    const option = { id: "o", text: "", targetId: null, signals: [], mutations: [{ id: "m", variableId: "6", op: "set" as const, value: 1 }],
-      condition: { kind: "compare" as const, variableId: "1", op: "eq" as const, value: 1 } };
-    const exported = JSON.parse(await start().encodeGraphJson(graph([passage("a", { options: [option] })])));
-    expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["trust", "ready", "warmth"]);
-    expect(exported).not.toHaveProperty("deletedPassages");
-    expect(exported).not.toHaveProperty("deletedChecks");
-    expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
-  });
-
-  const nothing = { mutations: [], signals: [] };
-  const checked = (change: Partial<Check> = {}): ResponseOption => ({
-    id: "o", text: "Go on", targetId: null, ...nothing,
-    check: { id: "c", name: "sway", voiceId: "7", difficulty: 10, success: nothing, failure: nothing, failureTargetId: null, ...change },
-  });
-  const check = (option: ResponseOption, ...others: PassageNode[]) => start().validateGraph(graph([passage("a", { options: [option] }), ...others]));
-
-  it("points out Checks whose Voice is deleted or never existed, and not those without one", () => {
-    const messages = (voiceId: string | null) => check(checked({ voiceId })).map(({ severity, message }) => `${severity}: ${message}`);
-    expect(messages("7")).toEqual([]);
-    expect(messages(null)).toEqual([]);
-    expect(messages("8")).toEqual(['warning: Check "sway" in "a" uses the deleted Voice "Ivo".']);
-    expect(messages("99")).toEqual(['warning: Check "sway" in "a" uses a Voice that doesn\'t exist.']);
-  });
-
-  it("checks what follows success and failure like anything else", () => {
-    expect(check(checked({ failureTargetId: "b" }), passage("b"))).toEqual([]);
-    expect(check({ ...checked({ failureTargetId: "gone" }), targetId: "gone too" }).map(({ message }) => message)).toEqual([
-      'Passing the Check "sway" in "a" leads to a Passage that doesn\'t exist.',
-      'Failing the Check "sway" in "a" leads to a Passage that doesn\'t exist.',
+  it("points out Conditions that are missing or can't be met", () => {
+    const check = (checkId: string): ConditionExpr => ({ kind: "check", checkId, result: "succeeded" });
+    const nodes = [branch("r", null, { id: "1", next: null }, { id: "2", condition: check("gone"), next: null }, { id: "3", condition: check("never"), next: null })];
+    const deleted = { node: { kind: "check", id: "gone", code: "charm", position: { x: 0, y: 0 }, voiceId: null, difficulty: 1, success: null, failure: null } as const };
+    expect(found({ ...graph(...nodes), deletedNodes: [deleted] })).toEqual([
+      expect.stringMatching(/^warning r: .* never goes the way of case 1, which has no Condition\.$/),
+      expect.stringMatching(/^error r: In case 2 of Branch .*the deleted Check "charm"/),
+      expect.stringMatching(/^error r: In case 3 of Branch .*a Check that doesn't exist/),
     ]);
-    const wrong = { mutations: [{ id: "m", variableId: null, op: "set" as const, value: 1 }], signals: [] };
-    const nameless = { mutations: [], signals: [{ id: "s", name: "", fields: [] }] };
-    expect(check(checked({ success: wrong, failure: nameless })).map(({ id }) => id)).toEqual(["empty-kv-o-m", "empty-sig-o-s"]);
-  });
-
-  const own = (id: string, failureTargetId?: string | null, change: Partial<Check> = {}) =>
-    passage(id, { check: { ...checked({ id: `c-${id}`, name: id, passive: true, ...change }).check!, failureTargetId } });
-  const messagesOf = (...nodes: PassageNode[]) => start().validateGraph(graph(nodes)).map(({ severity, message }) => `${severity}: ${message}`);
-
-  it("checks where a Passage's own Check leads on success", () => {
-    const leading = (successTargetId: string, change: Partial<PassageNode> = {}) =>
-      ({ ...own("a", "b"), ...change, check: { ...own("a", "b").check!, successTargetId } });
-    // Without Response Options, success shows the Passage and leads on.
-    expect(messagesOf(leading("b"), passage("b"))).toEqual([]);
-    // With some, they can never be chosen.
-    expect(messagesOf(leading("b", { options: [{ id: "o", text: "Go", targetId: null, ...nothing }] }), passage("b"))).toEqual([
-      'warning: Passing the Check "a" of "a" leads on, so its 1 Response Option can never be chosen.',
-    ]);
-    expect(messagesOf(leading("gone"), passage("b"))).toEqual([
-      'error: Passing the Check "a" in "a" leads to a Passage that doesn\'t exist.',
+    expect(found(graph(options("o", option("1", null, { condition: { ...isReady, variableId: null } }), option("2"))))).toEqual([
+      expect.stringMatching(/^error o: In Response Option 1 of /),
     ]);
   });
 
-  it("checks the Passage that comes next without a choice", () => {
-    expect(messagesOf(passage("a", { targetId: "b" }), passage("b"))).toEqual([]);
-    expect(messagesOf(passage("a", { targetId: "gone" }))).toEqual(['error: Going on from "a" leads to a Passage that doesn\'t exist.']);
-    // While something else decides what comes next, its link does nothing.
-    const options = [{ id: "o", text: "Go", targetId: null, ...nothing }];
-    expect(messagesOf(passage("a", { targetId: "b", options }), passage("b"))).toEqual(['info: "b" is unreachable from the start.']);
-    const led = own("a", "b");
-    expect(messagesOf({ ...led, targetId: "gone", check: { ...led.check!, successTargetId: "b" } }, passage("b"))).toEqual([]);
+  it("points out Effects that change nothing, as the playtest skips them", () => {
+    const mutations: StateMutation[] = [
+      { id: "m1", variableId: "1", op: "set", value: "high" },
+      { id: "m2", variableId: "1", op: "increment", value: "2" },
+      { id: "m3", variableId: "1", op: "toggle", value: true },
+      { id: "m4", variableId: null, op: "set", value: 1 },
+      { id: "m5", variableId: "1", op: "increment", value: 2 },
+      { id: "m6", checkId: "gone", op: "unlock" },
+    ];
+    const nameless = { ...effect("e", null, ...mutations), signals: [{ id: "s", name: "", fields: [] }] };
+    expect(start().validateGraph(graph(nameless)).map(({ id }) => id)).toEqual(["e-m1", "e-m2", "e-m3", "e-m4", "e-m6", "e-s"]);
   });
 
-  it("checks a Passage's own Check like those of Response Options", () => {
-    expect(messagesOf(own("a", "b"), passage("b"))).toEqual([]);
-    expect(messagesOf(own("a", null))).toEqual([]);
-    expect(messagesOf(own("a"))).toEqual(['warning: Nobody has chosen where failing the Check "a" of "a" leads. Until then, it ends the Conversation.']);
-    expect(messagesOf(own("a", "gone"))).toEqual(['error: Failing the Check "a" in "a" leads to a Passage that doesn\'t exist.']);
-    expect(messagesOf(own("a", null, { voiceId: null }))).toEqual([]);
-    expect(messagesOf(own("a", null, { voiceId: "8" }))).toEqual(['warning: Check "a" in "a" uses the deleted Voice "Ivo".']);
-    const wrong = { mutations: [{ id: "m", variableId: null, op: "set" as const, value: 1 }], signals: [{ id: "s", name: "", fields: [] }] };
-    expect(messagesOf(own("a", null, { failure: wrong }))).toEqual([
-      'warning: Check in "a" has a State Mutation without a State Variable.',
-      'warning: Check in "a" emits a Signal Hook with an empty name.',
+  it("points out what can't be reached, once for a whole Stack, and blames the Stack for what's wrong in it", () => {
+    expect(found(graph(says("a"), stack("s", null, line("b"), line("c"))))).toEqual([
+      "info s: Passage “b” can’t be reached from the start.",
+      "warning s: Passage “b” has no Voice.",
+      "warning s: Passage “c” has no Voice.",
+    ]);
+    expect(found(graph(stack("s", null)))).toEqual([
+      // Going straight on leads nowhere here.
+      `error ${START_ID}: The start leads nowhere, so there’s nothing to play.`,
+      expect.stringMatching(/^info s: Stack .* has nothing in it/),
     ]);
   });
 
-  it("doesn't look at where failing a Passive one of a Response Option would lead", () => {
-    expect(check(checked({ passive: true, failureTargetId: "gone" }))).toEqual([]);
-    expect(check(checked({ passive: true, failureTargetId: "b" }), passage("b")).map(({ id }) => id)).toEqual(["unreachable-b"]);
-  });
-
-  it("points out each loop of failing Checks once", () => {
-    const entry = passage("a", { options: ["b", "e", "f"].map((targetId) => ({ ...checked(), check: undefined, id: targetId, targetId })) });
-    expect(messagesOf(entry, own("b", "c"), own("c", "d"), own("d", "c"), own("e", "e"), own("f", "g"), passage("g"))).toEqual([
-      'warning: Failing the Checks of "c" and "d" leads round in a loop. When all of them fail, the Conversation ends.',
-      'warning: Failing the Check "e" leads back to "e", which ends the Conversation.',
+  it("points out portals that lead nowhere, and ends that nothing uses", () => {
+    expect(found(graph(says("a", "p"), portal("p", "x"), exit("x")))).toEqual([expect.stringMatching(/^warning x: A portal leads nowhere/)]);
+    expect(found(graph(says("a", "p"), portal("p", "gone")))).toEqual([expect.stringMatching(/^warning p: A portal has no exit anymore/)]);
+    expect(found(graph(says("a"), portal("p", "x"), exit("x", "a"), exit("y", "a")))).toEqual([
+      expect.stringMatching(/^info p: Nothing leads into the portal/),
+      expect.stringMatching(/^info y: No portal leads to the exit/),
     ]);
   });
 
-  it("exports what only a Passage's own Check uses", async () => {
-    const failure = { mutations: [{ id: "m", variableId: "5", op: "set" as const, value: 1 }], signals: [] };
-    const node = own("a", undefined, { voiceId: "9", failure });
-    const exported = JSON.parse(await start().encodeGraphJson(graph([node])));
-    expect(exported.nodes[0].check).toEqual(JSON.parse(JSON.stringify(node.check)));
-    expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["ready", "unused"]);
-    expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
-  });
-
-  it("exports the Voices and State Variables of Checks", async () => {
-    const failure = { mutations: [{ id: "m", variableId: "5", op: "set" as const, value: 1 }], signals: [] };
-    const option = checked({ voiceId: "9", failure });
-    const exported = JSON.parse(await start().encodeGraphJson(graph([passage("a", { options: [option] })])));
-    expect(exported.nodes[0].options[0]).toEqual(option);
-    expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["ready", "unused"]);
-    expect(exported.voices.map((voice: { name: string }) => voice.name)).toEqual(["Mara", "Unused"]);
-  });
-
-  it("points out Conditions and State Mutations about a Check that was deleted, or never was", () => {
-    const condition = { kind: "group" as const, logic: "or" as const, negate: false, rules: ["c", "gone", "never"].map((checkId) =>
-      ({ kind: "check" as const, checkId, result: "succeeded" as const })) };
-    const mutations = ["c", "gone", "never"].map((checkId) => ({ id: checkId, checkId, op: "unlock" as const }));
-    const option = checked({ failure: { mutations, signals: [] } });
-    const withDeleted = { ...graph([passage("a", { options: [{ ...option, condition }] })]), deletedChecks: [{ id: "gone", name: "charm" }] };
-    expect(start().validateGraph(withDeleted).map(({ severity, message }) => `${severity}: ${message}`)).toEqual([
-      'error: In "a": Condition uses the deleted Check "charm".',
-      'error: In "a": Condition uses a Check that doesn\'t exist.',
-      'error: State Mutation in "a" uses the deleted Check "charm".',
-      'error: State Mutation in "a" uses a Check that doesn\'t exist.',
+  it("points out each way to go round without a pause once", () => {
+    expect(found(graph(options("o", option("1", "k"), option("2", "m")), check("k", null, "l"), check("l", null, "k"), check("m", "m", null)))).toEqual([
+      "warning k: “k” → “l” can go round without reaching a Passage or Options. The Conversation ends when it does.",
+      "warning m: “m” can go round without reaching a Passage or Options. The Conversation ends when it does.",
     ]);
   });
 
   it("points out texts that are damaged", () => {
-    const damagedTexts = [{ of: "passage" as const, id: "a" }, { of: "option" as const, id: "o" }, { of: "option" as const, id: "a" }];
-    const problems = start().validateGraph({ ...graph([passage("a", { options: [checked({})] })]), damagedTexts });
-    expect(problems).toMatchObject([
-      { severity: "error", nodeId: "a", message: expect.stringMatching(/^Part of the text of "a" is damaged/) },
-      { severity: "error", nodeId: "a", optionId: "o", message: expect.stringMatching(/^Part of the text of a Response Option in "a" is damaged/) },
+    const damagedTexts = [{ of: "passage", id: "a" }, { of: "option", id: "1" }, { of: "option", id: "a" }] as const;
+    expect(found({ ...graph(says("a", "o"), options("o", option("1"))), damagedTexts })).toEqual([
+      expect.stringMatching(/^error a: Passage “a” is damaged/),
+      expect.stringMatching(/^error o: Response Option 1 in .* is damaged/),
     ]);
-  });
-
-  const met = { kind: "compare" as const, variableId: "2", op: "eq" as const, value: true };
-
-  it("points out Openings and Alternates that can't be used", () => {
-    const nodes = [passage("a", {
-      alternates: [{ id: "x", text: "", condition: met }, { id: "y", text: "" }, { id: "z", text: "", condition: { ...met, variableId: "gone" } }],
-    }), passage("b"), passage("c")];
-    const openings = [
-      { id: "1", condition: met, targetId: "b" },
-      { id: "2", targetId: "c" },
-      { id: "3", condition: { ...met, variableId: null }, targetId: null },
-      { id: "4", condition: met, targetId: "pier" },
-    ];
-    const problems = start().validateGraph({ ...graph(nodes), openings, deletedPassages: [{ id: "pier", title: "Pier" }], damagedTexts: [{ of: "alternate", id: "x" }] });
-    expect(problems.map(({ severity, nodeId, message }) => [severity, nodeId, message])).toEqual([
-      ["warning", START_ID, "Opening 2 has no Condition, so the Conversation never begins with it."],
-      ["error", START_ID, expect.stringMatching(/^In Opening 3: /)],
-      ["warning", START_ID, "Opening 3 leads nowhere, so the Conversation never begins with it."],
-      ["error", START_ID, 'Opening 4 leads to the deleted Passage "Pier".'],
-      ["error", "a", expect.stringMatching(/^Part of the text of Alternate 1 of "a" is damaged/)],
-      ["warning", "a", 'Alternate 2 of "a" has no Condition, so players never see it.'],
-      ["error", "a", expect.stringMatching(/^In Alternate 3 of "a": /)],
-      // An Opening that's never used doesn't lead there.
-      ["info", "c", '"c" is unreachable from the start.'],
-    ]);
-  });
-
-  it("exports what Openings and Alternates use, and not where the start is on the canvas", async () => {
-    const about = (variableId: string) => ({ ...met, variableId });
-    const exported = JSON.parse(await start().encodeGraphJson({
-      ...graph([passage("a", { alternates: [{ id: "x", text: "Hm.", condition: about("6") }] })]),
-      openings: [{ id: "1", condition: about("1"), targetId: "a" }],
-      startPosition: { x: 1, y: 2 },
-    }));
-    expect(exported.stateVariables.map((variable: StateVariable) => variable.name)).toEqual(["trust", "ready", "warmth"]);
-    expect(exported).toMatchObject({ openings: [{ targetId: "a" }], nodes: [{ alternates: [{ text: "Hm." }] }] });
-    expect(exported).not.toHaveProperty("startPosition");
-  });
-
-  it("warns about Passive Checks that are Once Only", () => {
-    const warnings = (change: Partial<Check>) => check(checked(change)).map(({ severity, message }) => `${severity}: ${message}`);
-    expect(warnings({ onceOnly: true })).toEqual([]);
-    expect(warnings({ passive: true })).toEqual([]);
-    expect(warnings({ passive: true, onceOnly: true })).toEqual([expect.stringMatching(/^warning: Check "sway" in "a" is Passive and Once Only.*its option is unavailable/)]);
-    expect(messagesOf(own("a", null, { onceOnly: true }))).toEqual([expect.stringMatching(/^warning: .*they never see that Passage again/)]);
-  });
-
-  it("points out State Mutations that change nothing, as the playtest skips them", () => {
-    const mutations = [
-      { id: "m1", variableId: "1", op: "set" as const, value: "high" },
-      { id: "m2", variableId: "1", op: "increment" as const, value: "2" },
-      { id: "m3", variableId: "1", op: "toggle" as const, value: true },
-      { id: "m4", variableId: null, op: "set" as const, value: 1 },
-      { id: "m5", variableId: "1", op: "increment" as const, value: 2 },
-    ];
-    const option = { id: "o", text: "", targetId: null, signals: [], mutations };
-    const ids = start().validateGraph(graph([passage("a", { options: [option] })])).map(({ id }) => id);
-    expect(ids).toEqual(["badval-kv-o-m1", "badval-kv-o-m2", "badop-kv-o-m3", "empty-kv-o-m4"]);
   });
 
   it("reports it once when a check breaks", async () => {
@@ -246,7 +120,7 @@ describe("checking and exporting", () => {
     alsoLogTo(Logger.make(({ cause }) => { errors.push(Cause.squash(cause)); }));
     let thrown: unknown;
     try {
-      start().validateGraph({ ...graph([passage("a")]), nodes: null as unknown as PassageNode[] });
+      start().validateGraph({ ...graph(says("a")), nodes: null as unknown as GraphNode[] });
     } catch (error) {
       thrown = error;
     }
@@ -256,4 +130,36 @@ describe("checking and exporting", () => {
     expect(thrown).toBeInstanceOf(TypeError);
     expect(errors).toEqual([thrown]);
   });
+});
+
+describe("exporting", () => {
+  const exported = async (written: ConversationGraph) => JSON.parse(await start().encodeGraphJson(written));
+  const names = (list: Array<{ name: string }>) => list.map(({ name }) => name);
+
+  it("leaves out what's only for writing", async () => {
+    const written = graph(says("a", "p"), portal("p", "x"), exit("x", "s"), stack("s", "o", line("b"), line("c")), options("o", option("1", "p")));
+    const file = await exported({ ...written, deletedNodes: [{ node: says("gone") }] });
+    expect(Object.keys(file).sort()).toEqual(["id", "identifier", "nodes", "schemaVersion", "start", "stateVariables", "title", "voices"]);
+    expect(file).toMatchObject({ schemaVersion: 9, start: "a" });
+    expect(file.nodes).toEqual([
+      { kind: "passage", id: "a", voiceId: "7", text: "a", next: "b" },
+      { kind: "passage", id: "b", voiceId: null, text: "b", next: "c" },
+      { kind: "passage", id: "c", voiceId: null, text: "c", next: "o" },
+      { kind: "options", id: "o", options: [{ id: "1", text: "1", next: "b" }] },
+    ]);
+  });
+
+  it("has only the Voices and State Variables that the Conversation uses", async () => {
+    const about = (variableId: string): ConditionExpr => ({ kind: "compare", variableId, op: "eq", value: 1 });
+    const byCondition = await exported(graph(says("a", "o"), options("o", option("1", null, { condition: about("1") })), branch("r", null, { id: "1", condition: about("6"), next: null })));
+    expect([names(byCondition.stateVariables), names(byCondition.voices)]).toEqual([["trust", "ready", "warmth"], ["Mara", "Unused"]]);
+    const byEffect = await exported(graph(check("k", "e", null, { voiceId: "9" }), effect("e", null, { id: "m", variableId: "5", op: "set", value: 1 })));
+    expect([names(byEffect.stateVariables), names(byEffect.voices)]).toEqual([["ready", "unused"], ["Unused"]]);
+  });
+});
+
+it("tells Voices with the same name apart by identifier", () => {
+  const voice = (id: string, name: string, identifier: string) => ({ id, name, identifier, color: "#5cb0d6" });
+  const voices = [voice("1", "Guard", "guard"), voice("2", "guard", "gate_guard"), voice("3", "Mara", "mara")];
+  expect(voices.map((each) => voiceLabel(each, voices))).toEqual(["Guard (guard)", "guard (gate_guard)", "Mara"]);
 });

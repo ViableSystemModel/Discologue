@@ -9,7 +9,7 @@ use super::response_option_change_type::ResponseOptionChange;
 #[derive(__lib::ser::Serialize, __lib::de::Deserialize, Clone, PartialEq, Debug)]
 #[sats(crate = __lib)]
 pub struct ResponseOptionEdit {
-    pub passage_option_id: u64,
+    pub response_option_id: u64,
     pub change: ResponseOptionChange,
 }
 

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use discologue_rules::{Attempt, CheckResult, Conversation, Game, Place, Value, Values, Visit, begin};
+use discologue_rules::{CheckResult, Conversation, Game, Place, Spot, Value, Values, begin};
 use godot::global::{push_error, push_warning};
 use godot::prelude::*;
 
@@ -10,10 +10,10 @@ use crate::conversation::{self, DiscoConversation};
 use crate::run::DiscoRun;
 use crate::variant::{from_variant, to_dictionary, to_variant};
 
-const SAVE_VERSION: i64 = 2;
+const SAVE_VERSION: i64 = 3;
 
-/// Plays Conversations, and holds the values of State Variables, and the latest results and the Check
-/// Locks of Checks, for the whole playthrough.
+/// Plays Conversations, and holds the values of State Variables, the latest results and the Check
+/// Locks of Checks, and how far Sequences are, for the whole playthrough.
 /// `DiscoState` has the ids of those, and of Conversations and Voices.
 #[derive(GodotClass)]
 #[class(singleton, init, base=Object)]
@@ -47,30 +47,29 @@ struct Listed {
 
 #[godot_api]
 impl Discologue {
-    /// A Conversation started, or goes on from a saved game. Its Passage or Check comes later, so
+    /// A Conversation started, or goes on from a saved game. What's first in it comes later, so
     /// there's time to connect to the signals of `run`.
     #[signal]
     pub fn conversation_started(run: Gd<DiscoRun>);
 
-    /// A Signal that a writer gave to the Response Option that was just chosen, or to how its Check
-    /// went. The Conversation goes on once every function connected to this has returned.
+    /// The Conversation got to an Effect with a Signal. It goes on once every function connected to this
+    /// has returned.
     #[signal]
     pub fn signal_emitted(name: GString, fields: VarDictionary, run: Gd<DiscoRun>);
 
-    /// The player chose a Response Option with an Active Check, the Conversation got to a Passive
-    /// one, or a saved game waits for one. The Conversation waits until the game calls `answer()` on it,
+    /// The Conversation got to a Check, or a saved game waits for one. It waits until the game calls `answer()` on it,
     /// now or later. A game that has Checks has to connect to this. If it does so only after
     /// loading a saved game, it may be too late for the one that's waited for, which is the run's
     /// `check`.
     #[signal]
     pub fn check_attempted(check: Gd<DiscoCheck>);
 
-    /// By a choice, by how a Check went, by game code, or by loading a saved game.
+    /// By an Effect, by game code, or by loading a saved game.
     #[signal]
     pub fn value_changed(state_variable: GString, value: Variant);
 
-    /// Starts a Conversation, with the first Opening whose Condition is met now, or else at its Entry
-    /// Point. Several can go on at once, but the same one can't twice, and gives null.
+    /// Starts a Conversation. What's first in it comes at the end of the frame, and depends on the values
+    /// at that time. Several can go on at once, but the same one can't twice, and gives null.
     #[func(gd_self)]
     pub fn start(mut this: Gd<Self>, conversation: Option<Gd<DiscoConversation>>) -> Option<Gd<DiscoRun>> {
         let Some(conversation) = conversation else {
@@ -98,7 +97,7 @@ impl Discologue {
         if is_going_on(&this) {
             return None;
         }
-        let at = this.bind_mut().with_values(|game, values| begin(&content, game, values));
+        let at = begin(&content);
         Some(Self::begin(&mut this, conversation, content, at, false))
     }
 
@@ -230,7 +229,8 @@ impl Discologue {
     }
 
     /// Everything a saved game needs to go on from here: values, how Checks went, which are
-    /// locked, and where each Conversation is. It can go in any kind of file, including JSON.
+    /// locked, how far Sequences are, and where each Conversation is. It can go in any kind of file,
+    /// including JSON.
     #[func]
     pub fn save_data(&self) -> VarDictionary {
         let values = to_dictionary(self.values.saved());
@@ -243,6 +243,8 @@ impl Discologue {
         }
         let results: VarDictionary =
             self.values.saved_results().map(|(id, succeeded)| (GString::from(id).to_variant(), succeeded.to_variant())).collect();
+        let visits: VarDictionary =
+            self.values.saved_visits().map(|(id, count)| (GString::from(id).to_variant(), count.to_variant())).collect();
         // Of any type, like what comes out of JSON.
         let locked: VarArray = self.values.saved_locks().map(|id| GString::from(id).to_variant()).collect();
         vdict! {
@@ -250,6 +252,7 @@ impl Discologue {
             "values" => &values.to_variant(),
             "check_results" => &results.to_variant(),
             "locked_checks" => &locked.to_variant(),
+            "visits" => &visits.to_variant(),
             "conversations" => &conversations.to_variant(),
         }
     }
@@ -468,41 +471,35 @@ impl Library {
     fn add(&mut self, conversation: &Gd<DiscoConversation>, content: &Conversation) {
         if !self.conversations.contains_key(&content.id) {
             self.game.add(&content.voices, &content.state_variables);
-            self.checks.extend(content.checks().map(|check| {
+            self.checks.extend(content.checks().map(|(node, check)| {
                 let listed = Listed { conversation_id: content.id.clone(), voice_id: check.voice_id.clone(), once_only: check.once_only };
-                (check.id.clone(), listed)
+                (node.id.clone(), listed)
             }));
             self.conversations.insert(content.id.clone(), conversation.clone());
         }
     }
 }
 
-/// None when the Conversation is about to end. What's left out is empty or false.
+/// None when the Conversation is about to end. What's empty is left out.
 fn save_place(place: &Place) -> Option<VarDictionary> {
-    let Place::Passage(visit) = place else { return None };
-    let mut saved = vdict! { "passage" => visit.passage_id.as_str() };
-    if !visit.arrived {
-        saved.set("on_the_way", true);
+    let (name, id) = match &place.spot {
+        Spot::At { node_id } => ("at", node_id),
+        Spot::Toward { target: Some(target) } => ("toward", target),
+        Spot::Toward { target: None } | Spot::End { .. } => return None,
+    };
+    let mut saved = vdict! { name => id.as_str() };
+    if let Some(line) = &place.line {
+        saved.set("line", line.as_str());
     }
-    let ids = [("alternate", &visit.alternate), ("before", &visit.before), ("before_alternate", &visit.before_alternate)];
-    for (name, id) in ids {
-        if let Some(id) = id {
-            saved.set(name, id.as_str());
-        }
+    // Of any type, like what comes out of JSON.
+    if !place.led_here.is_empty() {
+        let result = |each: &CheckResult| vdict! { "check" => each.check_id.as_str(), "succeeded" => each.succeeded };
+        let results: VarArray = place.led_here.iter().map(|each| result(each).to_variant()).collect();
+        saved.set("led_here", &results.to_variant());
     }
-    for (name, results) in [("led_here", &visit.led_here), ("tried", &visit.tried)] {
-        if !results.is_empty() {
-            let result = |each: &CheckResult| vdict! { "check" => each.check_id.as_str(), "succeeded" => each.succeeded };
-            // Of any type, like what comes out of JSON.
-            let results: VarArray = results.iter().map(|each| result(each).to_variant()).collect();
-            saved.set(name, &results.to_variant());
-        }
-    }
-    if let Some(Attempt { check_id, chosen }) = &visit.asks {
-        saved.set("waits_for", check_id.as_str());
-        if *chosen {
-            saved.set("chosen", true);
-        }
+    if !place.passed.is_empty() {
+        let passed: VarArray = place.passed.iter().map(|id| GString::from(id).to_variant()).collect();
+        saved.set("passed", &passed.to_variant());
     }
     Some(saved)
 }
@@ -510,59 +507,52 @@ fn save_place(place: &Place) -> Option<VarDictionary> {
 /// The values, and where each Conversation was, by its id.
 fn parse(data: &VarDictionary) -> Option<(Values, Vec<(String, Place)>)> {
     // JSON has only floats.
-    let version = from_variant(&data.get("version")?)?;
-    // The first one had no Checks, and only the id of the Passage each Conversation was at.
-    let is_first = version == Value::Number(1.0);
-    if !is_first && version != Value::Number(SAVE_VERSION as f64) {
+    if from_variant(&data.get("version")?)? != Value::Number(SAVE_VERSION as f64) {
         return None;
     }
     let part = |name: &str| entries(&data.get(name)?);
     let values = part("values")?.into_iter().map(|(id, value)| Some((id, from_variant(&value)?)));
-    let results = if is_first { vec![] } else { part("check_results")? };
-    let results = results.into_iter().map(|(id, succeeded)| Some((id, succeeded.try_to::<bool>().ok()?)));
-    // Not in saved games from before there were Check Locks.
-    let locked = match data.get("locked_checks") {
-        Some(locked) => locked.try_to::<VarArray>().ok()?.iter_shared().map(|id| id.try_to::<GString>().ok()).collect::<Option<Vec<_>>>()?,
-        None => vec![],
-    };
-    let locked = locked.iter().map(GString::to_string);
-    let places = part("conversations")?.into_iter().map(|(id, place)| {
-        let place = if is_first {
-            Visit { passage_id: place.stringify().to_string(), arrived: true, ..Visit::default() }
-        } else {
-            parse_place(&place)?
-        };
-        Some((id, Place::Passage(place)))
+    let results = part("check_results")?.into_iter().map(|(id, succeeded)| Some((id, succeeded.try_to::<bool>().ok()?)));
+    let visits = part("visits")?.into_iter().map(|(id, count)| match from_variant(&count)? {
+        Value::Number(count) if count >= 0.0 && count.fract() == 0.0 => Some((id, count as u32)),
+        _ => None,
     });
-    let values = Values::restore(values.collect::<Option<Vec<_>>>()?, results.collect::<Option<Vec<_>>>()?, locked);
+    let locked = texts(&data.get("locked_checks")?)?;
+    let places = part("conversations")?.into_iter().map(|(id, place)| Some((id, parse_place(&place)?)));
+    let values = Values::restore(
+        values.collect::<Option<Vec<_>>>()?,
+        results.collect::<Option<Vec<_>>>()?,
+        locked,
+        visits.collect::<Option<Vec<_>>>()?,
+    );
     Some((values, places.collect::<Option<_>>()?))
 }
 
-fn parse_place(saved: &Variant) -> Option<Visit> {
+fn parse_place(saved: &Variant) -> Option<Place> {
     let saved = saved.try_to::<VarDictionary>().ok()?;
     let id = |name: &str| saved.get(name).map(|id| id.stringify().to_string());
-    let flag = |name: &str| saved.get(name).map_or(Some(false), |flag| flag.try_to::<bool>().ok());
-    let results = |name: &str| -> Option<Vec<CheckResult>> {
-        let Some(results) = saved.get(name) else { return Some(vec![]) };
-        let results = results.try_to::<VarArray>().ok()?;
-        let result = |each: Variant| {
-            let each = each.try_to::<VarDictionary>().ok()?;
-            Some(CheckResult { check_id: each.get("check")?.stringify().to_string(), succeeded: each.get("succeeded")?.try_to().ok()? })
-        };
-        results.iter_shared().map(result).collect()
+    let spot = match (id("at"), id("toward")) {
+        (Some(node_id), None) => Spot::At { node_id },
+        (None, target @ Some(_)) => Spot::Toward { target },
+        _ => return None,
     };
-    let chosen = flag("chosen")?;
-    Some(Visit {
-        passage_id: id("passage")?,
-        arrived: !flag("on_the_way")?,
-        alternate: id("alternate"),
-        before: id("before"),
-        before_alternate: id("before_alternate"),
-        led_here: results("led_here")?,
-        tried: results("tried")?,
-        asks: id("waits_for").map(|check_id| Attempt { check_id, chosen }),
-        skipped: vec![],
-    })
+    let led_here = match saved.get("led_here") {
+        None => vec![],
+        Some(results) => {
+            let result = |each: Variant| {
+                let each = each.try_to::<VarDictionary>().ok()?;
+                Some(CheckResult { check_id: each.get("check")?.stringify().to_string(), succeeded: each.get("succeeded")?.try_to().ok()? })
+            };
+            results.try_to::<VarArray>().ok()?.iter_shared().map(result).collect::<Option<_>>()?
+        }
+    };
+    let passed = saved.get("passed").map_or(Some(vec![]), |ids| texts(&ids))?;
+    Some(Place { spot, line: id("line"), led_here, passed })
+}
+
+fn texts(array: &Variant) -> Option<Vec<String>> {
+    let text = |each: Variant| Some(each.try_to::<GString>().ok()?.to_string());
+    array.try_to::<VarArray>().ok()?.iter_shared().map(text).collect()
 }
 
 fn entries(dictionary: &Variant) -> Option<Vec<(String, Variant)>> {

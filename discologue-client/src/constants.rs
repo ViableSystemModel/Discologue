@@ -100,11 +100,11 @@ fn ids(mut variables: Vec<&StateVariable>, is_reserved: impl Fn(&str) -> bool) -
 
 fn check_ids(conversation: &Conversation, is_reserved: impl Fn(&str) -> bool) -> Constants {
     let mut checks: Vec<_> = conversation.checks().collect();
-    checks.sort_by_key(|check| check.name.to_uppercase());
+    checks.sort_by_key(|(_, check)| check.code.to_uppercase());
     let mut constants = Constants::new();
-    for check in checks {
-        let name = free_name(&check.name.to_uppercase(), &constants, &is_reserved);
-        constants.insert(name, (String::new(), format!("\"{}\"", check.id)));
+    for (node, check) in checks {
+        let name = free_name(&check.code.to_uppercase(), &constants, &is_reserved);
+        constants.insert(name, (String::new(), format!("\"{}\"", node.id)));
     }
     constants
 }
@@ -147,30 +147,19 @@ mod tests {
         format!(r#"{{"id": "{id}", "name": "{name}", "type": "number", "scope": "{scope}", "defaultValue": 0{more}}}"#)
     }
 
-    /// The first Check is the Passage's own.
     fn conversation(identifier: &str, variables: &[String], checks: &[(&str, &str)]) -> Conversation {
-        let check = |(id, name): &(&str, &str)| {
-            format!(
-                r#""check": {{
-                    "id": "{id}", "name": "{name}", "passive": true, "voiceId": null, "difficulty": 1, "failureTargetId": null,
-                    "success": {{"mutations": [], "signals": []}}, "failure": {{"mutations": [], "signals": []}}
-                }}"#
-            )
+        let check = |(id, code): &(&str, &str)| {
+            format!(r#"{{"id": "{id}", "kind": "check", "code": "{code}", "voiceId": null, "difficulty": 1, "success": null, "failure": null}}"#)
         };
-        let option = |of: &(&str, &str)| {
-            format!(r#"{{"id": "1", "text": "", "targetId": null, "mutations": [], "signals": [], {}}}"#, check(of))
-        };
-        let own = checks.first().map(|first| check(first) + ",").unwrap_or_default();
         Conversation::from_json(&format!(
-            r##"{{"schemaVersion": 8, "id": "{identifier}", "title": "", "identifier": "{identifier}", "subtitle": "", "startNodeId": "1",
-                "nodes": [{{"id": "1", "title": "", "voiceId": null, "text": "", "position": {{"x": 0, "y": 0}}, {own} "options": [{}]}}],
-                "stateVariables": [{}], "voices": [
+            r##"{{"schemaVersion": 9, "id": "{identifier}", "title": "", "identifier": "{identifier}", "start": null,
+                "nodes": [{}], "stateVariables": [{}], "voices": [
                     {{"id": "7", "name": "Guard", "identifier": "guard1", "color": "#ffffff"}},
                     {{"id": "8", "name": "Self", "identifier": "self", "color": "#ffffff"}},
                     {{"id": "10", "name": "Persuasion", "identifier": "persuasion", "color": "#ffffff"}},
                     {{"id": "14", "name": "Gone", "identifier": "gone", "color": "#ffffff", "deleted": true}}
                 ]}}"##,
-            checks.iter().skip(1).map(option).collect::<Vec<_>>().join(","),
+            checks.iter().map(check).collect::<Vec<_>>().join(","),
             variables.join(",")
         ))
         .unwrap()

@@ -98,7 +98,7 @@ describe("with a mouse", () => {
     expect(drag(background, { button: 1 })).toBe("moveView start");
     expect(drag(background, {})).toBe("selectBox start");
     expect(drag(background, { held: { ...NONE, shift: true } })).toBe("addSelectBox start");
-    expect(drag({ on: "dot", cardId: "a", optionId: "o" }, {})).toBe("drawLink start");
+    expect(drag({ on: "dot", cardId: "a", key: "o" }, {})).toBe("drawLink start");
 
     // Space moves the view, and only counts as a key when it wasn't held for that.
     keyDown(" ", NONE, card);
@@ -220,7 +220,7 @@ describe("with fingers", () => {
 });
 
 it("pulls a link from the dot that a finger landed next to, and leaves tapping there alone", () => {
-  const nearDot: Target = { on: "dot", cardId: "a", optionId: "o", failure: true };
+  const nearDot: Target = { on: "dot", cardId: "a", key: "o" };
   const { down, move, up, seen, done } = setup();
   const land = () => down({ id: 1, touch: true, button: 0, at: { x: 0, y: 0 }, held: NONE, nearDot }, card);
   land();

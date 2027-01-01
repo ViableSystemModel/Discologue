@@ -2,7 +2,8 @@ import { Effect, Layer, Schema } from "effect";
 import { startRuntime } from "../errors/errors";
 import { Module } from "../playtest/module";
 import { Playtest } from "../playtest/playtest";
-import { type ConversationGraph, type GraphDiagnostic, ConversationGraphSchema, conversationForExport } from "./schema";
+import { conversationForExport } from "./export";
+import { type ConversationGraph, type GraphDiagnostic, ExportedConversationSchema } from "./schema";
 import { GraphValidator } from "./validator";
 
 export type OpenPlaytest = Awaited<ReturnType<ReturnType<typeof createEditorRuntime>["openPlaytest"]>>;
@@ -35,7 +36,7 @@ export function createEditorRuntime() {
 
     encodeGraphJson: (graph: ConversationGraph): Promise<string> =>
       runtime.runPromise(
-        Schema.encodeUnknownEffect(ConversationGraphSchema)(conversationForExport(graph)).pipe(
+        Schema.encodeUnknownEffect(ExportedConversationSchema)(conversationForExport(graph)).pipe(
           Effect.map((encoded) => JSON.stringify(encoded, null, 2))
         )
       ),

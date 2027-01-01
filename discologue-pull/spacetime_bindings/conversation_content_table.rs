@@ -2,11 +2,9 @@
 // WILL NOT BE SAVED. MODIFY TABLES IN YOUR MODULE SOURCE CODE INSTEAD.
 
 #![allow(unused, clippy::all)]
-use super::check_copy_type::CheckCopy;
 use super::conversation_content_type::ConversationContent;
 use super::conversation_copy_type::ConversationCopy;
-use super::passage_copy_type::PassageCopy;
-use super::passage_option_copy_type::PassageOptionCopy;
+use super::node_copy_type::NodeCopy;
 use super::state_variable_copy_type::StateVariableCopy;
 use spacetimedb_sdk::__codegen::{self as __sdk, __lib, __sats, __ws};
 

@@ -1,9 +1,9 @@
-import { BinaryReader, BinaryWriter } from "spacetimedb";
+import { BinaryReader, BinaryWriter, Timestamp } from "spacetimedb";
 import { describe, expect, it } from "vitest";
 import type { CompareOp, ConditionExpr, Signal, StateMutation, StateValue } from "../domain/schema";
-import type { Edit } from "../editing/content";
+import type { Edit, NodeContent } from "../editing/content";
 import * as Stored from "../spacetime_bindings/types";
-import { readCondition, readMutation, readSignal, readStateVariable, readVoice, storeCondition, storeEdit, storeMutation, storeSignal, storeTextUpdate } from "./dialogue";
+import { readCondition, readMutation, readNode, readSignal, readStateVariable, readVoice, storeCondition, storeEdit, storeMutation, storeSignal, storeTextUpdate } from "./dialogue";
 
 /** What's left of something after going to the server and back. */
 function send<T>(type: { serialize: (writer: BinaryWriter, value: T) => void; deserialize: (reader: BinaryReader) => T }, value: T): T {
@@ -75,70 +75,81 @@ describe("what the server stores", () => {
 
   it("sends every kind of edit as the server knows it", () => {
     const id = "9223372036854775807";
-    const passage = (change: object) => ({ tag: "Passage", value: { passageId: BigInt(id), change } });
-    const option = (change: object) => ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
-    const alternate = (change: object) => ({ tag: "Alternate", value: { passageAlternateId: BigInt(id), change } });
+    const node = (change: object) => ({ tag: "Node", value: { nodeId: BigInt(id), change } });
+    const option = (change: object) => ({ tag: "ResponseOption", value: { responseOptionId: BigInt(id), change } });
     const condition = compare("5", "gt", 1);
-    const check = (change: object) => ({ tag: "Check", value: { checkId: BigInt(id), change } });
+    const at = { x: -1.5, y: 2 };
     const cases: [Edit, object][] = [
       [{ of: "conversation", field: "name", value: "Pier" }, { tag: "Rename", value: "Pier" }],
-      [{ of: "conversation", field: "entryPoint", value: id }, { tag: "SetEntryPoint", value: BigInt(id) }],
-      [{ of: "conversation", field: "openings", value: [{ id: "a", condition, targetId: id }, { id: "b", targetId: null }] }, {
-        tag: "SetOpenings",
-        value: [{ id: "a", condition: storeCondition(condition), targetPassageId: BigInt(id) }, { id: "b", condition: undefined, targetPassageId: undefined }],
-      }],
-      [{ of: "conversation", field: "startPosition", value: { x: -1.5, y: 2 } }, { tag: "SetStartPosition", value: { x: -1.5, y: 2 } }],
-      [{ of: "conversation", field: "startPosition", value: undefined }, { tag: "SetStartPosition", value: undefined }],
-      [{ of: "passage", id, field: "created", value: true }, passage({ tag: "Create" })],
-      [{ of: "passage", id, field: "deleted", value: true }, passage({ tag: "Delete" })],
-      [{ of: "passage", id, field: "deleted", value: false }, passage({ tag: "Restore" })],
-      [{ of: "passage", id, field: "title", value: "" }, passage({ tag: "Title", value: "" })],
-      [{ of: "passage", id, field: "voiceId", value: null }, passage({ tag: "Voice", value: undefined })],
-      [{ of: "passage", id, field: "voiceId", value: "7" }, passage({ tag: "Voice", value: 7n })],
-      [{ of: "passage", id, field: "position", value: { x: -1.5, y: 2 } }, passage({ tag: "Position", value: { x: -1.5, y: 2 } })],
-      [{ of: "passage", id, field: "targetId", value: "3" }, passage({ tag: "Target", value: 3n })],
-      [{ of: "passage", id, field: "targetId", value: undefined }, passage({ tag: "Target", value: undefined })],
+      [{ of: "conversation", field: "start", value: id }, { tag: "SetStart", value: BigInt(id) }],
+      [{ of: "conversation", field: "start", value: null }, { tag: "SetStart", value: undefined }],
+      [{ of: "conversation", field: "startPosition", value: at }, { tag: "SetStartPosition", value: at }],
+      [{ of: "node", id, field: "deleted", value: true }, node({ tag: "Delete" })],
+      [{ of: "node", id, field: "deleted", value: false }, node({ tag: "Restore" })],
+      [{ of: "node", id, field: "name", value: "Pier" }, node({ tag: "Name", value: "Pier" })],
+      [{ of: "node", id, field: "name", value: undefined }, node({ tag: "Name", value: "" })],
+      [{ of: "node", id, field: "position", value: at }, node({ tag: "Position", value: at })],
+      [{ of: "node", id, field: "within", value: { stackId: "3", place: 0.5 } }, node({ tag: "Within", value: { stackId: 3n, place: 0.5 } })],
+      [{ of: "node", id, field: "within", value: undefined }, node({ tag: "Within", value: undefined })],
+      [{ of: "node", id, field: "link", key: "next", value: "3" }, node({ tag: "Link", value: { outlet: { tag: "Next" }, target: 3n } })],
+      [{ of: "node", id, field: "link", key: "success", value: null }, node({ tag: "Link", value: { outlet: { tag: "Success" }, target: undefined } })],
+      [{ of: "node", id, field: "link", key: "failure", value: "3" }, node({ tag: "Link", value: { outlet: { tag: "Failure" }, target: 3n } })],
+      [{ of: "node", id, field: "link", key: "otherwise", value: "3" }, node({ tag: "Link", value: { outlet: { tag: "Otherwise" }, target: 3n } })],
+      [{ of: "node", id, field: "link", key: "51", value: "3" }, node({ tag: "Link", value: { outlet: { tag: "Way", value: 51n }, target: 3n } })],
+      [{ of: "node", id, field: "exit", value: "3" }, node({ tag: "Exit", value: 3n })],
+      [{ of: "node", id, field: "voiceId", value: null }, node({ tag: "Voice", value: undefined })],
+      [{ of: "node", id, field: "voiceId", value: "7" }, node({ tag: "Voice", value: 7n })],
+      [{ of: "node", id, field: "code", value: "sway" }, node({ tag: "Code", value: "sway" })],
+      [{ of: "node", id, field: "difficulty", value: 12.5 }, node({ tag: "Difficulty", value: 12.5 })],
+      [{ of: "node", id, field: "onceOnly", value: true }, node({ tag: "OnceOnly", value: true })],
+      [{ of: "node", id, field: "onceOnly", value: undefined }, node({ tag: "OnceOnly", value: false })],
+      [{ of: "node", id, field: "cases", value: [{ id: "51", condition, next: "3" }, { id: "52", next: null }] }, node({
+        tag: "Cases", value: [{ id: 51n, condition: storeCondition(condition), next: 3n }, { id: 52n, condition: undefined, next: undefined }],
+      })],
+      [{ of: "node", id, field: "turns", value: [{ id: "61", next: "3" }] }, node({ tag: "Turns", value: [{ id: 61n, next: 3n }] })],
+      [{ of: "node", id, field: "after", value: "loop" }, node({ tag: "AfterLast", value: { tag: "Loop" } })],
+      [{ of: "node", id, field: "mutations", value: [] }, node({ tag: "Mutations", value: [] })],
+      [{ of: "node", id, field: "signals", value: [] }, node({ tag: "Signals", value: [] })],
       [{ of: "option", id, field: "created", value: "3" }, option({ tag: "Create", value: 3n })],
       [{ of: "option", id, field: "deleted", value: true }, option({ tag: "Delete" })],
       [{ of: "option", id, field: "deleted", value: false }, option({ tag: "Restore" })],
       [{ of: "option", id, field: "place", value: 0.5 }, option({ tag: "Place", value: 0.5 })],
-      [{ of: "option", id, field: "targetId", value: null }, option({ tag: "Target", value: undefined })],
+      [{ of: "option", id, field: "next", value: null }, option({ tag: "Next", value: undefined })],
       [{ of: "option", id, field: "toneTag", value: "Calm" }, option({ tag: "ToneTag", value: "Calm" })],
       [{ of: "option", id, field: "condition", value: undefined }, option({ tag: "Condition", value: undefined })],
       [{ of: "option", id, field: "hideWhenUnmet", value: true }, option({ tag: "HideWhenUnmet", value: true })],
       [{ of: "option", id, field: "hideWhenUnmet", value: undefined }, option({ tag: "HideWhenUnmet", value: false })],
-      [{ of: "option", id, field: "mutations", value: [] }, option({ tag: "Mutations", value: [] })],
-      [{ of: "option", id, field: "signals", value: [] }, option({ tag: "Signals", value: [] })],
-      [{ of: "alternate", id, field: "created", value: "3" }, alternate({ tag: "Create", value: 3n })],
-      [{ of: "alternate", id, field: "deleted", value: true }, alternate({ tag: "Delete" })],
-      [{ of: "alternate", id, field: "deleted", value: false }, alternate({ tag: "Restore" })],
-      [{ of: "alternate", id, field: "place", value: 0.5 }, alternate({ tag: "Place", value: 0.5 })],
-      [{ of: "alternate", id, field: "condition", value: condition }, alternate({ tag: "Condition", value: storeCondition(condition) })],
-      [{ of: "alternate", id, field: "condition", value: undefined }, alternate({ tag: "Condition", value: undefined })],
-      [{ of: "check", id, field: "created", value: { of: "option", id: "3" } }, check({ tag: "Create", value: { tag: "ResponseOption", value: 3n } })],
-      [{ of: "check", id, field: "created", value: { of: "passage", id: "3" } }, check({ tag: "Create", value: { tag: "Passage", value: 3n } })],
-      [{ of: "check", id, field: "passive", value: true }, check({ tag: "Passive", value: true })],
-      [{ of: "check", id, field: "passive", value: undefined }, check({ tag: "Passive", value: false })],
-      [{ of: "check", id, field: "onceOnly", value: true }, check({ tag: "OnceOnly", value: true })],
-      [{ of: "check", id, field: "onceOnly", value: undefined }, check({ tag: "OnceOnly", value: false })],
-      [{ of: "check", id, field: "deleted", value: true }, check({ tag: "Delete" })],
-      [{ of: "check", id, field: "deleted", value: false }, check({ tag: "Restore" })],
-      [{ of: "check", id, field: "name", value: "sway" }, check({ tag: "Name", value: "sway" })],
-      [{ of: "check", id, field: "voiceId", value: null }, check({ tag: "Voice", value: undefined })],
-      [{ of: "check", id, field: "voiceId", value: "7" }, check({ tag: "Voice", value: 7n })],
-      [{ of: "check", id, field: "difficulty", value: 12.5 }, check({ tag: "Difficulty", value: 12.5 })],
-      [{ of: "check", id, field: "failureTargetId", value: "3" }, check({ tag: "FailureTarget", value: { tag: "Passage", value: 3n } })],
-      [{ of: "check", id, field: "failureTargetId", value: null }, check({ tag: "FailureTarget", value: { tag: "End" } })],
-      [{ of: "check", id, field: "failureTargetId", value: undefined }, check({ tag: "FailureTarget", value: { tag: "Unchosen" } })],
-      [{ of: "check", id, field: "successMutations", value: [] }, check({ tag: "SuccessMutations", value: [] })],
-      [{ of: "check", id, field: "successSignals", value: [] }, check({ tag: "SuccessSignals", value: [] })],
-      [{ of: "check", id, field: "failureMutations", value: [] }, check({ tag: "FailureMutations", value: [] })],
-      [{ of: "check", id, field: "failureSignals", value: [] }, check({ tag: "FailureSignals", value: [] })],
     ];
     for (const [edit, stored] of cases) expect(send(Stored.Edit, storeEdit(edit)), edit.field).toMatchObject(stored);
     const update = new Uint8Array([1, 2]);
     expect(send(Stored.Edit, storeTextUpdate({ of: "option", id, update }))).toEqual(option({ tag: "Text", value: update }));
-    expect(send(Stored.Edit, storeTextUpdate({ of: "alternate", id, update }))).toEqual(alternate({ tag: "Text", value: update }));
+    expect(send(Stored.Edit, storeTextUpdate({ of: "passage", id, update }))).toEqual(node({ tag: "Text", value: update }));
+  });
+
+  it("keeps every kind of Node whole, also one that's new", () => {
+    const condition = compare("5", "gt", 1);
+    const contents: NodeContent[] = [
+      { kind: "passage", voiceId: "7", next: "3" },
+      { kind: "passage", voiceId: null, next: null },
+      { kind: "options" },
+      { kind: "check", code: "sway", voiceId: "7", difficulty: 12.5, onceOnly: true, success: "3", failure: null },
+      { kind: "branch", cases: [{ id: "51", condition, next: "3" }, { id: "52", next: null }], otherwise: "4" },
+      { kind: "sequence", turns: [{ id: "61", next: "3" }], after: "loop" },
+      { kind: "sequence", turns: [], after: "stay" },
+      { kind: "effect", mutations: [{ id: "m", variableId: "1", op: "set", value: 1 }], signals: [{ id: "s", name: "horn", fields: [] }], next: "3" },
+      { kind: "stack", next: "3" },
+      { kind: "portal", exit: "3" },
+      { kind: "exit", color: 2, next: "4" },
+    ];
+    const edit = { by: 2n, at: new Timestamp(3n) };
+    for (const content of contents) {
+      const stored = send(Stored.Edit, storeEdit({ of: "node", id: "9", field: "created", value: content }));
+      if (stored.tag !== "Node" || stored.value.change.tag !== "Create") throw new Error(stored.tag);
+      const row = { nodeId: 9n, conversationId: 1n, name: "", position: { x: 1, y: 2 }, within: undefined, content: stored.value.change.value.content, created: edit, updated: undefined, deleted: undefined };
+      expect(readNode(send(Stored.Node, row))).toEqual({ ...content, position: { x: 1, y: 2 }, createdAt: 3, deleted: false, changedBy: "2" });
+      expect(readNode({ ...row, name: "Pier", within: { stackId: 4n, place: 0.5 }, deleted: { ...edit, by: 5n } }))
+        .toMatchObject({ name: "Pier", within: { stackId: "4", place: 0.5 }, deleted: true, changedBy: "5" });
+    }
   });
 
   it("says why a State Variable is gone", () => {

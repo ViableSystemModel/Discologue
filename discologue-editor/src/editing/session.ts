@@ -1,10 +1,11 @@
 import { Effect, type Fiber, Layer } from "effect";
 import type { Scene } from "../domain/schema";
 import { isNumbered } from "../domain/checks";
+import { KINDS } from "../domain/nodes";
 import { ExpectedError, guard, report, startRuntime } from "../errors/errors";
 import {
-  type AlternateRecord, type Cell, type CheckRecord, type Content, type Edit, type OptionRecord, type Part, type PassageRecord, applyEdits, createSceneReader,
-  editsBetween, findChecks, partsOf, readCell, recordsOf, same, sameCell,
+  type Cell, type Content, type Edit, type NodeRecord, type OptionRecord, type Part, applyEdits, createSceneReader, editsBetween, isLive, itemsIn, optionsIn, readCell,
+  recordsOf, same, sameCell, sameIn,
 } from "./content";
 import { type TextOwner, type TextUpdate, createTexts } from "./texts";
 
@@ -64,11 +65,11 @@ const isText = (item: Item): item is TextUpdate => "update" in item;
 const isEdit = (item: Item): item is Edit => !isText(item);
 
 type Change = Cell & { before: unknown; after: unknown };
+/** Something new, as it was made. What's new inside of it goes away with it, and isn't a part of its own. */
+type Created = { of: Part; id: string; as: unknown };
 /** One thing the person did. */
 type Step =
-  | { kind: "changes"; changes: Change[]; at: number }
-  /** New Passages, and what's new in them, as they were made. */
-  | { kind: "created"; created: { of: Part; id: string; as: unknown }[] }
+  | { kind: "edit"; changes: Change[]; created: Created[]; at: number }
   /** A burst of typing. What it changed is kept with the text. */
   | { kind: "text"; of: TextOwner; id: string };
 
@@ -223,25 +224,23 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   /** Takes a refused edit out of what can be undone, along with the steps that led up to it. */
   const dropEdit = (edit: Edit) => {
     const id = edit.of === "conversation" ? undefined : edit.id;
-    const isAbout = (part: { of: string; id?: string }) => part.of === edit.of && part.id === id;
+    /** A Passage's text goes by its Node. */
+    const isAbout = (part: { of: string; id?: string }) => (part.of === "passage" ? "node" : part.of) === edit.of && part.id === id;
     const now = readCell(contentNow(), edit);
     /** `end` is how a cell is when the last of these steps is the next to take. */
     const without = (steps: Step[], end: "before" | "after") => {
       let isReached = false;
       return steps.toReversed().flatMap((step): Step[] => {
         if (step.kind === "text") return edit.field === "created" && isAbout(step) ? [] : [step];
-        if (step.kind === "created") {
-          const isLost = edit.field === "created" || (edit.field === "deleted" && now === (end === "after"));
-          const created = step.created.filter((part) => !isLost || !isAbout(part));
-          return created.length > 0 ? [{ ...step, created }] : [];
-        }
+        const isLost = edit.field === "created" || (edit.field === "deleted" && now === (end === "after"));
+        const created = step.created.filter((part) => !isLost || !isAbout(part));
         const changes = step.changes.filter((change) => {
           if (edit.field === "created") return !isAbout(change);
           if (isReached || !sameCell(change, edit)) return true;
-          isReached = same(change[end], now);
+          isReached = sameIn(edit.field, change[end], now);
           return isReached;
         });
-        return changes.length > 0 ? [{ ...step, changes }] : [];
+        return changes.length + created.length > 0 ? [{ ...step, changes, created }] : [];
       }).reverse();
     };
     past = without(past, "after");
@@ -271,7 +270,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     for (const edit of edits) {
       // A value replaces the one that was still waiting. What decides whether later edits are
       // allowed keeps its order.
-      const orderMatters = edit.field === "created" || edit.field === "deleted" || edit.field === "entryPoint";
+      const orderMatters = edit.field === "created" || edit.field === "deleted";
       if (!orderMatters) unsent = unsent.filter((waiting) => !sameCell(waiting, edit));
       unsent.push(edit);
     }
@@ -285,87 +284,61 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     texts.forgetRedo();
   };
 
-  const rememberChanges = (changes: Change[], typing: boolean) => {
+  const rememberEdit = (changes: Change[], created: Created[], typing: boolean) => {
     const last = past.at(-1);
     const now = Date.now();
-    if (typing && last?.kind === "changes" && now - last.at < BURST_MS && last.changes.length === 1 && sameCell(last.changes[0], changes[0])) {
+    if (typing && last?.kind === "edit" && now - last.at < BURST_MS && last.changes.length === 1 && sameCell(last.changes[0], changes[0])) {
       last.changes = [{ ...last.changes[0], after: changes[0].after }];
       last.at = now;
-      if (same(last.changes[0].before, last.changes[0].after)) past = past.slice(0, -1);
+      if (sameIn(last.changes[0].field, last.changes[0].before, last.changes[0].after)) past = past.slice(0, -1);
       future = [];
       texts.forgetRedo();
     } else {
       // Something later than now, so that a click is never taken for more of the same typing.
-      remember({ kind: "changes", changes, at: typing ? now : -Infinity });
+      remember({ kind: "edit", changes, created, at: typing ? now : -Infinity });
     }
   };
 
   /** The server puts a number after a name that's taken. It's still the one the person gave. */
-  const askedName = (id: string, name: string) => {
+  const askedCode = (id: string, code: string) => {
     const known = numbered.get(id);
-    return known?.got === name ? known.asked : name;
+    return known?.got === code ? known.asked : code;
   };
 
   /** What came of the names in what's being saved. */
   const noticeNumbers = (content: Content) => {
     if (!sending) return;
     const edits = sending.filter(isEdit);
-    const expected = applyEdits(server, edits).checks;
-    for (const [id, { name, changedBy }] of content.checks) {
-      const asked = expected.get(id)?.name;
-      // Someone else may have changed or replaced it before this arrived.
-      const isOwn = (changedBy !== undefined && on.nameOf(changedBy) === undefined) ||
-        edits.some((edit) => edit.of === "check" && edit.id === id && edit.field === "name");
-      if (asked !== undefined && isOwn && isNumbered(name, asked)) numbered.set(id, { asked: askedName(id, asked), got: name });
+    const expected = applyEdits(server, edits).nodes;
+    for (const [id, check] of content.nodes) {
+      const wanted = expected.get(id);
+      if (check.kind !== "check" || wanted?.kind !== "check") continue;
+      // Someone else may have changed it before this arrived.
+      const isOwn = (check.changedBy !== undefined && on.nameOf(check.changedBy) === undefined) ||
+        edits.some((edit) => edit.of === "node" && edit.id === id && (edit.field === "code" || edit.field === "created"));
+      if (isOwn && isNumbered(check.code, wanted.code)) numbered.set(id, { asked: askedCode(id, wanted.code), got: check.code });
     }
   };
 
-  const isIn = (id: string) => (step: Step) =>
-    step.kind === "changes" ? step.changes.some((change) => change.of === "check" && change.id === id)
-    : step.kind === "created" && step.created.some((created) => created.of === "check" && created.id === id);
-
-  /** Says so when someone else's Check took the place of one that the person worked on. */
-  const noticeReplaced = (content: Content) => {
-    for (const [id, { replacedBy, changedBy, owner }] of content.checks) {
-      if (!replacedBy || replacedBy === server.checks.get(id)?.replacedBy || !past.concat(future).some(isIn(id))) continue;
-      const who = changedBy === undefined ? undefined : on.nameOf(changedBy);
-      if (who === undefined) continue;
-      const name = (owner.of === "option" ? texts.read("option", owner.id) : content.passages.get(owner.id)?.title ?? "").trim();
-      const what = name ? `“${name}”` : `the same ${owner.of === "option" ? "Response Option" : "Passage"}`;
-      on.note(`${who} added a Check to ${what} at the same time, which replaced yours. It comes back if they undo that.`);
-    }
-  };
-
+  /** What was put into a Stack rather than made there. Nobody has worked on a new Stack by changing those. */
+  const putIn = (changes: ReadonlyArray<Change>) => new Set(changes.flatMap(({ field, id }) => (field === "within" ? [id!] : [])));
   /** Everything in a part that someone could have changed. */
-  const snapshot = (content: Content, of: Part, id: string): unknown => {
-    const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<PassageRecord & OptionRecord & CheckRecord>) => rest;
-    const checkAs = (checkId: string, check: CheckRecord) => ({ ...strip(check), name: askedName(checkId, check.name) });
-    if (of === "check") {
-      const check = content.checks.get(id);
-      return check && checkAs(id, check);
-    }
-    const alternateAs = (alternate: AlternateRecord & { id: string }) => ({ ...strip(alternate), text: texts.read("alternate", alternate.id) });
-    if (of === "alternate") {
-      const alternate = content.alternates.get(id);
-      return alternate && alternateAs({ id, ...alternate });
-    }
-    const checkOn = findChecks(content);
-    const has = (of: "passage" | "option", id: string) => {
-      const check = checkOn(of, id);
-      return { text: texts.read(of, id), check: check && checkAs(...check) };
-    };
-    const optionAs = (option: OptionRecord & { id: string }) => ({ ...strip(option), ...has("option", option.id) });
+  const snapshot = (content: Content, { of, id }: { of: Part; id: string }, already: ReadonlySet<string>): unknown => {
+    const strip = ({ changedBy: _, createdAt: __, ...rest }: Partial<NodeRecord & OptionRecord>) => rest;
+    const optionAs = (optionId: string, option: OptionRecord) => ({ ...strip(option), text: texts.read("option", optionId) });
+    const nodeAs = (nodeId: string, node: NodeRecord): object => ({
+      ...strip(node),
+      ...(node.kind === "check" && { code: askedCode(nodeId, node.code) }),
+      text: node.kind === "passage" ? texts.read("passage", nodeId) : undefined,
+      options: node.kind === "options" ? optionsIn(content, nodeId).map(([each, option]) => [each, optionAs(each, option)]) : undefined,
+      items: node.kind === "stack" ? itemsIn(content, nodeId).map(([each, item]) => (already.has(each) ? [each] : [each, nodeAs(each, item)])) : undefined,
+    });
     if (of === "option") {
       const option = content.options.get(id);
-      return option && optionAs({ id, ...option });
+      return option && optionAs(id, option);
     }
-    const passage = content.passages.get(id);
-    return passage && {
-      ...strip(passage),
-      ...has("passage", id),
-      options: partsOf(content.options, id).map(optionAs),
-      alternates: partsOf(content.alternates, id).map(alternateAs),
-    };
+    const node = content.nodes.get(id);
+    return node && nodeAs(id, node);
   };
 
   const whoChanged = (content: Content, of: Edit["of"], id: string | undefined) => {
@@ -374,93 +347,81 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
   };
 
   const isGone = (content: Content, of: Part, id: string): boolean => {
-    const record = recordsOf(content, of).get(id);
-    if (!record || record.deleted) return true;
-    if ("owner" in record) return isGone(content, record.owner.of, record.owner.id);
-    return "passageId" in record && isGone(content, "passage", record.passageId);
+    if (of === "node") return !isLive(content, id);
+    const option = content.options.get(id);
+    return !option || option.deleted || !isLive(content, option.nodeId);
   };
 
-  /** Why a Check can't come back, if it can't. */
-  const whyNotBack = (content: Content, id: string): string | undefined => {
-    const { of, id: ownerId } = content.checks.get(id)!.owner;
-    if (isGone(content, of, ownerId)) return `The ${of === "option" ? "Response Option" : "Passage"} it's in was deleted.`;
-    return findChecks(content)(of, ownerId) ? "There's another Check now." : undefined;
+  /** What it's in, if that's gone. Bringing it back would then show nothing. */
+  const goneAround = (content: Content, of: Part, id: string): string | undefined => {
+    if (of === "option") return isLive(content, content.options.get(id)!.nodeId) ? undefined : "Options";
+    const { within } = content.nodes.get(id)!;
+    return !within || isLive(content, within.stackId) ? undefined : "Stack";
   };
+
+  const kindOf = (content: Content, of: Part, id: string) => (of === "option" ? "Response Option" : KINDS[content.nodes.get(id)!.kind].label);
 
   /** Why each part of a step stays as it is. */
   type Skipped = string[];
 
-  const stepChanges = (step: Extract<Step, { kind: "changes" }>, back: boolean, skipped: Skipped): Step | undefined => {
+  /** Gives the changes it made, in the order of the step. */
+  const stepChanges = (changes: ReadonlyArray<Change>, back: boolean, skipped: Skipped): Change[] => {
     const done: Change[] = [];
     // Backwards when undoing, as the later ones may build on the earlier ones.
-    for (const change of back ? step.changes.toReversed() : step.changes) {
+    for (const change of back ? changes.toReversed() : changes) {
       const [from, to] = back ? [change.after, change.before] : [change.before, change.after];
       const { of, id, field } = change;
       const content = contentNow();
       const what = FIELD_NAMES[field];
       const stored = readCell(content, change);
-      const now = of === "check" && field === "name" && !same(stored, from) ? askedName(id!, stored as string) : stored;
+      const now = field === "code" && !same(stored, from) ? askedCode(id!, stored as string) : stored;
       if (field === "deleted") {
         if (now === to) continue;
-        if ((of === "option" || of === "alternate") && isGone(content, "passage", (of === "option" ? content.options : content.alternates).get(id!)!.passageId)) {
-          skipped.push("The Passage it's in was deleted.");
-          continue;
-        }
-        const reason = of === "check" && !to ? whyNotBack(content, id!) : undefined;
-        if (reason) {
-          skipped.push(reason);
-          continue;
-        }
-        if (to === true && content.entryPoint === id) {
-          skipped.push("That Passage is the Entry Point now.");
+        const around = goneAround(content, of as Part, id!);
+        if (around) {
+          skipped.push(`The ${around} it's in was deleted.`);
           continue;
         }
       } else if (of !== "conversation" && isGone(content, of, id!)) {
         skipped.push(`What had this ${what} was deleted.`);
         continue;
-      } else if (!same(now, from)) {
-        if (!same(now, to)) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has changed this ${what} since.`);
-        continue;
-      } else if (field === "entryPoint" && isGone(content, "passage", to as string)) {
-        skipped.push(back ? "The previous Entry Point was deleted." : "That Passage was deleted.");
+      } else if (!sameIn(field, now, from)) {
+        if (!sameIn(field, now, to)) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has changed this ${what} since.`);
         continue;
       }
-      queue([{ of, id, field, value: to } as Edit]);
+      const { before: _, after: __, ...cell } = change;
+      queue([{ ...cell, value: to } as Edit]);
       done.push(change);
     }
-    if (done.length === 0) return undefined;
-    return { kind: "changes", changes: back ? done.reverse() : done, at: -Infinity };
+    return back ? done.reverse() : done;
   };
 
-  const stepCreated = (step: Extract<Step, { kind: "created" }>, back: boolean, skipped: Skipped): Step | undefined => {
+  const stepEdit = (step: Extract<Step, { kind: "edit" }>, back: boolean, skipped: Skipped): Step | undefined => {
     const { content } = current();
-    const done = step.created.filter(({ of, id, as }) => {
-      if (!back) {
-        const reason = of === "check" ? whyNotBack(content, id) : undefined;
-        if (reason) skipped.push(reason);
-        return !reason && !!recordsOf(content, of).get(id)?.deleted;
-      }
-      const taker = of === "check" ? content.checks.get(id)?.replacedBy : undefined;
-      if (taker) skipped.push(`${whoChanged(content, of, id) ?? "Someone"} has replaced that Check.`);
+    if (!back) {
+      const created = step.created.filter(({ of, id }) => recordsOf(content, of).get(id)?.deleted);
+      queue(created.map(({ of, id }) => ({ of, id, field: "deleted", value: false })));
+      const changes = stepChanges(step.changes, back, skipped);
+      return created.length + changes.length > 0 ? { ...step, created, changes, at: -Infinity } : undefined;
+    }
+    const worked: Created[] = [];
+    const already = putIn(step.changes);
+    const created = step.created.filter((part) => {
+      const { of, id, as } = part;
       if (isGone(content, of, id)) return false;
-      const what = { passage: "Passage", option: "Response Option", alternate: "Alternate", check: "Check" }[of];
-      if (content.entryPoint === id) skipped.push("That Passage is the Entry Point now.");
-      else if (!same(snapshot(content, of, id), as)) skipped.push(`Someone else has worked on that new ${what}. You can still delete it.`);
-      else return true;
+      if (same(snapshot(content, part, already), as)) return true;
+      worked.push(part);
       return false;
     });
-    for (const { of, id } of done) {
-      queue([{ of, id, field: "deleted", value: back }]);
-      if (of !== "check" || !back) continue;
-      // Someone else added one at the same time, which only made way for this.
-      const [replaced] = [...content.checks].find(([, check]) => check.replacedBy === id) ?? [];
-      if (replaced) queue([{ of, id: replaced, field: "deleted", value: false }]);
-    }
-    return done.length > 0 ? { kind: "created", created: done } : undefined;
+    for (const { of, id } of worked) skipped.push(`Someone else has worked on that new ${kindOf(content, of, id)}. You can still delete it.`);
+    // What changed together with something new is about that, such as the link to it, and stays for as long as that does.
+    const changes = worked.length > 0 ? [] : stepChanges(step.changes, back, skipped);
+    queue(created.map(({ of, id }) => ({ of, id, field: "deleted", value: true })));
+    return created.length + changes.length > 0 ? { ...step, created, changes, at: -Infinity } : undefined;
   };
 
   const stepText = (step: Extract<Step, { kind: "text" }>, back: boolean, skipped: Skipped): Step | undefined => {
-    if (isGone(current().content, step.of, step.id)) {
+    if (isGone(current().content, step.of === "passage" ? "node" : "option", step.id)) {
       skipped.push("What you typed that in was deleted.");
       return undefined;
     }
@@ -483,10 +444,7 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     if (!canEdit() || from.length === 0) return;
     const step = from.pop()!;
     const skipped: Skipped = [];
-    const done =
-      step.kind === "changes" ? stepChanges(step, back, skipped)
-      : step.kind === "created" ? stepCreated(step, back, skipped)
-      : stepText(step, back, skipped);
+    const done = step.kind === "edit" ? stepEdit(step, back, skipped) : stepText(step, back, skipped);
     if (done) (back ? future : past).push(done);
     changed();
     sendSoon(false);
@@ -520,12 +478,15 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       const isNew = (of: string, id: string | undefined) => created.some((edit) => edit.id === id && edit.of === of);
       queue(edits);
       shown = undefined;
-      for (const edit of created) if (edit.of !== "check") texts.open(edit.of, edit.id);
+      for (const edit of created) {
+        if (edit.of === "option") texts.open("option", edit.id);
+        else if (edit.value.kind === "passage") texts.open("passage", edit.id);
+      }
       const after = contentNow();
 
       let typing = true;
       for (const { of, id, text } of difference.texts) {
-        if (isNew(of, id)) {
+        if (isNew(of === "passage" ? "node" : of, id)) {
           texts.start(of, id, text);
           continue;
         }
@@ -540,26 +501,27 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
       if (edits.length > 0) {
         const changes = edits
           .filter((edit) => edit.field !== "created" && !isNew(edit.of, "id" in edit ? edit.id : undefined))
-          .map((edit): Change => ({
-            of: edit.of, id: "id" in edit ? edit.id : undefined, field: edit.field,
-            before: readCell(before.content, edit), after: edit.value,
-          }));
+          .map((edit): Change => {
+            const { value, ...cell } = edit;
+            return { ...cell, before: readCell(before.content, cell), after: value };
+          });
         typing = created.length === 0 && changes.length === 1 && isTyping(changes[0]);
-        if (changes.length > 0) rememberChanges(changes, typing);
         // What's in something new goes away with it.
         const tops = created.filter((edit) =>
-          edit.of === "passage" || !(edit.of === "check" ? isNew(edit.value.of, edit.value.id) : isNew("passage", edit.value)));
-        if (tops.length > 0) {
-          remember({ kind: "created", created: tops.map(({ of, id }) => ({ of, id, as: snapshot(after, of, id) })) });
-        }
+          (edit.of === "node" ? !isNew("node", after.nodes.get(edit.id)!.within?.stackId) : !isNew("node", edit.value)));
+        rememberEdit(changes, tops.map(({ of, id }) => ({ of, id, as: snapshot(after, { of, id }, putIn(changes)) })), typing);
       }
       changed();
       sendSoon(typing);
     },
-    restorePassage: (id: string) => {
-      if (!canEdit() || !current().content.passages.get(id)?.deleted) return;
-      queue([{ of: "passage", id, field: "deleted", value: false }]);
-      rememberChanges([{ of: "passage", id, field: "deleted", before: true, after: false }], false);
+    /** A portal brings back its exit. */
+    restoreNode: (id: string) => {
+      const { content } = current();
+      const node = content.nodes.get(id);
+      if (!canEdit() || !node?.deleted) return;
+      const back = [id, ...(node.kind === "portal" && content.nodes.get(node.exit)?.deleted ? [node.exit] : [])];
+      queue(back.map((each) => ({ of: "node", id: each, field: "deleted", value: false })));
+      rememberEdit(back.map((each) => ({ of: "node", id: each, field: "deleted", before: true, after: false })), [], false);
       changed();
       sendSoon(false);
     },
@@ -571,13 +533,13 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
     /** Everything the server has now, apart from texts. */
     receive: (content: Content) => {
       noticeNumbers(content);
-      noticeReplaced(content);
       server = content;
       changed();
     },
     receiveText: texts.receive,
-    /** Whether the person wrote or received any of this Passage's text. */
-    knowsPassage: (id: string) => texts.has("passage", id),
+    /** Whether the person made this Passage or these Options, or received any of the text. */
+    knowsTextOf: (id: string) =>
+      texts.has("passage", id) || [...contentNow().options].some(([optionId, { nodeId }]) => nodeId === id && texts.has("option", optionId)),
     setMayWrite: (may: boolean) => {
       if (may === mayWrite) return;
       mayWrite = may;
@@ -614,38 +576,35 @@ export function createEditingSession(initial: Content, store: Store, on: Editing
 
 export type EditingSession = ReturnType<typeof createEditingSession>;
 
-const FIELD_NAMES: Record<string, string> = {
+const FIELD_NAMES: Partial<Record<Edit["field"], string>> = {
   name: "name",
-  entryPoint: "Entry Point",
-  openings: "list of Openings",
+  start: "link from the start",
   startPosition: "position",
-  title: "title",
-  voiceId: "Voice",
   position: "position",
+  within: "place in a Stack",
+  link: "link",
+  next: "link",
+  exit: "exit",
+  voiceId: "Voice",
+  code: "name in code",
+  difficulty: "difficulty",
+  onceOnly: "choice of Once Only",
+  cases: "list of cases",
+  turns: "list of turns",
+  after: "choice of what comes after the last turn",
+  mutations: "list of State Mutations",
+  signals: "list of Signals",
   place: "order",
-  targetId: "link",
   toneTag: "Tone Tag",
   condition: "Condition",
   hideWhenUnmet: "choice between hidden and locked",
-  mutations: "list of State Mutations",
-  signals: "list of Signals",
-  passive: "choice between Active and Passive",
-  onceOnly: "choice of Once Only",
-  difficulty: "difficulty",
-  failureTargetId: "link for failure",
-  successTargetId: "link for success",
-  successMutations: "list of State Mutations",
-  successSignals: "list of Signals",
-  failureMutations: "list of State Mutations",
-  failureSignals: "list of Signals",
 };
 
 /** Whether a change looks like someone typing, who may go on, and not like a click. */
 function isTyping({ field, before, after }: Change): boolean {
   switch (field) {
-    case "name": case "title": case "toneTag": case "difficulty": return true;
-    case "condition": case "openings": case "mutations": case "signals":
-    case "successMutations": case "successSignals": case "failureMutations": case "failureSignals": return differsInOneValue(before, after);
+    case "name": case "toneTag": case "difficulty": return true;
+    case "condition": case "cases": case "mutations": case "signals": return differsInOneValue(before, after);
     default: return false;
   }
 }

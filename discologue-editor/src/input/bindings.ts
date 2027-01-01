@@ -22,7 +22,7 @@ export const GESTURES = {
 export type Gesture = keyof typeof GESTURES;
 
 /** What's under the pointer, or has the keyboard's focus. */
-export const PLACES = { background: "on the background", card: "on a Passage", dot: "on a link dot", line: "on a link" } as const;
+export const PLACES = { background: "on the background", card: "on a Node", dot: "on a link dot", line: "on a link" } as const;
 export type Where = keyof typeof PLACES;
 
 type Letter =
@@ -67,10 +67,12 @@ export const DEFAULT_BINDINGS: Bindings = {
   moveCards: ["Drag@card", "TouchDrag@card"],
   drawLink: ["Drag@dot", "TouchDrag@dot"],
   createHere: ["DoubleClick@background", "DoubleTap@background"],
-  addPassage: [],
-  copyPassages: ["Mod+C"],
-  cutPassages: ["Mod+X"],
-  pastePassages: ["Mod+V"],
+  addNode: [],
+  copySelected: ["Mod+C"],
+  cutSelected: ["Mod+X"],
+  pasteCopied: ["Mod+V"],
+  stackSelected: ["S"],
+  portalSelected: ["P"],
   deleteSelected: ["Delete", "Backspace"],
   autoLayout: [],
 

@@ -10,7 +10,6 @@ import {
   type Infer as __Infer,
 } from "spacetimedb";
 import {
-  Opening,
   Position,
   Access,
   SharedTeam,
@@ -23,12 +22,9 @@ export default __t.row({
   teamId: __t.u64().name("team_id"),
   name: __t.string(),
   identifier: __t.string(),
-  entryPoint: __t.u64().name("entry_point"),
-  get openings() {
-    return __t.array(Opening);
-  },
+  start: __t.option(__t.u64()),
   get startPosition() {
-    return __t.option(Position).name("start_position");
+    return Position.name("start_position");
   },
   userId: __t.u64().name("user_id"),
   get access() {

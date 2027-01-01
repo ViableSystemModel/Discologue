@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Condition, Kind, Value};
 
-const SCHEMA_VERSION: u32 = 8;
+const SCHEMA_VERSION: u32 = 9;
 
 /// What a Conversation's file holds. An exported one has the Voices and State Variables it uses. A
 /// pulled one has only its own State Variables, as the rest is in the Game's file.
@@ -16,28 +16,16 @@ pub struct Conversation {
     pub title: String,
     /// What game code calls it. Unique within the Game.
     pub identifier: String,
-    /// The Entry Point, for when no Opening can be used.
-    pub start_node_id: String,
-    /// In the order they're tried.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub openings: Vec<Opening>,
+    /// The Node that it starts with. None when it ends at once.
+    pub start: Target,
     pub state_variables: Vec<StateVariable>,
     pub voices: Vec<Voice>,
-    #[serde(rename = "nodes")]
-    pub passages: Vec<Passage>,
+    /// Without Stacks and portals, which are only for writing.
+    pub nodes: Vec<Node>,
 }
 
-/// A way for the Conversation to begin that isn't its Entry Point.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Opening {
-    pub id: String,
-    /// None while unfinished. It's passed over then, as it is without somewhere to go.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub condition: Option<Condition>,
-    /// May have been deleted.
-    pub target_id: Option<String>,
-}
+/// The id of a Node to go to. None ends the Conversation.
+pub type Target = Option<String>;
 
 /// What a pulled Game's own file holds: what its Conversations share.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -115,21 +103,20 @@ impl Conversation {
         read(json, "This isn't a Conversation from Discologue")
     }
 
-    pub fn passage(&self, id: &str) -> Option<&Passage> {
-        self.passages.iter().find(|passage| passage.id == id)
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.iter().find(|node| node.id == id)
     }
 
-    /// Those of every Passage.
-    pub fn checks(&self) -> impl Iterator<Item = &Check> {
-        self.passages.iter().flat_map(|passage| {
-            let of_options = passage.options.iter().filter_map(|option| option.check.as_ref());
-            passage.check.iter().chain(of_options)
+    pub fn checks(&self) -> impl Iterator<Item = (&Node, &Check)> {
+        self.nodes.iter().filter_map(|node| match &node.content {
+            Content::Check(check) => Some((node, check)),
+            _ => None,
         })
     }
 
-    /// None when it was deleted, also with its Passage or Response Option.
+    /// None when it was deleted.
     pub fn check(&self, id: &str) -> Option<&Check> {
-        self.checks().find(|check| check.id == id)
+        self.checks().find(|(node, _)| node.id == id).map(|(_, check)| check)
     }
 }
 
@@ -148,7 +135,7 @@ pub struct Voice {
     /// The picture's file, from the folder that the Game's file is in. Exported files don't have it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub portrait: Option<String>,
-    /// Passages and Checks may still have it.
+    /// Nodes may still have it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub deleted: bool,
 }
@@ -202,36 +189,42 @@ pub enum Deleted {
     Voice,
 }
 
+/// Does one thing, and then goes on to another.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Node {
+    pub id: String,
+    /// What the writer calls it, if anything.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(flatten)]
+    pub content: Content,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Content {
+    Passage(Passage),
+    Options(Options),
+    Check(Check),
+    Branch(Branch),
+    Sequence(Sequence),
+    Effect(Effect),
+}
+
+/// One line.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Passage {
-    pub id: String,
-    pub title: String,
     /// None until a writer picks a Voice.
     pub voice_id: Option<String>,
-    /// For when none of its Alternates can be used.
     pub text: String,
-    /// In the order they're tried.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub alternates: Vec<Alternate>,
-    /// A Passive one, attempted before the Passage arrives. Success shows it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check: Option<Check>,
-    /// The Passage that comes next, with `proceed`, when it has no Response Options. None when the
-    /// Conversation ends then. Means nothing while it has some.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_id: Option<String>,
-    pub options: Vec<ResponseOption>,
+    pub next: Target,
 }
 
-/// Another version of a Passage's line.
+/// What the player can say.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Alternate {
-    pub id: String,
-    pub text: String,
-    /// None while unfinished. It's passed over then.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub condition: Option<Condition>,
+pub struct Options {
+    pub options: Vec<ResponseOption>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -240,32 +233,22 @@ pub struct ResponseOption {
     pub id: String,
     /// Empty for one that only continues.
     pub text: String,
-    /// Where it leads, or where success leads when it has an Active Check. None when that ends
-    /// the Conversation.
-    pub target_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub condition: Option<Condition>,
     /// While it's unavailable, players don't see it at all. Otherwise they see it as locked.
     #[serde(default, skip_serializing_if = "is_false")]
     pub hide_when_unmet: bool,
-    pub mutations: Vec<Mutation>,
-    pub signals: Vec<Signal>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tone_tag: String,
-    /// An Active one is attempted by selecting it, and a Passive one before its Passage arrives.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub check: Option<Check>,
+    pub next: Target,
 }
 
+/// The game decides whether it succeeds.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Check {
-    pub id: String,
-    /// Unique within the Conversation.
-    pub name: String,
-    /// Attempted without anyone choosing it. A Passage's own always is.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub passive: bool,
+    /// What game code calls it. Unique within the Conversation.
+    pub code: String,
     /// It can be attempted once in a playthrough, whatever unlocks it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub once_only: bool,
@@ -273,22 +256,55 @@ pub struct Check {
     pub voice_id: Option<String>,
     /// What it means is up to the game.
     pub difficulty: f64,
-    pub success: Outcome,
-    pub failure: Outcome,
-    /// None when failure ends the Conversation, also because nobody has chosen yet. Means nothing for a
-    /// Passive one on a Response Option.
-    pub failure_target_id: Option<String>,
-    /// Only for a Passage's own Check. Where success leads once the Passage has been shown, with
-    /// `proceed`. Failure doesn't show the Passage. None lets it go on as it would without a Check.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub success_target_id: Option<String>,
+    pub success: Target,
+    pub failure: Target,
 }
 
-/// What a result of a Check does, besides leading somewhere.
+/// Goes the way of the first case whose Condition is met.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Outcome {
+pub struct Branch {
+    pub cases: Vec<Case>,
+    pub otherwise: Target,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Case {
+    pub id: String,
+    /// None while unfinished. It's passed over then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub condition: Option<Condition>,
+    pub next: Target,
+}
+
+/// Goes another way each time it's reached in a playthrough.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sequence {
+    pub turns: Vec<Turn>,
+    pub after: AfterLast,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Turn {
+    pub id: String,
+    pub next: Target,
+}
+
+/// What a Sequence does once it went every way.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AfterLast {
+    /// The last way again, every time.
+    Stay,
+    /// All of them again, from the first.
+    Loop,
+}
+
+/// Changes State Variables and Check Locks, and sends Signals.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Effect {
     pub mutations: Vec<Mutation>,
     pub signals: Vec<Signal>,
+    pub next: Target,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

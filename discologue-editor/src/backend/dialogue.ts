@@ -1,5 +1,6 @@
 import type { SharedDefinitions } from "../domain/releases";
 import type {
+  Case,
   CheckOutcome,
   CompareExpr,
   CompareOp,
@@ -7,19 +8,18 @@ import type {
   ConversationGraph,
   DamagedText,
   GroupExpr,
-  Opening,
+  SequenceNode,
   Signal,
   StateMutation,
   StateValue,
   StateVariable,
   StateVariableType,
+  Turn,
   Voice,
 } from "../domain/schema";
 import { EMPTY_GRAPH } from "../domain/seed";
-import {
-  type AlternateFields, type AlternateRecord, type CheckFields, type CheckRecord, type Edit, type OptionFields, type OptionRecord, type PassageFields, type PassageRecord,
-  createSceneReader,
-} from "../editing/content";
+import { NEXT, OTHERWISE } from "../domain/nodes";
+import { type Content, type Edit, type NodeContent, type NodeRecord, type OptionFields, type OptionRecord, createSceneReader } from "../editing/content";
 import type { TextUpdate } from "../editing/texts";
 import type * as Stored from "../spacetime_bindings/types";
 
@@ -174,7 +174,7 @@ function readRule(rule: Stored.ConditionRule, keepRules: (rules: ConditionExpr[]
   return { kind: "group", logic, negate: rule.value.negated, rules } satisfies GroupExpr;
 }
 
-// ---- What a Response Option does ----
+// ---- What an Effect does ----
 
 export function storeMutation(mutation: StateMutation): Stored.StateMutation {
   if ("checkId" in mutation) {
@@ -214,100 +214,92 @@ export const readSignal = (signal: Stored.Signal): Signal => ({
   fields: signal.fields.map((field) => ({ name: field.name, value: field.value.value })),
 });
 
-// ---- Openings ----
-
-export const storeOpening = ({ id, condition, targetId }: Opening): Stored.Opening =>
-  ({ id, condition: condition && storeCondition(condition), targetPassageId: storeId(targetId) });
-
-export const readOpening = ({ id, condition, targetPassageId }: Stored.Opening): Opening =>
-  ({ id, condition: condition && readCondition(condition), targetId: readId(targetPassageId) });
-
-// ---- Passages, Response Options, Alternates and Checks ----
+// ---- Nodes and Response Options ----
 
 const microseconds = (at: { microsSinceUnixEpoch: bigint }) => Number(at.microsSinceUnixEpoch);
 
-export const readPassage = (row: Stored.Passage): PassageRecord =>
-  ({ ...readPassageFields(row), createdAt: microseconds(row.created.at), ...readKept(row) });
+export const readNode = (row: Stored.Node): NodeRecord =>
+  ({ ...readNodeFields(row), createdAt: microseconds(row.created.at), ...readKept(row) });
 
-export const readOption = (row: Stored.PassageOption): OptionRecord =>
-  ({ ...readOptionFields(row), ...readKept(row) });
-
-export const readAlternate = (row: Stored.PassageAlternate): AlternateRecord =>
-  ({ passageId: String(row.passageId), place: row.place, ...readAlternateFields(row), ...readKept(row) });
-
-export const readCheck = (row: Stored.Check): CheckRecord => ({
-  ...readCheckFields(row),
-  replacedBy: row.replacedBy === undefined ? undefined : String(row.replacedBy),
-  ...readKept(row),
-});
+export const readOption = (row: Stored.ResponseOption): OptionRecord =>
+  ({ nodeId: String(row.nodeId), place: row.place, ...readOptionFields(row), ...readKept(row) });
 
 // What the copies in a release have too.
 
-const readPassageFields = (row: Stored.Passage | Stored.PassageCopy): PassageFields => ({
-  title: row.title,
-  voiceId: readId(row.voiceId),
-  position: { x: row.positionX, y: row.positionY },
-  targetId: readId(row.targetPassageId) ?? undefined,
+const readNodeFields = ({ name, position, within, content }: Stored.Node | Stored.NodeCopy): NodeContent & Pick<NodeRecord, "name" | "position" | "within"> => ({
+  name: name || undefined,
+  position,
+  within: within && { stackId: String(within.stackId), place: within.place },
+  ...readNodeContent(content),
 });
 
-function readOptionFields(row: Stored.PassageOption | Stored.PassageOptionCopy): OptionFields & Pick<OptionRecord, "passageId"> {
-  return {
-    passageId: String(row.passageId),
-    place: row.place,
-    targetId: readId(row.targetPassageId),
-    condition: row.condition && readCondition(row.condition),
-    hideWhenUnmet: row.hideWhenUnmet || undefined,
-    mutations: row.mutations.map(readMutation),
-    signals: row.signals.map(readSignal),
-    toneTag: row.toneTag,
-  };
-}
+const readOptionFields = (row: Stored.ResponseOption | Stored.ResponseOptionCopy): Omit<OptionFields, "place"> => ({
+  next: readId(row.next),
+  condition: row.condition && readCondition(row.condition),
+  hideWhenUnmet: row.hideWhenUnmet || undefined,
+  toneTag: row.toneTag,
+});
 
-const readAlternateFields = ({ condition }: Stored.PassageAlternate | Stored.AlternateCopy): Omit<AlternateFields, "place"> =>
-  ({ condition: condition && readCondition(condition) });
-
-function readCheckFields(row: Stored.Check | Stored.CheckCopy): CheckFields & Pick<CheckRecord, "owner"> {
-  return {
-    owner: row.passageOptionId === undefined
-      ? { of: "passage", id: String(row.passageId) }
-      : { of: "option", id: String(row.passageOptionId) },
-    name: row.name,
-    passive: row.passive || undefined,
-    onceOnly: row.onceOnly || undefined,
-    voiceId: readId(row.voiceId),
-    difficulty: row.difficulty,
-    failureTargetId: readFailureTarget(row.failureTarget),
-    // Missing when there's none, as the server keeps nothing for it, so it's the same as never set.
-    successTargetId: row.successTarget === undefined ? undefined : String(row.successTarget),
-    successMutations: row.successMutations.map(readMutation),
-    successSignals: row.successSignals.map(readSignal),
-    failureMutations: row.failureMutations.map(readMutation),
-    failureSignals: row.failureSignals.map(readSignal),
-  };
-}
-
-function readFailureTarget(target: Stored.FailureTarget): string | null | undefined {
-  switch (target.tag) {
-    case "Unchosen": return undefined;
-    case "End": return null;
-    case "Passage": return String(target.value);
+function readNodeContent(content: Stored.NodeContent): NodeContent {
+  switch (content.tag) {
+    case "Passage": return { kind: "passage", voiceId: readId(content.value.voiceId), next: readId(content.value.next) };
+    case "Options": return { kind: "options" };
+    case "Check": {
+      const { code, voiceId, difficulty, onceOnly, success, failure } = content.value;
+      return { kind: "check", code, voiceId: readId(voiceId), difficulty, onceOnly: onceOnly || undefined, success: readId(success), failure: readId(failure) };
+    }
+    case "Branch": return { kind: "branch", cases: content.value.cases.map(readCase), otherwise: readId(content.value.otherwise) };
+    case "Sequence": return { kind: "sequence", turns: content.value.turns.map(readTurn), after: content.value.afterLast.tag === "Loop" ? "loop" : "stay" };
+    case "Effect": {
+      const { mutations, signals, next } = content.value;
+      return { kind: "effect", mutations: mutations.map(readMutation), signals: signals.map(readSignal), next: readId(next) };
+    }
+    case "Stack": return { kind: "stack", next: readId(content.value.next) };
+    case "Portal": return { kind: "portal", exit: String(content.value.exitId) };
+    case "Exit": return { kind: "exit", color: content.value.color, next: readId(content.value.next) };
   }
 }
 
-const storeFailureTarget = (id: string | null | undefined): Stored.FailureTarget =>
-  id === undefined ? { tag: "Unchosen" } : id === null ? { tag: "End" } : { tag: "Passage", value: BigInt(id) };
+function storeNodeContent(content: NodeContent): Stored.NodeContent {
+  switch (content.kind) {
+    case "passage": return { tag: "Passage", value: { voiceId: storeId(content.voiceId), next: storeId(content.next) } };
+    case "options": return { tag: "Options" };
+    case "check": {
+      const { code, voiceId, difficulty, onceOnly, success, failure } = content;
+      return {
+        tag: "Check",
+        value: { code, voiceId: storeId(voiceId), difficulty, onceOnly: onceOnly ?? false, success: storeId(success), failure: storeId(failure) },
+      };
+    }
+    case "branch": return { tag: "Branch", value: { cases: content.cases.map(storeCase), otherwise: storeId(content.otherwise) } };
+    case "sequence": return { tag: "Sequence", value: { turns: content.turns.map(storeTurn), afterLast: storeAfterLast(content.after) } };
+    case "effect": {
+      const { mutations, signals, next } = content;
+      return { tag: "Effect", value: { mutations: mutations.map(storeMutation), signals: signals.map(storeSignal), next: storeId(next) } };
+    }
+    case "stack": return { tag: "Stack", value: { next: storeId(content.next) } };
+    case "portal": return { tag: "Portal", value: { exitId: BigInt(content.exit) } };
+    case "exit": return { tag: "Exit", value: { color: content.color, next: storeId(content.next) } };
+  }
+}
+
+const readCase = ({ id, condition, next }: Stored.BranchCase): Case =>
+  ({ id: String(id), condition: condition && readCondition(condition), next: readId(next) });
+const storeCase = ({ id, condition, next }: Case): Stored.BranchCase =>
+  ({ id: BigInt(id), condition: condition && storeCondition(condition), next: storeId(next) });
+const readTurn = ({ id, next }: Stored.SequenceTurn): Turn => ({ id: String(id), next: readId(next) });
+const storeTurn = ({ id, next }: Turn): Stored.SequenceTurn => ({ id: BigInt(id), next: storeId(next) });
+const storeAfterLast = (after: SequenceNode["after"]): Stored.AfterLast => ({ tag: after === "loop" ? "Loop" : "Stay" });
 
 /**
  * In the order they were made, which the server doesn't promise. Yjs holds on to an update until
  * what it builds on has arrived, so many of them out of order take very long to apply.
  */
-export const readTextUpdates = (rows: Iterable<Stored.PassageText>): TextUpdate[] =>
+export const readTextUpdates = (rows: Iterable<Stored.NodeText>): TextUpdate[] =>
   [...rows]
     .sort((a, b) => Number(a.updateId - b.updateId))
-    .map(({ passageId, passageOptionId, passageAlternateId, update }) =>
-      passageOptionId !== undefined ? { of: "option", id: String(passageOptionId), update }
-      : passageAlternateId !== undefined ? { of: "alternate", id: String(passageAlternateId), update }
-      : { of: "passage", id: String(passageId), update });
+    .map(({ nodeId, responseOptionId, update }) =>
+      (responseOptionId === undefined ? { of: "passage", id: String(nodeId), update } : { of: "option", id: String(responseOptionId), update }));
 
 const readKept = (row: { created: Stored.UserEditEvent; updated?: Stored.UserEditEvent; deleted?: Stored.UserEditEvent }) => ({
   deleted: row.deleted !== undefined,
@@ -318,25 +310,19 @@ const readKept = (row: { created: Stored.UserEditEvent; updated?: Stored.UserEdi
 
 /** What was copied for a release. It has only its own State Variables, as `withShared` adds the Game's. */
 export function readContent(stored: Stored.ConversationContent): ConversationGraph {
-  const { conversationId, name, identifier, entryPoint, openings } = stored.conversation;
-  const alternates = stored.passages.flatMap(({ passageId, alternates }) =>
-    (alternates ?? []).map((each, place) => ({ ...each, passageId: String(passageId), place })));
+  const { conversationId, name, identifier, start, startPosition } = stored.conversation;
+  const options = stored.nodes.flatMap(({ nodeId, options }) => options.map((option, place) => ({ nodeId: String(nodeId), place, option })));
   const texts = {
-    passage: new Map(stored.passages.map((each) => [String(each.passageId), each])),
-    option: new Map(stored.options.map((each) => [String(each.passageOptionId), each])),
-    alternate: new Map(alternates.map((each) => [String(each.passageAlternateId), each])),
+    passage: new Map(stored.nodes.map((each) => [String(each.nodeId), each])),
+    option: new Map(options.map(({ option }) => [String(option.responseOptionId), option])),
   };
   const kept = { deleted: false };
-  const content = {
+  const content: Content = {
     name,
-    entryPoint: String(entryPoint),
-    openings: (openings ?? []).map(readOpening),
-    passages: new Map(stored.passages.map((row) =>
-      [String(row.passageId), { ...readPassageFields(row), createdAt: microseconds(row.createdAt), ...kept }])),
-    options: new Map(stored.options.map((row) => [String(row.passageOptionId), { ...readOptionFields(row), ...kept }])),
-    alternates: new Map(alternates.map((row) =>
-      [String(row.passageAlternateId), { passageId: row.passageId, place: row.place, ...readAlternateFields(row), ...kept }])),
-    checks: new Map(stored.checks.map((row) => [String(row.checkId), { ...readCheckFields(row), ...kept }])),
+    start: readId(start),
+    startPosition,
+    nodes: new Map(stored.nodes.map((row) => [String(row.nodeId), { ...readNodeFields(row), createdAt: microseconds(row.createdAt), ...kept }])),
+    options: new Map(options.map(({ nodeId, place, option }) => [String(option.responseOptionId), { nodeId, place, ...readOptionFields(option), ...kept }])),
   };
   const damaged = (of: DamagedText["of"]) =>
     [...texts[of]].filter(([, each]) => each.damaged).map(([id]) => ({ of, id }));
@@ -347,7 +333,7 @@ export function readContent(stored: Stored.ConversationContent): ConversationGra
     identifier,
     stateVariables: stored.stateVariables.map((row) =>
       readStateVariable({ ...row, belongsTo: { tag: "Conversation", value: conversationId }, deleted: undefined }, new Set())),
-    damagedTexts: [...damaged("passage"), ...damaged("option"), ...damaged("alternate")],
+    damagedTexts: [...damaged("passage"), ...damaged("option")],
   };
 }
 
@@ -371,46 +357,57 @@ export function readShared(voices: Iterable<Stored.GameVoice>, variables: Iterab
 
 export function storeEdit(edit: Edit): Stored.Edit {
   switch (edit.of) {
-    case "conversation":
-      return conversationChange(edit);
-    case "passage":
-      return storePassageChange(edit.id, passageChange(edit));
-    case "option":
-      return storeOptionChange(edit.id, optionChange(edit));
-    case "alternate":
-      return storeAlternateChange(edit.id, alternateChange(edit));
-    case "check":
-      return { tag: "Check", value: { checkId: BigInt(edit.id), change: checkChange(edit) } };
+    case "conversation": return conversationChange(edit);
+    case "node": return storeNodeChange(edit.id, nodeChange(edit));
+    case "option": return storeOptionChange(edit.id, optionChange(edit));
   }
 }
 
 export const storeTextUpdate = ({ of, id, update }: TextUpdate): Stored.Edit =>
-  ({ passage: storePassageChange, option: storeOptionChange, alternate: storeAlternateChange })[of](id, { tag: "Text", value: update });
+  (of === "option" ? storeOptionChange : storeNodeChange)(id, { tag: "Text", value: update });
 
-const storePassageChange = (id: string, change: Stored.PassageChange): Stored.Edit =>
-  ({ tag: "Passage", value: { passageId: BigInt(id), change } });
+const storeNodeChange = (id: string, change: Stored.NodeChange): Stored.Edit =>
+  ({ tag: "Node", value: { nodeId: BigInt(id), change } });
 const storeOptionChange = (id: string, change: Stored.ResponseOptionChange): Stored.Edit =>
-  ({ tag: "ResponseOption", value: { passageOptionId: BigInt(id), change } });
-const storeAlternateChange = (id: string, change: Stored.AlternateChange): Stored.Edit =>
-  ({ tag: "Alternate", value: { passageAlternateId: BigInt(id), change } });
+  ({ tag: "ResponseOption", value: { responseOptionId: BigInt(id), change } });
 
 function conversationChange(edit: Extract<Edit, { of: "conversation" }>): Stored.Edit {
   switch (edit.field) {
     case "name": return { tag: "Rename", value: edit.value };
-    case "entryPoint": return { tag: "SetEntryPoint", value: BigInt(edit.value) };
-    case "openings": return { tag: "SetOpenings", value: edit.value.map(storeOpening) };
+    case "start": return { tag: "SetStart", value: storeId(edit.value) };
     case "startPosition": return { tag: "SetStartPosition", value: edit.value };
   }
 }
 
-function passageChange(edit: Extract<Edit, { of: "passage" }>): Stored.PassageChange {
+function nodeChange(edit: Extract<Edit, { of: "node" }>): Stored.NodeChange {
   switch (edit.field) {
-    case "created": return { tag: "Create" };
+    // Where it goes comes as changes of their own.
+    case "created": return { tag: "Create", value: { position: { x: 0, y: 0 }, within: undefined, content: storeNodeContent(edit.value) } };
     case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
-    case "title": return { tag: "Title", value: edit.value };
-    case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
+    case "name": return { tag: "Name", value: edit.value ?? "" };
     case "position": return { tag: "Position", value: edit.value };
-    case "targetId": return { tag: "Target", value: storeId(edit.value ?? null) };
+    case "within": return { tag: "Within", value: edit.value && { stackId: BigInt(edit.value.stackId), place: edit.value.place } };
+    case "link": return { tag: "Link", value: { outlet: storeOutlet(edit.key), target: storeId(edit.value) } };
+    case "exit": return { tag: "Exit", value: BigInt(edit.value) };
+    case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
+    case "code": return { tag: "Code", value: edit.value };
+    case "difficulty": return { tag: "Difficulty", value: edit.value };
+    case "onceOnly": return { tag: "OnceOnly", value: edit.value ?? false };
+    case "cases": return { tag: "Cases", value: edit.value.map(storeCase) };
+    case "turns": return { tag: "Turns", value: edit.value.map(storeTurn) };
+    case "after": return { tag: "AfterLast", value: storeAfterLast(edit.value) };
+    case "mutations": return { tag: "Mutations", value: edit.value.map(storeMutation) };
+    case "signals": return { tag: "Signals", value: edit.value.map(storeSignal) };
+  }
+}
+
+function storeOutlet(key: string): Stored.Outlet {
+  switch (key) {
+    case NEXT: return { tag: "Next" };
+    case "success": return { tag: "Success" };
+    case "failure": return { tag: "Failure" };
+    case OTHERWISE: return { tag: "Otherwise" };
+    default: return { tag: "Way", value: BigInt(key) };
   }
 }
 
@@ -419,39 +416,9 @@ function optionChange(edit: Extract<Edit, { of: "option" }>): Stored.ResponseOpt
     case "created": return { tag: "Create", value: BigInt(edit.value) };
     case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
     case "place": return { tag: "Place", value: edit.value };
-    case "targetId": return { tag: "Target", value: storeId(edit.value) };
+    case "next": return { tag: "Next", value: storeId(edit.value) };
     case "toneTag": return { tag: "ToneTag", value: edit.value };
     case "condition": return { tag: "Condition", value: edit.value && storeCondition(edit.value) };
     case "hideWhenUnmet": return { tag: "HideWhenUnmet", value: edit.value ?? false };
-    case "mutations": return { tag: "Mutations", value: edit.value.map(storeMutation) };
-    case "signals": return { tag: "Signals", value: edit.value.map(storeSignal) };
-  }
-}
-
-function alternateChange(edit: Extract<Edit, { of: "alternate" }>): Stored.AlternateChange {
-  switch (edit.field) {
-    case "created": return { tag: "Create", value: BigInt(edit.value) };
-    case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
-    case "place": return { tag: "Place", value: edit.value };
-    case "condition": return { tag: "Condition", value: edit.value && storeCondition(edit.value) };
-  }
-}
-
-function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.CheckChange {
-  switch (edit.field) {
-    case "created":
-      return { tag: "Create", value: { tag: edit.value.of === "passage" ? "Passage" : "ResponseOption", value: BigInt(edit.value.id) } };
-    case "deleted": return { tag: edit.value ? "Delete" : "Restore" };
-    case "passive": return { tag: "Passive", value: edit.value ?? false };
-    case "onceOnly": return { tag: "OnceOnly", value: edit.value ?? false };
-    case "name": return { tag: "Name", value: edit.value };
-    case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
-    case "difficulty": return { tag: "Difficulty", value: edit.value };
-    case "failureTargetId": return { tag: "FailureTarget", value: storeFailureTarget(edit.value) };
-    case "successTargetId": return { tag: "SuccessTarget", value: storeId(edit.value ?? null) };
-    case "successMutations": return { tag: "SuccessMutations", value: edit.value.map(storeMutation) };
-    case "successSignals": return { tag: "SuccessSignals", value: edit.value.map(storeSignal) };
-    case "failureMutations": return { tag: "FailureMutations", value: edit.value.map(storeMutation) };
-    case "failureSignals": return { tag: "FailureSignals", value: edit.value.map(storeSignal) };
   }
 }

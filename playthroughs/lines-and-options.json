@@ -1,0 +1,467 @@
+{
+  "scene": {
+    "schemaVersion": 9,
+    "id": "lines-and-options",
+    "title": "Lines and options",
+    "identifier": "lines_and_options",
+    "start": "first",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "passage",
+        "id": "first",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is first.",
+        "next": "second"
+      },
+      {
+        "kind": "passage",
+        "id": "second",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is second.",
+        "next": "third"
+      },
+      {
+        "kind": "passage",
+        "id": "third",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is third.",
+        "next": "hub"
+      },
+      {
+        "kind": "options",
+        "id": "hub",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "options": [
+          {
+            "id": "to-answer",
+            "text": "to-answer",
+            "next": "answer"
+          },
+          {
+            "id": "to-other",
+            "text": "to-other",
+            "next": "other"
+          },
+          {
+            "id": "to-hub",
+            "text": "to-hub",
+            "next": "hub"
+          },
+          {
+            "id": "leave",
+            "text": "leave",
+            "next": null
+          },
+          {
+            "id": "to-nowhere",
+            "text": "to-nowhere",
+            "next": "nowhere"
+          }
+        ]
+      },
+      {
+        "kind": "passage",
+        "id": "answer",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is answer.",
+        "next": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "other",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is other.",
+        "next": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "last",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is last.",
+        "next": null
+      },
+      {
+        "kind": "passage",
+        "id": "to-deleted",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is to-deleted.",
+        "next": "nowhere"
+      },
+      {
+        "kind": "options",
+        "id": "empty",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "options": []
+      },
+      {
+        "kind": "passage",
+        "id": "before-empty",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is before-empty.",
+        "next": "empty"
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "goes from line to line, until one has options right after it",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "continue",
+            "passage": "first",
+            "text": "This is first.",
+            "available": []
+          }
+        },
+        {
+          "do": "choose",
+          "option": "leave",
+          "expect": {
+            "refused": "absent",
+            "standing": "continue",
+            "passage": "first"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "continue",
+            "passage": "second"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "open",
+            "passage": "third",
+            "text": "This is third.",
+            "options": "hub",
+            "available": [
+              "to-answer",
+              "to-other",
+              "to-hub",
+              "leave",
+              "to-nowhere"
+            ]
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "refused": "notContinuing",
+            "standing": "open",
+            "passage": "third"
+          }
+        }
+      ]
+    },
+    {
+      "name": "comes back to the same options after another line each time",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "third"
+        },
+        {
+          "do": "choose",
+          "option": "to-answer",
+          "expect": {
+            "standing": "open",
+            "passage": "answer",
+            "options": "hub",
+            "available": [
+              "to-answer",
+              "to-other",
+              "to-hub",
+              "leave",
+              "to-nowhere"
+            ],
+            "reachedBy": []
+          }
+        },
+        {
+          "do": "choose",
+          "option": "to-other",
+          "expect": {
+            "standing": "open",
+            "passage": "other",
+            "options": "hub"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "to-answer",
+          "expect": {
+            "passage": "answer",
+            "options": "hub"
+          }
+        }
+      ]
+    },
+    {
+      "name": "keeps the last line when options come without one",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "third"
+        },
+        {
+          "do": "choose",
+          "option": "to-answer"
+        },
+        {
+          "do": "choose",
+          "option": "to-hub",
+          "expect": {
+            "standing": "open",
+            "passage": "answer",
+            "text": "This is answer.",
+            "options": "hub"
+          }
+        }
+      ]
+    },
+    {
+      "name": "can begin with options, before any line",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "hub",
+          "expect": {
+            "standing": "open",
+            "options": "hub"
+          }
+        },
+        {
+          "do": "start"
+        },
+        {
+          "do": "startAt",
+          "node": "hub",
+          "expect": {
+            "passage": "first",
+            "options": "hub"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ends with an option that leads nowhere",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "third"
+        },
+        {
+          "do": "choose",
+          "option": "leave",
+          "expect": {
+            "standing": "ended",
+            "passage": null,
+            "available": []
+          }
+        },
+        {
+          "do": "choose",
+          "option": "leave",
+          "expect": {
+            "refused": "absent",
+            "standing": "ended"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "refused": "notContinuing",
+            "standing": "ended"
+          }
+        }
+      ]
+    },
+    {
+      "name": "ends at a line that nothing comes after, which stays there",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "last",
+          "expect": {
+            "standing": "ended",
+            "passage": "last",
+            "text": "This is last.",
+            "available": []
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "refused": "notContinuing",
+            "standing": "ended",
+            "passage": "last"
+          }
+        }
+      ]
+    },
+    {
+      "name": "gets stuck when what comes next doesn't exist",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "third"
+        },
+        {
+          "do": "choose",
+          "option": "to-nowhere",
+          "expect": {
+            "standing": "missing",
+            "available": []
+          }
+        },
+        {
+          "do": "choose",
+          "option": "leave",
+          "expect": {
+            "refused": "absent",
+            "standing": "missing"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "refused": "notContinuing",
+            "standing": "missing"
+          }
+        },
+        {
+          "do": "startAt",
+          "node": "to-deleted",
+          "expect": {
+            "standing": "continue"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "missing"
+          }
+        },
+        {
+          "do": "startAt",
+          "node": "first",
+          "expect": {
+            "standing": "continue",
+            "passage": "first"
+          }
+        }
+      ]
+    },
+    {
+      "name": "is stuck at options that have none",
+      "steps": [
+        {
+          "do": "startAt",
+          "node": "before-empty",
+          "expect": {
+            "standing": "stuck",
+            "passage": "before-empty",
+            "options": "empty",
+            "available": []
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 use spacetimedb::{CtxDbRead, ReducerContext, ViewContext};
 
-use super::passage::{Passage, passage__view};
+use super::node::{Node, node__view};
 use super::scene::{Conversation, conversation__view};
 use super::sharing::conversation_share__view;
 use crate::access::Access;
@@ -40,8 +40,8 @@ pub fn read_conversation(ctx: &ViewContext, conversation_id: u64) -> Option<Read
     Some(Reading { item, access, user_id })
 }
 
-pub fn read_passage(ctx: &ViewContext, passage_id: u64) -> Option<Reading<Passage>> {
-    let item = ctx.db.passage().passage_id().find(passage_id)?;
+pub fn read_node(ctx: &ViewContext, node_id: u64) -> Option<Reading<Node>> {
+    let item = ctx.db.node().node_id().find(node_id)?;
     let Reading { access, user_id, .. } = read_conversation(ctx, item.conversation_id)?;
     Some(Reading { item, access, user_id })
 }
@@ -53,11 +53,11 @@ pub fn write_conversation(ctx: &ReducerContext, conversation_id: u64) -> Result<
     Ok(Writing { item, edit })
 }
 
-/// Deleted Passages can still be written to. They can be restored, and text typed into one by
+/// Deleted Nodes can still be written to. They can be restored, and text typed into one by
 /// someone who hadn't yet seen it go is part of its history.
-pub fn write_passage(ctx: &ReducerContext, passage_id: u64) -> Result<Writing<Passage>, String> {
+pub fn write_node(ctx: &ReducerContext, node_id: u64) -> Result<Writing<Node>, String> {
     let edit = UserEditEvent::now(ctx)?;
-    let item = ctx.db_read_only().passage().passage_id().find(passage_id).ok_or(NO_ACCESS)?;
+    let item = ctx.db_read_only().node().node_id().find(node_id).ok_or(NO_ACCESS)?;
     let conversation = find_conversation(ctx, item.conversation_id).ok_or(NO_ACCESS)?;
     require_write(ctx, &conversation, edit.by)?;
     Ok(Writing { item, edit })

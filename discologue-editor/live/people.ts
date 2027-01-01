@@ -3,7 +3,7 @@ import { deflateSync, crc32 } from "node:zlib";
 import { afterAll, expect, inject, vi } from "vitest";
 import { openConversation, type ConversationState, type Presence } from "../src/backend/conversation";
 import { connectWorkspace, EMPTY_WORKSPACE, type Workspace } from "../src/backend/workspace";
-import type { PassageNode } from "../src/domain/schema";
+import type { GraphNode, Kind, NodeOf, PassageNode } from "../src/domain/schema";
 
 /** People who use the editor, for the tests in this folder. */
 
@@ -55,18 +55,29 @@ export function openEditor(person: { token: string; profile: { displayName: stri
     if (page.state.phase !== "open") throw new Error(`The Conversation is ${page.state.phase}.`);
     return page.state;
   };
-  const passages = () => open().graph.nodes;
-  const setPassage = (id: string, change: Partial<PassageNode>) =>
-    session.change((scene) => ({ ...scene, nodes: scene.nodes.map((node) => (node.id === id ? { ...node, ...change } : node)) }));
+  const nodes = () => open().graph.nodes;
+  const node = (id: string) => nodes().find((each) => each.id === id);
+  const change = (update: (nodes: ReadonlyArray<GraphNode>) => ReadonlyArray<GraphNode>) =>
+    session.change((scene) => ({ ...scene, nodes: update(scene.nodes) }));
+  const setNode = <Of extends Kind = "passage">(id: string, to: Partial<NodeOf<Of>>) =>
+    change((nodes) => nodes.map((each) => (each.id === id ? { ...each, ...to } as GraphNode : each)));
   return {
     ...session,
     page,
     open,
-    passages,
+    nodes,
+    /** Undefined when it's deleted or something else. */
+    get: <Of extends Kind>(kind: Of, id: string) => {
+      const found = node(id);
+      return found?.kind === kind ? found as NodeOf<Of> : undefined;
+    },
+    add: (...more: GraphNode[]) => change((nodes) => [...nodes, ...more]),
+    remove: (id: string) => change((nodes) => nodes.filter((each) => each.id !== id)),
+    setNode,
     access: () => open().info.access.tag,
-    text: () => passages()[0]?.text,
-    setPassage,
-    setText: (id: string, text: string) => setPassage(id, { text }),
+    /** Of the Passage that every Conversation begins with. */
+    text: () => (nodes()[0] as PassageNode | undefined)?.text,
+    setText: (id: string, text: string) => setNode(id, { text }),
   };
 }
 

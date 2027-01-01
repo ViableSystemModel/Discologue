@@ -8,6 +8,7 @@ import { type connectWorkspace, EMPTY_WORKSPACE, type Unreleased, type Workspace
 import type { SharedDefinitions } from "~/domain/releases";
 import type { ConversationGraph } from "~/domain/schema";
 import { EMPTY_GRAPH } from "~/domain/seed";
+import { passage } from "~/domain/testing";
 import type { MyTeam, MyTeamMember, MyTeamRelease } from "~/spacetime_bindings/types";
 import TeamDetailPage from "./team-detail";
 
@@ -58,8 +59,8 @@ const release = (number: number, change: Partial<MyTeamRelease> = {}): MyTeamRel
   ...change,
 });
 const graph: ConversationGraph = {
-  ...EMPTY_GRAPH, id: "9", title: "Dockside", startNodeId: "1",
-  nodes: [{ id: "1", title: "Pier", voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [] }],
+  ...EMPTY_GRAPH, id: "9", title: "Dockside", start: "1",
+  nodes: [passage("1", null, { name: "Pier", voiceId: "7" })],
 };
 
 let stop = () => {};
@@ -119,7 +120,7 @@ it("shows what a Team released to someone on another Team, who can't make any", 
 
 it("shows what's new, changed and wrong before making one", async () => {
   data = { ...data, teams: [team({ canRelease: true })], releases: [release(3)] };
-  const nodes = [{ ...graph.nodes[0], voiceId: null }];
+  const nodes = [passage("1", null, { name: "Pier" })];
   unreleased = [
     { graph: { ...graph, id: "9", nodes }, sinceLastRelease: "Changed" },
     { graph: { ...graph, id: "10", title: "Lighthouse" }, sinceLastRelease: "New" },
@@ -128,7 +129,7 @@ it("shows what's new, changed and wrong before making one", async () => {
   await load();
   press("Make a release…");
   await shows("What release 4 will have");
-  await shows('Passage "Pier" has no Voice.');
+  await shows('Passage “Pier” has no Voice.');
   expect(text()).toContain("New: Lighthouse");
   expect(text()).toContain("Changed: Dockside");
   expect(text()).toContain("1 Conversation the same as in the last release.");
@@ -158,7 +159,7 @@ it("flags what changed after a release so that it no longer fits, and reads each
   tellShared();
   await shows("The Voice “Mara” was deleted on");
   const [second, first] = [...document.querySelectorAll("section li")].filter((each) => /^Release \d/.test(each.textContent!));
-  expect(first.textContent).toContain('Dockside: Passage "Pier" uses the deleted Voice "Mara".');
+  expect(first.textContent).toContain('Dockside: Passage “Pier” uses the deleted Voice “Mara”.');
   expect(first.querySelector("time[title='2027-01-01 12:00 UTC']")).not.toBeNull();
   expect(second.textContent).not.toContain("Mara");
   tell();

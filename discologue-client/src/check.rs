@@ -1,4 +1,4 @@
-use discologue_rules::{Check, Game};
+use discologue_rules::Asked;
 use godot::prelude::*;
 
 use crate::passage::DiscoVoice;
@@ -11,7 +11,7 @@ pub struct DiscoCheck {
     /// `DiscoState` has a constant for it.
     #[var(no_set)]
     id: GString,
-    /// No other one in the Conversation has the same.
+    /// The code that it has in the editor. No other one in the Conversation has the same.
     #[var(no_set)]
     name: GString,
     /// Such as the skill that it takes. Null when the writer picked none, or when it's no longer in the
@@ -21,10 +21,6 @@ pub struct DiscoCheck {
     /// What it means is up to the game.
     #[var(no_set)]
     difficulty: f64,
-    /// Attempted without the player choosing it: before a Passage arrives, or to see whether a Response
-    /// Option is available. Otherwise it's an Active one, which the player chose.
-    #[var(no_set)]
-    is_passive: bool,
     #[var(no_set)]
     run: Gd<DiscoRun>,
     /// How this attempt went: true or false, and null until the game has answered.
@@ -45,13 +41,12 @@ impl DiscoCheck {
 }
 
 impl DiscoCheck {
-    pub fn new(check: &Check, succeeded: Option<bool>, run: Gd<DiscoRun>, game: &Game) -> Gd<Self> {
+    pub fn new(Asked { id, check, voice }: &Asked, succeeded: Option<bool>, run: Gd<DiscoRun>) -> Gd<Self> {
         Gd::from_object(DiscoCheck {
-            id: check.id.as_str().into(),
-            name: check.name.as_str().into(),
-            voice: check.voice_id.as_deref().and_then(|id| game.voice(id)).map(DiscoVoice::new),
+            id: (*id).into(),
+            name: check.code.as_str().into(),
+            voice: voice.map(DiscoVoice::new),
             difficulty: check.difficulty,
-            is_passive: check.passive,
             run,
             succeeded: succeeded.map(|succeeded| succeeded.to_variant()).unwrap_or_default(),
         })

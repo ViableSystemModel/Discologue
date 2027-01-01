@@ -1,45 +1,29 @@
-import { readableAccent } from "~/lib/theme";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { For, Show, createMemo, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { ArrowRightFromLine, Copy, EyeOff, Lock, Play, Plus, Repeat, SeparatorHorizontal, Spline, Trash2, Ungroup, UserPlus } from "@lucide/solid";
+import type { NewVoice, Place, Presence, VoiceChange } from "~/backend/conversation";
+import { Textarea } from "~/components/ui/textarea";
+import { nameInCode } from "~/domain/checks";
+import { isHalfwayNumber } from "~/domain/expressions";
 import {
-  Copy,
-  EyeOff,
-  Flag,
-  Lock,
-  Play,
-  Plus,
-  Trash2,
-  UserPlus,
-} from "@lucide/solid";
+  type Source, KINDS, KIND_ORDER, NEXT, OTHERWISE, checkBehind, freeCode, labelOf, lastVoice, newCase, newItem, newOption, newTurn, ordinal, outletsOf, titleOf,
+} from "~/domain/nodes";
 import {
-  type ConversationGraph,
-  type PassageNode,
-  type ResponseOption,
-  type Voice,
-  buildReferences,
-  goesOn,
-  MAX_LABEL_LENGTH,
-  MAX_TEXT_LENGTH,
-  usable,
-  voiceLabel,
-  DAMAGED_TEXT_HINT,
+  type Case, type ConversationGraph, type EffectNode, type GraphNode, type Kind, type NodeOf, type PassageNode, type ResponseOption, type StackItem, type Target, type Turn,
+  DAMAGED_TEXT_HINT, MAX_LABEL_LENGTH, MAX_TEXT_LENGTH, buildReferences, usable, voiceLabel,
 } from "~/domain/schema";
-import { withNewOption } from "~/domain/checks";
 import { type Bindings, isMac, waysTo } from "~/input/bindings";
-import { AlternatesEditor } from "./AlternatesEditor";
-import { OrderButtons, movedBy } from "./OrderButtons";
-import { Portrait } from "./Portrait";
+import { followText } from "~/lib/follow-text";
 import { ChoiceBar } from "./ChoiceBar";
 import { ConditionBuilder } from "./ConditionBuilder";
-import { MutationEditor } from "./MutationEditor";
-import { PassageSelect } from "./PassageSelect";
-import { CheckEditor } from "./CheckEditor";
-import { Textarea } from "~/components/ui/textarea";
-import { PresenceAvatars } from "./PresenceAvatars";
-import type { NewVoice, Place, Presence, VoiceChange } from "~/backend/conversation";
-import { guard } from "~/errors/errors";
-import { followText } from "~/lib/follow-text";
 import { DeletedList } from "./DeletedList";
+import { KindIcon } from "./KindIcon";
+import { MutationEditor } from "./MutationEditor";
+import { OrderButtons, movedBy } from "./OrderButtons";
+import { Portrait } from "./Portrait";
+import { PresenceAvatars } from "./PresenceAvatars";
 import { PresenceField } from "./PresenceField";
+import { ProseField } from "./ProseField";
 import { SignalEditor } from "./SignalEditor";
 import { VoiceForm } from "./VoiceForm";
 
@@ -50,670 +34,548 @@ interface InspectorPanelProps {
   canWriteGame: boolean;
   graph: ConversationGraph;
   bindings: Bindings;
-  node: PassageNode | undefined;
-  selectedNodeCount: number;
-  /** Set even when that Passage was deleted. */
-  selectedNodeId: string | null;
-  onUpdateNode: (nodeId: string, updater: (node: PassageNode) => PassageNode) => void;
-  onSetStartNode: (nodeId: string) => void;
-  onDuplicateNode: (nodeId: string) => void;
-  onDeleteNode: (nodeId: string) => void;
+  /** Undefined for the start, and when there isn't exactly one. */
+  node: GraphNode | undefined;
+  isStart: boolean;
+  /** Set even when that Node was deleted. */
+  selectedId: string | null;
+  selectedCount: number;
+  onChange: (nodeId: string, change: (node: GraphNode) => GraphNode) => void;
+  onLink: (source: Source, target: Target) => void;
+  onSelect: (nodeId: string) => void;
+  onPlayFrom: (nodeId: string) => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  onRestore: (nodeId: string) => void;
+  /** Adds to a Stack, or makes one of a Node. */
+  onStackMore: (nodeId: string, item: StackItem) => void;
+  /** Takes a Stack apart, before one item or altogether. */
+  onCut: (nodeId: string, before?: number) => void;
+  /** Puts links where a portal was. */
+  onClosePortal: (nodeId: string) => void;
   /** Gives the new Voice's id. */
   onCreateVoice: (voice: NewVoice) => Promise<string | undefined>;
   onUpdateVoice: (voiceId: string, change: VoiceChange) => Promise<void>;
   onDeleteVoice: (voiceId: string) => Promise<void>;
   onRestoreVoice: (voiceId: string) => Promise<void>;
-  onRestoreNode: (nodeId: string) => void;
-  onSelectNode: (nodeId: string) => void;
-  onPlayFromNode: (nodeId: string) => void;
   /** Where everyone else is. */
   presence: ReadonlyArray<Presence>;
   onPlace: (place: Place | undefined) => void;
 }
 
-/** What players see of a Response Option while it's unavailable, by whether it's hidden. */
+const LABEL = "block font-mono text-sm tracking-[0.08em] text-bone-400 uppercase";
+const INPUT = "w-full rounded-[2px] border border-bone-300/20 bg-ink-950 px-2.5 py-1.5 text-bone-100 outline-none focus:border-brass-400/70";
+const SELECT = "w-full rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70 pointer-coarse:min-h-11";
+const BUTTON = "inline-flex items-center gap-1.5 rounded-[2px] border border-bone-300/20 bg-ink-850 px-2.5 py-1 font-mono text-sm text-bone-200 transition hover:border-brass-400/50 hover:text-bone-100 pointer-coarse:min-h-11";
+const CARD = "space-y-2 rounded-[2px] border border-bone-300/16 bg-ink-950/60 p-2.5";
+
 const WHEN_UNAVAILABLE = [
   { value: false, label: "Locked", icon: Lock, meaning: "Players see it, but can’t choose it." },
   { value: true, label: "Hidden", icon: EyeOff, meaning: "Players don’t know it’s there." },
 ];
+const AFTER = [
+  { value: "stay" as const, label: "Stay", meaning: "After that, the last one every time." },
+  { value: "loop" as const, label: "Loop", icon: Repeat, meaning: "After that, from the top." },
+];
 
-const canBeUnavailable = ({ condition, check }: ResponseOption) => condition !== undefined || check !== undefined;
-
-/** So that what makes it unavailable later doesn't start out hiding it. */
-const withoutUselessHiding = (option: ResponseOption): ResponseOption =>
-  canBeUnavailable(option) ? option : { ...option, hideWhenUnmet: undefined };
-
-type ProseDecoration =
-  | { key: string; kind: "selection"; left: number; top: number; width: number; height: number; color: string }
-  | { key: string; kind: "cursor"; left: number; top: number; height: number; label: string; color: string };
-
+/** Everything about the Node that's selected, or about the start. */
 export function InspectorPanel(props: InspectorPanelProps) {
-  let passageTextArea: HTMLTextAreaElement | undefined;
-  let proseTextLayer: HTMLDivElement | undefined;
-  let cursorHeartbeat: number | undefined;
-  onCleanup(() => clearInterval(cursorHeartbeat));
-  const [localSelection, setLocalSelection] = createSignal({ start: 0, end: 0 });
-  const [textScrollTop, setTextScrollTop] = createSignal(0);
-  /** A Voice's id, or "new". */
-  const [voiceInForm, setVoiceInForm] = createSignal<string>();
-
   const known = createMemo(() => buildReferences(props.graph));
-  const passagePresence = createMemo(() =>
-    props.presence.filter((each) => each.subject === "passage" && each.id === props.node?.id));
-  // Carets and selections are measured on the page, which gets new text only after memos have run.
-  // So measure again once it's there.
-  const [textShown, setTextShown] = createSignal(0);
-  createEffect(() => props.node?.text, () => { setTextShown((count) => count + 1); });
-  const proseDecorations = createMemo<ProseDecoration[]>(() => {
-    textShown();
-    const cursors = passagePresence().filter((each) => each.field === "text");
-    const local = localSelection();
-    textScrollTop();
-    const layer = proseTextLayer;
-    const textNode = layer?.querySelector("[data-prose-text]")?.firstChild;
-    if (!layer || !textNode || textNode.nodeType !== Node.TEXT_NODE) {
-      return [];
-    }
+  const damaged = createMemo(() => new Set(props.graph.damagedTexts.map(({ of, id }) => `${of} ${id}`)));
+  const defaultVoice = () => usable(props.graph.voices)[0]?.id ?? null;
 
-    const length = (textNode as Text).length;
-    const bounds = layer.getBoundingClientRect();
-    const decorations: ProseDecoration[] = [];
-    const addRange = (key: string, start: number, end: number, color: string) => {
-      const from = Math.max(0, Math.min(length, Math.min(start, end)));
-      const to = Math.max(0, Math.min(length, Math.max(start, end)));
-      if (from === to) return;
-      const range = document.createRange();
-      range.setStart(textNode, from);
-      range.setEnd(textNode, to);
-      for (const [index, rect] of [...range.getClientRects()].entries()) {
-        decorations.push({
-          key: `${key}-${index}`,
-          kind: "selection",
-          left: rect.left - bounds.left,
-          top: rect.top - bounds.top,
-          width: rect.width,
-          height: rect.height,
-          color,
-        });
-      }
-    };
-    addRange("local-selection", local.start, local.end, "rgba(230, 187, 98, 0.34)");
-
-    for (const cursor of cursors) {
-      const head = Math.max(0, Math.min(length, cursor.head));
-      addRange(`remote-selection-${cursor.sessionId}`, cursor.anchor, cursor.head, `color-mix(in srgb, ${cursor.color} 35%, transparent)`);
-      const range = document.createRange();
-      range.setStart(textNode, head);
-      range.collapse(true);
-      let caretRect = range.getBoundingClientRect();
-      if (!caretRect.height && head > 0) {
-        range.setStart(textNode, head - 1);
-        range.setEnd(textNode, head);
-        caretRect = range.getBoundingClientRect();
-        caretRect = new DOMRect(caretRect.right, caretRect.top, 0, caretRect.height);
-      } else if (!caretRect.height && head < length) {
-        range.setStart(textNode, head);
-        range.setEnd(textNode, head + 1);
-        caretRect = range.getBoundingClientRect();
-      }
-      decorations.push({
-        key: `remote-caret-${cursor.sessionId}`,
-        kind: "cursor",
-        left: caretRect.left - bounds.left,
-        top: caretRect.top - bounds.top,
-        height: caretRect.height || 22,
-        label: cursor.label,
-        color: cursor.color,
-      });
-    }
-    return decorations;
-  });
-
-  followText(() => passageTextArea, () => props.node?.text ?? "");
-
-  /** A field of the open Passage, or of one of its Response Options. */
-  const place = (field: string, optionId?: string): Place | undefined =>
-    props.node && { subject: "passage", id: props.node.id, field: optionId ? `option/${optionId}/${field}` : field };
-
-  const damagedNote = (of: "passage" | "option", id: () => string) => (
-    <Show when={props.graph.damagedTexts.some((each) => each.of === of && each.id === id())}>
-      <p class="text-sm text-vermilion-400">Part of this text {DAMAGED_TEXT_HINT}</p>
-    </Show>
+  /** Turns off every control inside of it for those who can only read. */
+  const editable = (content: JSX.Element) => (
+    <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">{content}</fieldset>
   );
-
-  /** The open Passage, when someone else has just deleted it. */
-  const deletedByOther = createMemo(() =>
-    props.graph.deletedPassages.find((passage) => passage.id === props.selectedNodeId && passage.deletedBy));
-
-  const reportLocalCursor = (element: HTMLTextAreaElement) => {
-    setLocalSelection({ start: element.selectionStart, end: element.selectionEnd });
-    if (!props.node) return;
-    props.onPlace({
-      subject: "passage", id: props.node.id, field: "text", anchor: element.selectionStart, head: element.selectionEnd,
-    });
-  };
-
-  const voiceMap = createMemo(() => {
-    const map = new Map<string, Voice>();
-    for (const s of props.graph.voices) map.set(s.id, s);
-    return map;
-  });
-
-  const currentVoice = createMemo(() =>
-    props.node ? voiceMap().get(props.node.voiceId ?? "") : undefined
+  /** The same, but on a line of its own: what's above and below keeps its distance. */
+  const editableRow = (content: JSX.Element) => <div class="flex flex-wrap gap-2">{editable(content)}</div>;
+  /** A field that shows who else is in it. */
+  const field = (place: Place, content: JSX.Element, className?: string) => (
+    <PresenceField place={place} presence={props.presence} onPlace={props.onPlace} class={className}>{editable(content)}</PresenceField>
   );
+  const placeOf = ({ nodeId, key }: Source): Place =>
+    (nodeId === null ? { subject: "conversation", id: props.graph.id, field: "start" } : { subject: "node", id: nodeId, field: `link/${key}` });
 
-  const createVoice = async (voice: NewVoice) => {
-    const nodeId = props.node?.id;
-    const voiceId = await props.onCreateVoice(voice);
-    if (nodeId && voiceId) props.onUpdateNode(nodeId, (n) => ({ ...n, voiceId }));
-  };
-
-  const changeOptions = (change: (options: PassageNode["options"]) => PassageNode["options"]) => {
-    if (props.node) props.onUpdateNode(props.node.id, (n) => ({ ...n, options: change(n.options) }));
-  };
-
-  const addOption = () => {
-    if (props.node) props.onUpdateNode(props.node.id, withNewOption);
-  };
-
-  const updateOption = (optionId: string, updater: (opt: ResponseOption) => ResponseOption) =>
-    changeOptions((options) => options.map((option) => (option.id === optionId ? updater(option) : option)));
-
-  return (
-    <Show
-      when={props.node}
-      fallback={
-        <div class="flex h-full flex-col items-center justify-center px-8 text-center">
-          <Show when={deletedByOther()}>
-            {(passage) => (
-              <div class="mb-6 space-y-3 rounded-[2px] border border-vermilion-400/40 bg-vermilion-500/10 px-5 py-4" role="status">
-                <p class="text-bone-100">{passage().deletedBy} deleted “{passage().title || "Untitled Passage"}”.</p>
-                <Show when={props.canWrite}>
-                  <button
-                    type="button"
-                    class="rounded-[2px] border border-brass-400/50 bg-brass-500/20 px-3 py-1 font-mono text-sm text-brass-400 hover:bg-brass-500/30"
-                    onClick={() => props.onRestoreNode(passage().id)}
-                  >
-                    Restore it
-                  </button>
-                </Show>
-              </div>
+  /** Where an outlet leads, and a way to go there. */
+  const target = (source: () => Source, label: () => string, value: () => Target) => (
+    <div class="flex items-center gap-2">
+      <span class="shrink-0 font-mono text-sm text-bone-400">→</span>
+      {field(placeOf(source()), (
+        <select aria-label={label()} value={value() ?? ""} onChange={(e) => props.onLink(source(), e.currentTarget.value || null)} class={SELECT}>
+          <option value="" selected={value() === null}>— ends the Conversation —</option>
+          <For each={KIND_ORDER}>
+            {(kind) => (
+              <Show when={props.graph.nodes.some((node) => node.kind === kind)}>
+                <optgroup label={KINDS[kind].label}>
+                  <For each={props.graph.nodes.filter((node) => node.kind === kind)} keyed={(node) => node.id}>
+                    {(node) => <option value={node().id} selected={value() === node().id}>{titleOf(node(), props.graph)}</option>}
+                  </For>
+                </optgroup>
+              </Show>
             )}
-          </Show>
-          <p class="font-serif text-lg italic text-bone-300">
-            {props.selectedNodeCount > 1 ? "Multiple passages selected" : "No passage selected"}
-          </p>
-          <p class="mt-2 max-w-[320px] text-sm leading-relaxed text-bone-400">
-            Click any passage card on the graph to edit its voice, portrait, prose, Response Options, State Mutations, or Signal Hooks.
-          </p>
-          <p class="mt-4 font-mono text-sm tracking-wider text-bone-400 uppercase">
-            Add a passage on the canvas: {waysTo(props.bindings, "createHere", isMac())}
-          </p>
-          <Show when={props.canWrite}>
-            <div class="mt-6 w-full max-w-[360px] text-left">
-              <DeletedList
-                items={props.graph.deletedPassages.map(({ id, title }) => ({ id, name: title || "Untitled Passage" }))}
-                onRestore={async (id) => props.onRestoreNode(id)}
-              />
-            </div>
-          </Show>
-        </div>
-      }
-    >
-      {(nodeAccessor) => {
-        const isStart = () => props.graph.startNodeId === nodeAccessor().id;
-        const accent = () => currentVoice()?.color ?? "#d4b054";
-        const trackedProseDecorations = createMemo(() => proseDecorations());
+          </For>
+        </select>
+      ), "min-w-0 flex-1")}
+      <Show when={value()}>{(id) => <button type="button" class="font-mono text-sm text-bone-300 hover:text-brass-400 pointer-coarse:min-h-11" onClick={() => props.onSelect(id())}>Go</button>}</Show>
+    </div>
+  );
+  const leads = (title: string, source: () => Source, label: string, value: () => Target) => (
+    <div><p class={LABEL}>{title}</p><div class="mt-1.5">{target(source, () => label, value)}</div></div>
+  );
 
-        return (
-          <div class="flex h-full flex-col overflow-y-auto px-4 pt-3.5 pb-10">
-            {/* Passage Header Actions */}
-            <div class="flex items-center justify-between gap-2 pb-3">
-              <div class="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={!props.canWrite}
-                  class={`inline-flex items-center gap-1 rounded-xs border px-2 py-1 font-mono text-sm tracking-wider uppercase transition ${
-                    isStart()
-                      ? "border-brass-400/60 bg-brass-500/20 text-brass-400"
-                      : "border-bone-400/20 bg-ink-850 text-bone-300 hover:border-brass-400/40 hover:text-brass-400"
-                  }`}
-                  onClick={() => props.onSetStartNode(nodeAccessor().id)}
-                >
-                  <Flag class="h-3 w-3" />
-                  {isStart() ? "Entry Point" : "Set Entry Point"}
-                </button>
-                <button
-                  type="button"
-                  class="inline-flex items-center gap-1 rounded-xs border border-bone-400/20 bg-ink-850 px-2 py-1 font-mono text-sm tracking-wider text-bone-300 uppercase transition hover:border-brass-400/40 hover:text-bone-100"
-                  title="Playtest starting from this passage"
-                  onClick={() => props.onPlayFromNode(nodeAccessor().id)}
-                >
-                  <Play class="h-3 w-3" />
-                  Test
-                </button>
+  /** To go on writing in the same Node. */
+  const more = (node: () => GraphNode) => editableRow(
+    <For each={["passage", "effect"] as const}>
+      {(kind) => (
+        <button
+          type="button" class={BUTTON} title={`Put ${kind === "effect" ? "an Effect" : "a Passage"} under it, in the same node`}
+          onClick={() => props.onStackMore(node().id, newItem(kind, lastVoice(node()) ?? defaultVoice()))}
+        ><Plus class="h-3.5 w-3.5" /> {KINDS[kind].label}</button>
+      )}
+    </For>
+  );
+
+  const voice = (ownerId: () => string, voiceId: () => string | null, onPick: (voiceId: string | null) => void, isSmall = false) => (
+    <VoiceField
+      ownerId={ownerId()} voiceId={voiceId()} isSmall={isSmall} onPick={onPick} graph={props.graph} canWrite={props.canWrite} canWriteGame={props.canWriteGame}
+      presence={props.presence} onPlace={props.onPlace} onCreate={props.onCreateVoice} onUpdate={props.onUpdateVoice} onDelete={props.onDeleteVoice} onRestore={props.onRestoreVoice}
+    />
+  );
+  const prose = (passage: () => Pick<PassageNode, "id" | "text">, label: () => string, rows: number, onChange: (text: string) => void) => (
+    <ProseField
+      passageId={passage().id} text={passage().text} label={label()} rows={rows} isDamaged={damaged().has(`passage ${passage().id}`)}
+      canWrite={props.canWrite} onChange={onChange} presence={props.presence} onPlace={props.onPlace}
+    />
+  );
+  const changes = (effect: () => Pick<EffectNode, "id" | "mutations" | "signals">, onChange: (change: (effect: Pick<EffectNode, "mutations" | "signals">) => Partial<EffectNode>) => void) => (
+    <>
+      {field({ subject: "node", id: effect().id, field: "mutations" }, (
+        <MutationEditor mutations={effect().mutations} known={known()} onChange={(update) => onChange(({ mutations }) => ({ mutations: update(mutations) }))} />
+      ))}
+      {field({ subject: "node", id: effect().id, field: "signals" }, (
+        <SignalEditor signals={effect().signals} onChange={(update) => onChange(({ signals }) => ({ signals: update(signals) }))} />
+      ))}
+    </>
+  );
+
+  /** What only this kind of Node has. */
+  const fields = (node: () => GraphNode): JSX.Element => {
+    const change = <K extends Kind>(_kind: K, to: (node: NodeOf<K>) => Partial<NodeOf<K>>) => props.onChange(node().id, (old) => ({ ...old, ...to(old as NodeOf<K>) }) as GraphNode);
+    const as = <K extends Kind>(kind: K) => () => (node().kind === kind ? (node() as NodeOf<K>) : undefined);
+    const source = (key: string): Source => ({ nodeId: node().id, key });
+    const place = (name: string): Place => ({ subject: "node", id: node().id, field: name });
+    const parts = <Part extends { readonly id: string }>(update: (each: (parts: ReadonlyArray<Part>) => ReadonlyArray<Part>) => void) => ({
+      patch: (id: string, next: Partial<Part>) => update((all) => all.map((part) => (part.id === id ? { ...part, ...next } : part))),
+      edit: (id: string, to: (part: Part) => Part) => update((all) => all.map((part) => (part.id === id ? to(part) : part))),
+      move: (id: string, by: -1 | 1) => update((all) => movedBy(all, id, by)),
+      remove: (id: string) => update((all) => all.filter((part) => part.id !== id)),
+      add: (part: Part) => update((all) => [...all, part]),
+    });
+    const options = parts<ResponseOption>((update) => change("options", (old) => ({ options: update(old.options) })));
+    const cases = parts<Case>((update) => change("branch", (old) => ({ cases: update(old.cases) })));
+    const items = parts<StackItem>((update) => change("stack", (old) => ({ items: update(old.items) })));
+    const turns = parts<Turn>((update) => change("sequence", (old) => ({ turns: update(old.turns) })));
+    const order = (of: Pick<typeof turns, "move" | "remove">, id: () => string, name: () => string, index: () => number, count: () => number) =>
+      editable(<OrderButtons name={name()} index={index()} count={count()} onMove={(by) => of.move(id(), by)} onRemove={() => of.remove(id())} />);
+
+    return (
+      <>
+        <Show when={as("passage")()}>
+          {(passage) => (
+            <>
+              {voice(() => passage().id, () => passage().voiceId, (voiceId) => change("passage", () => ({ voiceId })))}
+              <div class="space-y-1.5">
+                <p class={LABEL}>Text</p>
+                {prose(passage, () => "Passage text", 6, (text) => change("passage", () => ({ text })))}
               </div>
-              <Show when={props.canWrite}><div class="flex items-center gap-1">
-                <button
-                  type="button"
-                  class="flex h-7 w-7 items-center justify-center rounded-[2px] border border-bone-400/15 bg-ink-850 text-bone-300 transition hover:text-bone-100"
-                  title="Duplicate passage" aria-label="Duplicate passage"
-                  onClick={() => props.onDuplicateNode(nodeAccessor().id)}
-                >
-                  <Copy class="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  class="flex h-7 w-7 items-center justify-center rounded-[2px] border border-bone-400/15 bg-ink-850 text-bone-300 transition hover:border-vermilion-400/50 hover:text-vermilion-400"
-                  title="Delete passage (Delete key)" aria-label="Delete passage"
-                  onClick={() => props.onDeleteNode(nodeAccessor().id)}
-                >
-                  <Trash2 class="h-3.5 w-3.5" />
-                </button>
-              </div></Show>
-            </div>
+              {more(node)}
+              {leads("Next", () => source(NEXT), "Next", () => passage().next)}
+            </>
+          )}
+        </Show>
 
-            {/* A disabled fieldset turns off every control inside it. */}
-            <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
-            {/* Title & ID */}
-            <div class="space-y-2 border-t border-bone-300/10 pt-3">
-              <label for="inspector-passage-title" class="block font-mono text-sm tracking-[0.1em] text-bone-300 uppercase">Passage Title</label>
-              <PresenceField place={place("title")} presence={props.presence} onPlace={props.onPlace}>
-              <input
-                type="text"
-                maxlength={MAX_LABEL_LENGTH}
-                value={nodeAccessor().title}
-                onInput={(e) => {
-                  const value = e.currentTarget.value;
-                  props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, title: value }));
+        <Show when={as("stack")()}>
+          {(stack) => (
+            <>
+              <For each={stack().items} keyed={(item) => item.id}>
+                {(item, index) => {
+                  const line = () => { const each = item(); return each.kind === "passage" ? each : undefined; };
+                  const effect = () => { const each = item(); return each.kind === "effect" ? each : undefined; };
+                  const name = () => `${KINDS[item().kind].label} ${index() + 1}`;
+                  return (
+                    <div class={CARD}>
+                      <div class="flex items-center gap-1">
+                        <span class="flex-1 font-mono text-sm" style={{ color: KINDS[item().kind].color }}>{index() + 1}. {KINDS[item().kind].label}</span>
+                        <Show when={index() > 0}>
+                          {editable(
+                            <button
+                              type="button" class="p-1 text-bone-300 hover:text-brass-400 pointer-coarse:size-11" aria-label={`Cut above ${name()}`}
+                              title="Cut the Stack in two above this, so that something can lead here" onClick={() => props.onCut(stack().id, index())}
+                            ><SeparatorHorizontal class="h-3.5 w-3.5" /></button>
+                          )}
+                        </Show>
+                        {order(items, () => item().id, name, index, () => stack().items.length)}
+                      </div>
+                      <Show when={line()}>
+                        {(line) => (
+                          <>
+                            {voice(() => line().id, () => line().voiceId, (voiceId) => items.patch(line().id, { voiceId }), true)}
+                            {prose(line, () => `Text of ${name()}`, 2, (text) => items.patch(line().id, { text }))}
+                          </>
+                        )}
+                      </Show>
+                      <Show when={effect()}>{(effect) => changes(effect, (to) => items.edit(effect().id, (old) => (old.kind === "effect" ? { ...old, ...to(old) } : old)))}</Show>
+                    </div>
+                  );
                 }}
-                id="inspector-passage-title" placeholder="Untitled Passage"
-                class="w-full rounded-[2px] border border-bone-300/18 bg-ink-950 px-2.5 py-1.5 text-[19px] font-medium text-bone-100 outline-none transition focus:border-brass-400/70"
-              />
-              </PresenceField>
-            </div>
+              </For>
+              {more(node)}
+              {leads("Next", () => source(NEXT), "Next", () => stack().next)}
+            </>
+          )}
+        </Show>
 
-            </fieldset>
-
-            {/* Voice & Portrait. The Voices are the Game's, so changing them doesn't take Write here. */}
-            <div class="mt-4 space-y-2 border-t border-bone-300/10 pt-3">
-              <div class="flex items-center justify-between">
-                <label for="inspector-passage-voice" class="font-mono text-sm tracking-[0.12em] text-bone-400 uppercase">
-                  Voice & Portrait
-                </label>
-                <Show when={props.canWriteGame}>
-                  <div class="flex items-center gap-1.5">
-                    <Show when={currentVoice() && !currentVoice()!.deleted}>
-                      <PresenceAvatars
-                        people={props.presence.filter((each) => each.subject === "voice" && each.id === currentVoice()?.id)}
-                      />
-                      <button
-                        type="button"
-                        class="font-mono text-sm text-bone-300 underline-offset-2 hover:text-brass-400 hover:underline"
-                        aria-label="Edit Voice"
-                        onClick={() => setVoiceInForm(currentVoice()?.id)}
-                      >
-                        Edit
-                      </button>
-                    </Show>
-                    <button
-                      type="button"
-                      class="inline-flex items-center gap-1 font-mono text-sm text-brass-400 hover:underline"
-                      aria-label="New Voice"
-                      onClick={() => setVoiceInForm("new")}
-                    >
-                      <UserPlus class="h-3 w-3" />
-                      New
-                    </button>
-                  </div>
-                </Show>
-              </div>
-
-              <div class="flex items-center gap-3 rounded-[2px] border border-bone-300/14 bg-ink-950/75 p-2">
-                <Portrait voice={currentVoice()} size="lg" />
-                <div class="min-w-0 flex-1 space-y-1.5">
-                  <PresenceField place={place("voice")} presence={props.presence} onPlace={props.onPlace}>
-                  <select
-                    id="inspector-passage-voice"
-                    disabled={!props.canWrite}
-                    value={nodeAccessor().voiceId ?? ""}
-                    onChange={(e) => {
-                      const voiceId = e.currentTarget.value || null;
-                      props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, voiceId }));
-                    }}
-                    class="w-full rounded-[2px] border border-bone-300/20 bg-ink-850 px-2 py-1 text-[19px] font-medium text-bone-100 outline-none focus:border-brass-400/70"
-                  >
-                    <option value="" selected={!nodeAccessor().voiceId}>— No Voice —</option>
-                    <Show when={currentVoice()?.deleted ? currentVoice() : undefined}>
-                      {(voice) => <option value={voice().id} selected>{voiceLabel(voice(), props.graph.voices)} (deleted)</option>}
-                    </Show>
-                    <For each={usable(props.graph.voices)} keyed={(voice) => voice.id}>
-                      {(voice) => (
-                        <option value={voice().id} selected={nodeAccessor().voiceId === voice().id}>
-                          {voiceLabel(voice(), usable(props.graph.voices))}
-                        </option>
-                      )}
+        <Show when={as("portal")()}>
+          {(portal) => (
+            <div>
+              <p class={LABEL}>Goes on at</p>
+              <div class="mt-1.5 flex items-center gap-2">
+                {field(place("exit"), (
+                  <select aria-label="Exit" value={portal().exit} onChange={(e) => { const exit = e.currentTarget.value; change("portal", () => ({ exit })); }} class={SELECT}>
+                    <Show when={!props.graph.nodes.some(({ id }) => id === portal().exit)}><option value={portal().exit} selected disabled>— Its exit is gone —</option></Show>
+                    <For each={props.graph.nodes.filter((each) => each.kind === "exit")} keyed={(exit) => exit.id}>
+                      {(exit) => <option value={exit().id} selected={exit().id === portal().exit}>{labelOf(exit(), props.graph)}</option>}
                     </For>
                   </select>
-                  </PresenceField>
-                  <div class="flex items-center gap-2 text-sm text-bone-400">
-                    <span
-                      class="inline-block h-2 w-2 rounded-full"
-                      style={{ background: accent() }}
-                    />
-                    <span class="truncate">{currentVoice()?.title || "No role tag"}</span>
-                  </div>
-                </div>
+                ), "min-w-0 flex-1")}
+                <button type="button" class={BUTTON} onClick={() => props.onSelect(portal().exit)}><ArrowRightFromLine class="h-3.5 w-3.5" /> Go there</button>
               </div>
-
-              <Show when={props.canWriteGame ? voiceInForm() : undefined} keyed>
-                {(voiceId) => (
-                  <VoiceForm
-                    voice={voiceMap().get(voiceId)}
-                    presence={props.presence}
-                    onPlace={props.onPlace}
-                    onCreate={createVoice}
-                    onUpdate={props.onUpdateVoice}
-                    onDelete={props.onDeleteVoice}
-                    onClose={() => setVoiceInForm(undefined)}
-                  />
-                )}
-              </Show>
-              <Show when={props.canWriteGame}>
-                <DeletedList
-                  items={props.graph.voices.filter((voice) => voice.deleted)
-                    .map((voice) => ({ id: voice.id, name: voiceLabel(voice, props.graph.voices) }))}
-                  onRestore={props.onRestoreVoice}
-                />
-              </Show>
+              <p class="mt-2 text-sm text-bone-400">Duplicate this to have something else go to the same place.</p>
             </div>
+          )}
+        </Show>
 
-            {/* Editorial Prose Editor. Read-only rather than disabled, so it can be scrolled and copied. */}
-            <div class="mt-4 space-y-2 border-t border-bone-300/10 pt-3">
-              <div class="flex items-center justify-between">
-                <label for="inspector-passage-text" class="font-mono text-sm tracking-[0.1em] text-bone-300 uppercase">Passage Text</label>
-                <span
-                  class="rounded-[2px] border border-bone-400/15 bg-ink-950 px-1.5 py-1 font-mono text-sm text-bone-400"
-                  title="Placeholder hint for future collaborative Google Docs-like editing"
-                >
-                  collab-ready
-                </span>
-              </div>
-              <div class="relative">
-                <div aria-hidden="true" class="pointer-events-none absolute inset-0 z-0 overflow-hidden rounded-[2px] [scrollbar-gutter:stable]">
-                  <div ref={proseTextLayer} class="absolute inset-[1px] px-3 py-2 font-serif text-[19px] leading-[1.55] md:text-[19px] whitespace-pre-wrap break-words text-bone-100" style={{ transform: `translateY(-${textScrollTop()}px)` }}>
-                    <span class="relative z-10" data-prose-text>{nodeAccessor().text}</span>
-                    <For each={createMemo(() => trackedProseDecorations())()} keyed={(decoration) => decoration.key}>
-                      {(decoration) => {
-                        const item = createMemo(() => decoration());
-                        return <Show when={item().kind === "selection" ? item() : undefined} fallback={
-                          <Show when={item().kind === "cursor" ? item() : undefined}>{(cursor) =>
-                            <span class="absolute z-20" style={{ left: `${cursor().left}px`, top: `${cursor().top}px`, height: `${cursor().height}px`, "border-left": `2px solid ${cursor().color}` }}>
-                            <span class="absolute -top-5 left-0 whitespace-nowrap rounded-sm px-1 py-0.5 font-sans text-[11px] leading-tight text-white shadow" style={{ background: cursor().color }}>{(cursor() as Extract<ProseDecoration, { kind: "cursor" }>).label}</span>
-                            </span>
-                          }</Show>
-                        }>{(selection) =>
-                          <span class="absolute z-0 rounded-[1px]" style={{ left: `${selection().left}px`, top: `${selection().top}px`, width: `${(selection() as Extract<ProseDecoration, { kind: "selection" }>).width}px`, height: `${selection().height}px`, background: selection().color }} />
-                        }</Show>;
-                      }}
-                    </For>
-                  </div>
-                </div>
-                <Textarea
-                  ref={passageTextArea}
-                  rows={4}
-                  readonly={!props.canWrite}
-                  maxlength={MAX_TEXT_LENGTH}
-                  onFocus={() => {
-                    if (passageTextArea) reportLocalCursor(passageTextArea);
-                    // Once someone is in another field, that's where they are.
-                    const publish = () => {
-                      if (passageTextArea && document.activeElement === passageTextArea) reportLocalCursor(passageTextArea);
-                    };
-                    if (cursorHeartbeat !== undefined) window.clearInterval(cursorHeartbeat);
-                    cursorHeartbeat = window.setInterval(guard(publish), 2000);
-                  }}
-                  onInput={(e) => {
-                    const text = e.currentTarget.value;
-                    props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, text }));
-                    reportLocalCursor(e.currentTarget);
-                  }}
-                  onKeyUp={(e) => reportLocalCursor(e.currentTarget)}
-                  onClick={(e) => reportLocalCursor(e.currentTarget)}
-                  onSelect={(e) => reportLocalCursor(e.currentTarget)}
-                  onScroll={(e) => setTextScrollTop(e.currentTarget.scrollTop)}
-                  onBlur={() => {
-                    // Keep the last remote caret and presence alive while this window is unfocused.
-                    // The heartbeat continues until the editor unmounts or another passage takes over.
-                  }}
-                  id="inspector-passage-text" placeholder="Write the voice's line or internal monologue…"
-                  class="relative z-10 w-full resize-y overflow-y-auto [scrollbar-gutter:stable] rounded-[2px] border border-bone-300/18 bg-transparent px-3 py-2 font-serif text-[19px] leading-[1.55] md:text-[19px] text-transparent caret-bone-100 selection:bg-transparent selection:text-transparent outline-none transition placeholder:text-bone-400 focus:border-brass-400/70"
-                >
-                </Textarea>
-              </div>
-              {damagedNote("passage", () => nodeAccessor().id)}
-              <div class="flex min-h-7 items-center">
-                <PresenceAvatars people={passagePresence()} />
-              </div>
-            </div>
+        <Show when={as("exit")()}>{(exit) => leads("Leads to", () => source(NEXT), "Exit", () => exit().next)}</Show>
 
-            <fieldset disabled={!props.canWrite} class="contents [&_button:disabled]:pointer-events-none [&_button:disabled]:opacity-45">
-            <AlternatesEditor
-              passage={nodeAccessor()}
-              known={known()}
-              damaged={props.graph.damagedTexts}
-              canWrite={props.canWrite}
-              onChange={(change) => props.onUpdateNode(nodeAccessor().id, (n) => {
-                const alternates = change(n.alternates ?? []);
-                return { ...n, alternates: alternates.length > 0 ? alternates : undefined };
-              })}
-              placeOf={place}
-              presence={props.presence}
-              onPlace={props.onPlace}
-            />
-
-            <div class="mt-4">
-              <CheckEditor
-                graph={props.graph}
-                passage={nodeAccessor()}
-                known={known()}
-                onChange={(change) => props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, check: change(n.check) }))}
-                onSelectNode={props.onSelectNode}
-                placeOf={place}
-                presence={props.presence}
-                onPlace={props.onPlace}
-              />
-            </div>
-
-            {/* Response Options (0 or more) */}
-            <div class="mt-5 space-y-2.5 border-t border-bone-300/10 pt-3.5">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <label class="font-mono text-sm tracking-[0.12em] text-bone-400 uppercase">
-                    Player Responses
-                  </label>
-                  <span class="rounded-[2px] bg-ink-800 px-1.5 py-1 font-mono text-sm text-bone-300">
-                    {nodeAccessor().options.length}
-                  </span>
-                </div>
-                <Show when={props.canWrite}>
-                  <button
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-[2px] border border-brass-400/40 bg-brass-500/15 px-2 py-1 font-mono text-sm font-medium text-brass-400 transition hover:bg-brass-500/25"
-                    onClick={addOption}
-                  >
-                    <Plus class="h-3 w-3" />
-                    Add Option
-                  </button>
-                </Show>
-              </div>
-
-              {/* Where it goes without a choice */}
-              <Show when={goesOn(nodeAccessor())}>
-                <div class="space-y-2 rounded-[2px] border border-dashed border-bone-400/20 bg-ink-950/45 p-2.5">
-                  <PassageSelect
-                    graph={props.graph}
-                    from={nodeAccessor().id}
-                    label="Passage that comes next"
-                    value={nodeAccessor().targetId ?? null}
-                    onChange={(targetId) => props.onUpdateNode(nodeAccessor().id, (n) => ({ ...n, targetId: targetId ?? undefined }))}
-                    onSelectNode={props.onSelectNode}
-                    place={place("link")}
-                    presence={props.presence}
-                    onPlace={props.onPlace}
-                  />
-                  <p class="text-sm text-bone-400">
-                    {nodeAccessor().targetId
-                      ? "The Conversation goes on to it without a choice."
-                      : "The Conversation ends here. Pick the Passage that comes next, or add a Response Option."}
-                  </p>
-                </div>
-              </Show>
-
-              <Show when={nodeAccessor().options.length > 0}>
-                <div class="space-y-2.5">
-                  <For each={nodeAccessor().options} keyed={(option) => option.id}>
-                    {(option, index) => {
-                      let textArea: HTMLTextAreaElement | undefined;
-                      followText(() => textArea, () => option().text);
-                      return (
-                      <div class="rounded-[2px] border border-bone-300/16 bg-ink-950/80 p-2.5 space-y-2">
-                        {/* Option header & reorder */}
-                        <div class="flex items-center justify-between gap-2">
-                          <span
-                            class="font-mono text-sm font-semibold tracking-wider uppercase"
-                            style={{ color: readableAccent(accent()) }}
-                          >
-                            Option {index() + 1}
-                          </span>
-                          <div class="flex items-center gap-0.5">
-                            <PresenceField place={place("tag", option().id)} presence={props.presence} onPlace={props.onPlace} class="mr-1">
-                            <input
-                              type="text"
-                              maxlength={MAX_LABEL_LENGTH}
-                              value={option().toneTag ?? ""}
-                              onInput={(e) => {
-                                const val = e.currentTarget.value;
-                                updateOption(option().id, (o) => ({
-                                  ...o,
-                                  toneTag: val.trim() ? val : undefined,
-                                }));
-                              }}
-                              placeholder="Tag"
-                              class="w-24 rounded-[2px] border border-bone-300/15 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-200 uppercase outline-none focus:border-brass-400/60"
-                              title="Optional tone tag"
-                            />
-                            </PresenceField>
-                            <OrderButtons
-                              name={`option ${index() + 1}`}
-                              index={index()}
-                              count={nodeAccessor().options.length}
-                              onMove={(by) => changeOptions((options) => movedBy(options, option().id, by))}
-                              onRemove={() => changeOptions((options) => options.filter((each) => each.id !== option().id))}
+        <Show when={as("options")()}>
+          {(list) => (
+            <>
+              <For each={list().options} keyed={(option) => option.id}>
+                {(option, index) => {
+                  const check = () => checkBehind(props.graph, option().next);
+                  const [asksCondition, setAsksCondition] = createSignal(false);
+                  const inOption = (name: string) => place(`option/${option().id}/${name}`);
+                  let text: HTMLTextAreaElement | undefined;
+                  followText(() => text, () => option().text);
+                  return (
+                    <div class={CARD}>
+                      <div class="flex items-center gap-1">
+                        <span class="flex-1 font-mono text-sm text-brass-400">{index() + 1}.</span>
+                        {order(options, () => option().id, () => `option ${index() + 1}`, index, () => list().options.length)}
+                      </div>
+                      <PresenceField place={inOption("text")} presence={props.presence} onPlace={props.onPlace}>
+                        <Textarea
+                          ref={text} rows={2} maxlength={MAX_TEXT_LENGTH} readonly={!props.canWrite} aria-label={`Option ${index() + 1}`} placeholder="What the player says"
+                          onInput={(e) => options.patch(option().id, { text: e.currentTarget.value })}
+                          class="w-full rounded-[2px] border border-bone-300/20 bg-ink-900 px-2.5 py-1.5 text-[17px] text-bone-100 md:text-[17px]"
+                        />
+                      </PresenceField>
+                      <Show when={damaged().has(`option ${option().id}`)}><p class="text-sm text-vermilion-400">Part of this text {DAMAGED_TEXT_HINT}</p></Show>
+                      {target(() => source(option().id), () => `Where option ${index() + 1} leads`, () => option().next)}
+                      <Show when={check()}>
+                        {(check) => <p class="text-sm text-bone-400">Attempts the Check <span class="font-mono text-bone-200">{check().code}</span>. While that can’t be attempted, neither can this be chosen.</p>}
+                      </Show>
+                      <Show when={option().condition || asksCondition()}>
+                        {field(inOption("condition"), (
+                          <ConditionBuilder
+                            condition={option().condition} known={known()}
+                            onChange={(condition) => {
+                              // So that what makes it unavailable later doesn't start out hiding it.
+                              options.edit(option().id, (old) => ({ ...old, condition, hideWhenUnmet: condition || check() ? old.hideWhenUnmet : undefined }));
+                              if (!condition) setAsksCondition(false);
+                            }}
+                          />
+                        ))}
+                      </Show>
+                      <Show when={option().condition || check()}>
+                        {field(inOption("hide"), (
+                          <div class="flex flex-wrap items-center gap-2">
+                            <ChoiceBar
+                              label="While it’s unavailable" choices={WHEN_UNAVAILABLE} value={option().hideWhenUnmet ?? false}
+                              onChange={(hides) => options.patch(option().id, { hideWhenUnmet: hides || undefined })}
                             />
                           </div>
-                        </div>
-
-                        {/* Option label */}
-                        <PresenceField place={place("text", option().id)} presence={props.presence} onPlace={props.onPlace}>
-                        <Textarea
-                          ref={textArea}
-                          rows={2}
-                          maxlength={MAX_TEXT_LENGTH}
-                          onInput={(e) => {
-                            const text = e.currentTarget.value;
-                            updateOption(option().id, (o) => ({ ...o, text }));
-                          }}
-                          placeholder="Player dialogue choice…"
-                          class="w-full resize-none rounded-[2px] border border-bone-300/16 bg-ink-900 px-2 py-1.5 font-serif text-[19px] leading-[1.55] text-bone-100 outline-none focus:border-brass-400/70"
-                        >
-                        </Textarea>
-                        </PresenceField>
-                        {damagedNote("option", () => option().id)}
-
-                        {/* With an Active Check, this is where success leads */}
-                        <Show when={!option().check || option().check!.passive}>
-                          <PassageSelect
-                            graph={props.graph}
-                            from={nodeAccessor().id}
-                            label="Passage it leads to"
-                            value={option().targetId}
-                            onChange={(targetId) => updateOption(option().id, (o) => ({ ...o, targetId }))}
-                            onSelectNode={props.onSelectNode}
-                            place={place("link", option().id)}
-                            presence={props.presence}
-                            onPlace={props.onPlace}
-                          />
+                        ))}
+                      </Show>
+                      <div class="flex flex-wrap items-center gap-4">
+                        <Show when={props.canWrite && !option().condition && !asksCondition()}>
+                          <button type="button" class="font-mono text-sm text-violet-400 hover:underline pointer-coarse:min-h-11" onClick={() => setAsksCondition(true)}>+ only if…</button>
                         </Show>
-
-                        {/* Conditional Display Expression Builder */}
-                        <PresenceField place={place("condition", option().id)} presence={props.presence} onPlace={props.onPlace}>
-                        <ConditionBuilder
-                          condition={option().condition}
-                          known={known()}
-                          onChange={(condition) => updateOption(option().id, (o) => withoutUselessHiding({ ...o, condition }))}
-                        />
-                        </PresenceField>
-
-                        {/* One choice for a Condition and a Check */}
-                        <Show when={canBeUnavailable(option())}>
-                          <PresenceField place={place("hide", option().id)} presence={props.presence} onPlace={props.onPlace}>
-                            <div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                              <span class="font-mono text-sm text-bone-400">While unavailable</span>
-                              <ChoiceBar
-                                label="While it’s unavailable"
-                                choices={WHEN_UNAVAILABLE}
-                                value={option().hideWhenUnmet ?? false}
-                                onChange={(hides) => updateOption(option().id, (o) => ({ ...o, hideWhenUnmet: hides || undefined }))}
-                              />
-                            </div>
-                          </PresenceField>
-                        </Show>
-
-                        {/* Typed KV State Mutations */}
-                        <PresenceField place={place("mutations", option().id)} presence={props.presence} onPlace={props.onPlace} class="space-y-1.5 border-t border-bone-300/10 pt-2">
-                          <MutationEditor
-                            mutations={option().mutations}
-                            known={known()}
-                            onChange={(change) =>
-                              updateOption(option().id, (o) => ({ ...o, mutations: change(o.mutations) }))
-                            }
+                        {field(inOption("tag"), (
+                          <input
+                            type="text" aria-label={`Tone Tag of option ${index() + 1}`} placeholder="Tone Tag" maxlength={MAX_LABEL_LENGTH} value={option().toneTag ?? ""}
+                            onInput={(e) => { const tag = e.currentTarget.value; options.patch(option().id, { toneTag: tag.trim() ? tag : undefined }); }}
+                            class="w-36 rounded-[2px] border border-bone-300/14 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-200 outline-none focus:border-brass-400/70"
                           />
-                        </PresenceField>
-
-                        <PresenceField place={place("signals", option().id)} presence={props.presence} onPlace={props.onPlace}>
-                        <SignalEditor
-                          signals={option().signals}
-                          onChange={(change) =>
-                            updateOption(option().id, (o) => ({ ...o, signals: change(o.signals) }))
-                          }
-                        />
-                        </PresenceField>
-
-                        <CheckEditor
-                          graph={props.graph}
-                          passage={nodeAccessor()}
-                          option={option()}
-                          known={known()}
-                          onChange={(change) => updateOption(option().id, (o) => withoutUselessHiding({ ...o, check: change(o.check) }))}
-                          onOptionChange={(change) => updateOption(option().id, (o) => ({ ...o, ...change }))}
-                          onSelectNode={props.onSelectNode}
-                          placeOf={(field) => place(field, option().id)}
-                          presence={props.presence}
-                          onPlace={props.onPlace}
-                        />
+                        ), "ml-auto")}
                       </div>
-                      );
-                    }}
-                  </For>
+                    </div>
+                  );
+                }}
+              </For>
+              {editableRow(<button type="button" class={BUTTON} onClick={() => options.add(newOption())}><Plus class="h-3.5 w-3.5" /> Option</button>)}
+            </>
+          )}
+        </Show>
+
+        <Show when={as("check")()}>
+          {(check) => (
+            <>
+              {voice(() => check().id, () => check().voiceId, (voiceId) => change("check", () => ({ voiceId })))}
+              <div class="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+                <label class={LABEL}>
+                  Name in code
+                  {field(place("code"), (
+                    <input
+                      type="text" spellcheck={false} value={check().code} maxlength={MAX_LABEL_LENGTH} class={`${INPUT} mt-1.5 font-mono text-sm normal-case`}
+                      onChange={(e) => {
+                        const typed = nameInCode(e.currentTarget.value);
+                        const code = typed ? freeCode(typed, props.graph, check().id) : check().code;
+                        e.currentTarget.value = code;
+                        change("check", () => ({ code }));
+                      }}
+                    />
+                  ))}
+                </label>
+                <label class={LABEL}>
+                  Difficulty
+                  {field(place("difficulty"), (
+                    <input
+                      type="number" step="any" value={String(check().difficulty)} class={`${INPUT} mt-1.5 font-mono text-sm`}
+                      onInput={(e) => {
+                        const { value } = e.currentTarget;
+                        if (!isHalfwayNumber(value) && Number.isFinite(Number(value))) change("check", () => ({ difficulty: Number(value) }));
+                      }}
+                      onBlur={(e) => { e.currentTarget.value = String(check().difficulty); }}
+                    />
+                  ))}
+                </label>
+              </div>
+              {field(place("onceOnly"), (
+                <label class="flex items-start gap-2 text-sm text-bone-200">
+                  <input type="checkbox" class="mt-1" checked={check().onceOnly ?? false} onChange={(e) => { const onceOnly = e.currentTarget.checked || undefined; change("check", () => ({ onceOnly })); }} />
+                  <span>Once Only<span class="block text-bone-400">Players get one attempt.</span></span>
+                </label>
+              ))}
+              {leads("Success", () => source("success"), "Success", () => check().success)}
+              {leads("Failure, or while it can’t be attempted", () => source("failure"), "Failure", () => check().failure)}
+            </>
+          )}
+        </Show>
+
+        <Show when={as("branch")()}>
+          {(branch) => (
+            <>
+              <For each={branch().cases} keyed={(each) => each.id}>
+                {(each, index) => (
+                  <div class={CARD}>
+                    <div class="flex items-center gap-1">
+                      <span class="flex-1 font-mono text-sm text-violet-400">{index() === 0 ? "if" : "or if"}</span>
+                      {order(cases, () => each().id, () => `case ${index() + 1}`, index, () => branch().cases.length)}
+                    </div>
+                    {field(place(`case/${each().id}/condition`), <ConditionBuilder condition={each().condition} known={known()} onChange={(condition) => cases.patch(each().id, { condition })} />)}
+                    {target(() => source(each().id), () => `Where case ${index() + 1} leads`, () => each().next)}
+                  </div>
+                )}
+              </For>
+              {editableRow(<button type="button" class={BUTTON} onClick={() => cases.add(newCase())}><Plus class="h-3.5 w-3.5" /> Case</button>)}
+              {leads("Otherwise", () => source(OTHERWISE), "Otherwise", () => branch().otherwise)}
+            </>
+          )}
+        </Show>
+
+        <Show when={as("sequence")()}>
+          {(sequence) => (
+            <>
+              <For each={sequence().turns} keyed={(turn) => turn.id}>
+                {(turn, index) => {
+                  const time = () => `${ordinal(index() + 1)} time`;
+                  return (
+                    <div class="flex items-center gap-2">
+                      <span class="w-20 shrink-0 font-mono text-sm text-bone-200">{time()}</span>
+                      <div class="min-w-0 flex-1">{target(() => source(turn().id), () => `Where the ${time()} leads`, () => turn().next)}</div>
+                      {order(turns, () => turn().id, () => `the ${time()}`, index, () => sequence().turns.length)}
+                    </div>
+                  );
+                }}
+              </For>
+              {editableRow(<button type="button" class={BUTTON} onClick={() => turns.add(newTurn())}><Plus class="h-3.5 w-3.5" /> Time</button>)}
+              {field(place("after"), (
+                <div class="flex flex-wrap items-center gap-2">
+                  <ChoiceBar label="After the last one" choices={AFTER} value={sequence().after} onChange={(after) => change("sequence", () => ({ after }))} />
                 </div>
-              </Show>
+              ))}
+            </>
+          )}
+        </Show>
+
+        <Show when={as("effect")()}>
+          {(effect) => (
+            <>
+              {changes(effect, (to) => change("effect", to))}
+              <Show when={known().variables.size === 0}><p class="text-sm text-bone-400">Make a State Variable on the State tab first.</p></Show>
+              {more(node)}
+              {leads("Next", () => source(NEXT), "Next", () => effect().next)}
+            </>
+          )}
+        </Show>
+      </>
+    );
+  };
+
+  /** The open Node, when someone else has just deleted it. */
+  const deletedByOther = createMemo(() => props.graph.deletedNodes.find(({ node, deletedBy }) => node.id === props.selectedId && deletedBy));
+
+  return (
+    <div class="h-full overflow-y-auto px-4 pt-3.5 pb-10">
+      <Show when={props.isStart}>
+        {leads("Start leads to", () => ({ nodeId: null, key: NEXT }), "Start", () => props.graph.start)}
+        <p class="mt-3 text-sm text-bone-400">To begin differently depending on what happened before, let this lead to a Branch or a Sequence.</p>
+      </Show>
+      <Show when={!props.isStart && !props.node}>
+        <Show when={deletedByOther()}>
+          {(gone) => (
+            <div class="mb-6 space-y-3 rounded-[2px] border border-vermilion-400/40 bg-vermilion-500/10 px-5 py-4 text-center" role="status">
+              <p class="text-bone-100">{gone().deletedBy} deleted “{titleOf(gone().node, props.graph)}”.</p>
+              <Show when={props.canWrite}><button type="button" class={BUTTON} onClick={() => props.onRestore(gone().node.id)}>Restore it</button></Show>
             </div>
-            </fieldset>
+          )}
+        </Show>
+        <p class="pt-10 text-center font-serif text-lg text-bone-300">{props.selectedCount > 1 ? `${props.selectedCount} nodes selected` : "Select a node to edit it"}</p>
+        <Show when={props.canWrite}>
+          <p class="mt-2 text-center text-sm text-bone-400">To add one: {waysTo(props.bindings, "createHere", isMac())} on the canvas, or pull a link out of a dot and let go.</p>
+        </Show>
+      </Show>
+      <Show when={props.isStart ? undefined : props.node}>
+        {(node) => {
+          const sources = () => props.graph.nodes.filter((each) => (each.kind === "portal" && each.exit === node().id) || outletsOf(each).some((outlet) => outlet.target === node().id));
+          const people = () => props.presence.filter(({ subject, id }) => subject === "node" && id === node().id);
+          return (
+            <div class="space-y-4">
+              <div class="flex items-center gap-1.5">
+                <span class="inline-flex flex-1 items-center gap-2 font-mono text-sm tracking-wider uppercase" style={{ color: KINDS[node().kind].color }}>
+                  <KindIcon kind={node().kind} class="h-4 w-4" />
+                  {KINDS[node().kind].label}
+                </span>
+                <PresenceAvatars people={people()} />
+                <button type="button" class={BUTTON} title="Playtest from here" onClick={() => props.onPlayFrom(node().id)}><Play class="h-3.5 w-3.5" /> Test</button>
+                <Show when={props.canWrite}>
+                  <Show when={node().kind === "portal" || node().kind === "exit"}>
+                    <button type="button" class={BUTTON} title="Turn it back into a link" aria-label="Turn it back into a link" onClick={() => props.onClosePortal(node().id)}><Spline class="h-3.5 w-3.5" /></button>
+                  </Show>
+                  <Show when={node().kind === "stack"}>
+                    <button type="button" class={BUTTON} title="Take the Stack apart" aria-label="Take the Stack apart" onClick={() => props.onCut(node().id)}><Ungroup class="h-3.5 w-3.5" /></button>
+                  </Show>
+                  <Show when={node().kind !== "exit"}><button type="button" class={BUTTON} title="Duplicate" aria-label="Duplicate" onClick={() => props.onDuplicate()}><Copy class="h-3.5 w-3.5" /></button></Show>
+                  <button type="button" class={`${BUTTON} hover:text-vermilion-400`} title="Delete" aria-label="Delete" onClick={() => props.onDelete()}><Trash2 class="h-3.5 w-3.5" /></button>
+                </Show>
+              </div>
+              <Show when={node().kind !== "portal"}>
+                {field({ subject: "node", id: node().id, field: "name" }, (
+                  <input
+                    type="text" aria-label="Name" maxlength={MAX_LABEL_LENGTH} placeholder={node().kind === "exit" ? "Name, or it goes by where it leads" : "Name, just for you (optional)"}
+                    value={node().name ?? ""} class={INPUT}
+                    onInput={(e) => { const name = e.currentTarget.value || undefined; props.onChange(node().id, (old) => ({ ...old, name })); }}
+                  />
+                ))}
+              </Show>
+              {fields(node)}
+              <div class="border-t border-bone-300/10 pt-3">
+                <p class={LABEL}>Comes after</p>
+                <ul class="mt-1.5 space-y-1">
+                  <Show when={props.graph.start === node().id}><li class="text-sm text-brass-400">Start</li></Show>
+                  <For each={sources()} keyed={(each) => each.id}>
+                    {(each) => <li><button type="button" class="text-left text-sm text-bone-300 hover:text-brass-400 hover:underline pointer-coarse:min-h-11" onClick={() => props.onSelect(each().id)}>{titleOf(each(), props.graph)}</button></li>}
+                  </For>
+                  <Show when={sources().length === 0 && props.graph.start !== node().id}><li class="text-sm text-bone-500">Nothing leads here</li></Show>
+                </ul>
+              </div>
+            </div>
+          );
+        }}
+      </Show>
+      <Show when={props.canWrite && !props.node}>
+        <div class="mt-6">
+          <DeletedList items={props.graph.deletedNodes.map(({ node }) => ({ id: node.id, name: titleOf(node, props.graph) }))} onRestore={async (id) => props.onRestore(id)} />
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+interface VoiceFieldProps extends Pick<InspectorPanelProps, "graph" | "canWrite" | "canWriteGame" | "presence" | "onPlace"> {
+  /** The Node that has it. */
+  ownerId: string;
+  voiceId: string | null;
+  /** In a Stack, where there are many. */
+  isSmall: boolean;
+  onPick: (voiceId: string | null) => void;
+  onCreate: InspectorPanelProps["onCreateVoice"];
+  onUpdate: InspectorPanelProps["onUpdateVoice"];
+  onDelete: InspectorPanelProps["onDeleteVoice"];
+  onRestore: InspectorPanelProps["onRestoreVoice"];
+}
+
+/** Picks a Voice. They are the Game's, so changing them doesn't take Write here. */
+function VoiceField(props: VoiceFieldProps) {
+  /** The id of one, or "new". */
+  const [inForm, setInForm] = createSignal<string>();
+  const voice = () => props.graph.voices.find(({ id }) => id === props.voiceId);
+  return (
+    <div class="space-y-2">
+      <div class={`flex items-center ${props.isSmall ? "gap-2" : "gap-3"}`}>
+        <Portrait voice={voice()} size={props.isSmall ? "sm" : "md"} />
+        <div class={`min-w-0 flex-1 ${props.isSmall ? "flex flex-row-reverse items-center gap-2" : ""}`}>
+          <div class="flex items-center gap-3">
+            <Show when={!props.isSmall}><span class={`${LABEL} flex-1`}>Voice</span></Show>
+            <Show when={props.canWriteGame}>
+              <Show when={voice() && !voice()!.deleted}>
+                <PresenceAvatars people={props.presence.filter(({ subject, id }) => subject === "voice" && id === props.voiceId)} />
+                <button type="button" class="font-mono text-sm text-bone-300 hover:text-brass-400 pointer-coarse:min-h-11" aria-label="Edit Voice" onClick={() => setInForm(props.voiceId!)}>Edit</button>
+              </Show>
+              <button type="button" class="inline-flex items-center gap-1 font-mono text-sm text-brass-400 hover:underline pointer-coarse:min-h-11" aria-label="New Voice" onClick={() => setInForm("new")}><UserPlus class="h-3 w-3" /> New</button>
+            </Show>
           </div>
-        );
-      }}
-    </Show>
+          <PresenceField
+            place={{ subject: "node", id: props.ownerId, field: "voice" }} presence={props.presence} onPlace={props.onPlace}
+            class={props.isSmall ? "min-w-0 flex-1" : "mt-1"}
+          >
+            <select aria-label="Voice" disabled={!props.canWrite} value={props.voiceId ?? ""} onChange={(e) => props.onPick(e.currentTarget.value || null)} class={`${INPUT} py-1`}>
+              <option value="" selected={props.voiceId === null}>— No Voice —</option>
+              <Show when={voice()?.deleted ? voice() : undefined}>{(gone) => <option value={gone().id} selected>{voiceLabel(gone(), props.graph.voices)} (deleted)</option>}</Show>
+              <For each={usable(props.graph.voices)} keyed={(each) => each.id}>
+                {(each) => <option value={each().id} selected={props.voiceId === each().id}>{voiceLabel(each(), usable(props.graph.voices))}</option>}
+              </For>
+            </select>
+          </PresenceField>
+        </div>
+      </div>
+      <Show when={props.canWriteGame ? inForm() : undefined} keyed>
+        {(id) => (
+          <>
+            <VoiceForm
+              voice={props.graph.voices.find((each) => each.id === id)} presence={props.presence} onPlace={props.onPlace}
+              onCreate={async (voice) => {
+                const created = await props.onCreate(voice);
+                if (created && props.canWrite) props.onPick(created);
+              }}
+              onUpdate={props.onUpdate} onDelete={props.onDelete} onClose={() => setInForm(undefined)}
+            />
+            <DeletedList items={props.graph.voices.filter((each) => each.deleted).map((each) => ({ id: each.id, name: voiceLabel(each, props.graph.voices) }))} onRestore={props.onRestore} />
+          </>
+        )}
+      </Show>
+    </div>
   );
 }
