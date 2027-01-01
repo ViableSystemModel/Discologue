@@ -1,6 +1,7 @@
 import { createRouter } from "@solidjs/router";
 import LandingPage from "./routes/home";
 import EditorPage from "./routes/index";
+import FlowPage from "./routes/flow";
 import LoginPage from "./routes/login";
 import SignUpPage from "./routes/signup";
 import NewGamePage from "./routes/games-new";
@@ -28,6 +29,7 @@ const Router = createRouter({
   routes: [
     { path: "/", component: LandingPage },
     { path: "/editor", component: EditorPage },
+    { path: "/flow", component: FlowPage },
     { path: "/login", component: LoginPage },
     { path: "/signup", component: SignUpPage },
     { path: "/games/new", component: NewGamePage },

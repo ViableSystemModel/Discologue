@@ -44,6 +44,8 @@ export type CanvasHandlers = {
   opened: (cardId: string) => void;
   moved: (positions: ReadonlyMap<string, Position>) => void;
   linked: (end: LinkEnd, targetId: string) => void;
+  /** Someone let go of a link over nothing. Without this, that only cancels it. */
+  droppedLink?: (end: LinkEnd, position: Position) => void;
   /** Someone wants a new Passage right here. */
   wanted: (position: Position) => void;
 };
@@ -156,10 +158,12 @@ export function createCanvas(on: CanvasHandlers) {
 
   const drop = () => {
     const shown = state.drag;
+    const isSlip = drag?.kind === "link" && Math.hypot(drag.at.x - drag.from.x, drag.at.y - drag.from.y) < OWN_CARD_DISTANCE;
     drag = undefined;
     set({ drag: undefined });
     if (shown?.kind === "cards") on.moved(shown.positions);
     if (shown?.kind === "link" && shown.target) on.linked(shown.end, shown.target);
+    else if (shown?.kind === "link" && !isSlip) on.droppedLink?.(shown.end, shown.to);
   };
 
   /** Everything goes back to how it was, except the view. */
