@@ -621,7 +621,7 @@ export default function Home() {
 
           <Show when={opened()?.info.access.tag === "Read"}>
             <span
-              class="shrink-0 rounded-[2px] border border-intellect-400/45 bg-intellect-400/15 px-2 py-0.5 font-mono text-sm text-intellect-400"
+              class="shrink-0 rounded-[2px] border border-blue-400/45 bg-blue-400/15 px-2 py-0.5 font-mono text-sm text-blue-400"
               title="You can look around, playtest and export, but not change anything"
             >
               Read only
@@ -780,7 +780,7 @@ export default function Home() {
               <div
                 role="status"
                 aria-live="polite"
-                class="absolute bottom-4 left-4 z-30 flex max-w-[420px] max-[720px]:right-4 max-[720px]:bottom-32 items-start gap-2 rounded-[2px] border border-intellect-400/50 bg-ink-900/95 px-3.5 py-2 text-sm text-bone-100 shadow-2xl backdrop-blur"
+                class="absolute bottom-4 left-4 z-30 flex max-w-[420px] max-[720px]:right-4 max-[720px]:bottom-32 items-start gap-2 rounded-[2px] border border-blue-400/50 bg-ink-900/95 px-3.5 py-2 text-sm text-bone-100 shadow-2xl backdrop-blur"
               >
                 <span>{message()}</span>
                 <button type="button" class="text-bone-400 hover:text-bone-100" aria-label="Dismiss" onClick={() => setNote("")}>
@@ -836,7 +836,7 @@ export default function Home() {
               <Play class="h-3.5 w-3.5" />
               Playtest
             </TabsTrigger>
-            <TabsTrigger value="state" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-intellect-400 data-[selected]:bg-ink-900 data-[selected]:text-intellect-400">
+            <TabsTrigger value="state" class="h-full rounded-none border-b-2 py-0 font-mono text-sm tracking-[0.06em] text-bone-400 uppercase hover:text-bone-100 data-[selected]:border-blue-400 data-[selected]:bg-ink-900 data-[selected]:text-blue-400">
               <Database class="h-3.5 w-3.5" />
               State
               <Show when={playthrough().signals.length > 0}>

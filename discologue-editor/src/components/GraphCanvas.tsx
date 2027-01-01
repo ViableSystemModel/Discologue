@@ -523,7 +523,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                 <>
                   <Show when={count("mutations")}>
                     {(total) => (
-                      <span class="inline-flex shrink-0 items-center gap-0.5 text-intellect-400" title="State Mutations">
+                      <span class="inline-flex shrink-0 items-center gap-0.5 text-blue-400" title="State Mutations">
                         <Database class="h-3 w-3" />{total()}
                       </span>
                     )}
@@ -744,7 +744,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   </Show>
                                   <Show when={option().condition}>
                                     <span
-                                      class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-psyche-400/40 bg-psyche-400/14 px-1.5 py-0.5 font-mono text-sm text-psyche-400"
+                                      class="inline-flex max-w-[320px] items-center gap-1 truncate rounded-[2px] border border-violet-400/40 bg-violet-400/14 px-1.5 py-0.5 font-mono text-sm text-violet-400"
                                       title={`IF ${formatCondition(option().condition, known())}, otherwise ${option().hideWhenUnmet ? "hidden" : "locked"}`}
                                     >
                                       <Show when={option().hideWhenUnmet} fallback={<Filter class="h-3 w-3 shrink-0" />}>
@@ -760,14 +760,14 @@ export function GraphCanvas(props: GraphCanvasProps) {
                                   </Show>
                                   <For each={option().mutations.slice(0, 2)} keyed={(m) => m.id}>
                                     {(m) => (
-                                      <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-intellect-400/35 bg-intellect-400/12 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
+                                      <span class="inline-flex max-w-[230px] items-center gap-1 truncate rounded-[2px] border border-blue-400/35 bg-blue-400/12 px-1.5 py-0.5 font-mono text-sm text-blue-400">
                                         <Database class="h-3 w-3 shrink-0" />
                                         <span class="truncate">{formatMutationSummary(m(), known())}</span>
                                       </span>
                                     )}
                                   </For>
                                   <Show when={option().mutations.length > 2}>
-                                    <span class="rounded-[2px] bg-intellect-400/14 px-1.5 py-0.5 font-mono text-sm text-intellect-400">
+                                    <span class="rounded-[2px] bg-blue-400/14 px-1.5 py-0.5 font-mono text-sm text-blue-400">
                                       +{option().mutations.length - 2}
                                     </span>
                                   </Show>

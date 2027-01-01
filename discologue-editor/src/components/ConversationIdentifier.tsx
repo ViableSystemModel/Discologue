@@ -45,13 +45,13 @@ export function ConversationIdentifier(props: ConversationIdentifierProps) {
           readonly={!props.canWrite}
           value={typed() ?? props.identifier}
           onInput={(e) => setTyped(e.currentTarget.value)}
-          class="min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none read-only:border-transparent read-only:bg-transparent focus:border-intellect-400"
+          class="min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-950 px-2 py-1 font-mono text-sm text-bone-100 outline-none read-only:border-transparent read-only:bg-transparent focus:border-blue-400"
         />
         <Show when={props.canWrite && isChanged()}>
           <button
             type="submit"
             disabled={task.busy()}
-            class="shrink-0 font-mono text-sm text-intellect-400 hover:underline disabled:opacity-40"
+            class="shrink-0 font-mono text-sm text-blue-400 hover:underline disabled:opacity-40"
           >
             Save
           </button>

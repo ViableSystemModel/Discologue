@@ -52,7 +52,7 @@ export function ReferenceSelect(props: ReferenceSelectProps) {
       }}
       class={
         props.class ??
-        "min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-psyche-400"
+        "min-w-0 flex-1 rounded-[2px] border border-bone-300/20 bg-ink-900 px-2 py-1 font-mono text-sm text-bone-100 outline-none focus:border-violet-400"
       }
     >
       <Show when={lost()}>

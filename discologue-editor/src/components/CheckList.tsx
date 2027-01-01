@@ -33,7 +33,7 @@ export function CheckList(props: CheckListProps) {
                 title={isLocked() ? "Unlock it, so that it can be attempted" : "Lock it, so that it can't be attempted"}
                 class={`inline-flex w-28 shrink-0 items-center justify-center gap-1.5 rounded-[2px] border px-2 py-1 font-mono text-sm transition max-[720px]:min-h-10 ${
                   isLocked()
-                    ? "border-psyche-400/50 bg-psyche-400/15 text-psyche-400"
+                    ? "border-violet-400/50 bg-violet-400/15 text-violet-400"
                     : "border-bone-400/25 bg-ink-900 text-bone-300 hover:text-bone-100"
                 }`}
                 onClick={() => props.onSetLocked(check().id, !isLocked())}

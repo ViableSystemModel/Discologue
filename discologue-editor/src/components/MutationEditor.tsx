@@ -32,13 +32,13 @@ export function MutationEditor(props: MutationEditorProps) {
   return (
     <div class="space-y-1.5">
       <div class="flex items-center justify-between">
-        <span class="inline-flex items-center gap-1 font-mono text-sm text-intellect-400 uppercase">
+        <span class="inline-flex items-center gap-1 font-mono text-sm text-blue-400 uppercase">
           <Database class="h-3 w-3" />
           State Mutations
         </span>
         <button
           type="button"
-          class="font-mono text-sm text-intellect-400 hover:underline disabled:opacity-40"
+          class="font-mono text-sm text-blue-400 hover:underline disabled:opacity-40"
           disabled={!first()}
           onClick={add}
         >
@@ -74,7 +74,7 @@ export function MutationEditor(props: MutationEditorProps) {
                   });
                 }}
                 onPickCheck={({ id }) => replace({ id: mut().id, checkId: id, op: lock()?.op ?? "lock" })}
-                class="min-w-0 flex-1 max-[720px]:basis-full rounded-[2px] border border-intellect-400/25 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-intellect-400"
+                class="min-w-0 flex-1 max-[720px]:basis-full rounded-[2px] border border-blue-400/25 bg-ink-900 px-1.5 py-1 font-mono text-sm text-bone-100 outline-none focus:border-blue-400"
               />
 
               <Show when={change()}>{(change) => <ValueChange change={change()} known={props.known} onChange={replace} />}</Show>
@@ -176,7 +176,7 @@ function ValueChange(props: { change: VariableMutation; known: References; onCha
                     value: e.currentTarget.value,
                   })
                 }
-                class="max-w-[128px] rounded-[2px] border border-psyche-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
+                class="max-w-[128px] rounded-[2px] border border-violet-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
               >
                 <Show when={!def()?.enumValues?.includes(String(mut().value))}>
                   <option value={String(mut().value)} selected>{String(mut().value)} (removed)</option>
@@ -202,7 +202,7 @@ function ValueChange(props: { change: VariableMutation; known: References; onCha
                 value: e.currentTarget.value === "true",
               })
             }
-            class="w-[78px] rounded-[2px] border border-intellect-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
+            class="w-[78px] rounded-[2px] border border-blue-400/35 bg-ink-900 px-1 py-1 font-mono text-sm text-bone-100 outline-none"
           >
             <option value="true" selected={mut().value === true}>
               true
