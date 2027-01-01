@@ -237,8 +237,9 @@ export function createCanvas(on: CanvasHandlers) {
       set({ picking: true });
       select(state.selection.length > 1 ? [...new Set([...state.selection, id])] : [id]);
     }),
-    selectLine: withCard((cardId, { on: { optionId, failure = false } }) =>
-      open(cardId, optionId === undefined && !failure ? undefined : { cardId, optionId, failure })),
+    // A Passage's own success is a dot too, which has no Response Option and no failure.
+    selectLine: withCard((cardId, { on: { on, optionId, failure = false } }) =>
+      open(cardId, (on === "line" || on === "dot") ? { cardId, optionId, failure } : undefined)),
     clearSelection: () => select([]),
     selectBox: dragging(dragBox(() => [])),
     addSelectBox: dragging(dragBox(() => state.selection)),
@@ -252,8 +253,8 @@ export function createCanvas(on: CanvasHandlers) {
       return { kind: "cards", at: moment.at, grabbed: world(moment.from), from };
     }),
     drawLink: dragging((moment) => {
-      const { cardId, optionId, failure = false } = moment.on;
-      if (!mayEdit || cardId === undefined || (optionId === undefined && !failure)) return dragView(moment);
+      const { on, cardId, optionId, failure = false } = moment.on;
+      if (!mayEdit || on !== "dot" || cardId === undefined) return dragView(moment);
       return { kind: "link", at: moment.at, from: moment.from, end: { cardId, optionId, failure } };
     }),
     createHere: ({ at }) => {

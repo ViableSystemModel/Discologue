@@ -75,6 +75,12 @@ pub struct Check {
     /// The Check that was added to the same thing at the same time by someone else,
     /// if that's why this one is deleted. Whoever undoes adding that one brings this one back.
     pub replaced_by: Option<u64>,
+
+    /// Where success leads, for a Passage's own Passive Check. None lets the Passage show, and its
+    /// Response Options be offered, as before. Means nothing on a Response Option. Last, so that
+    /// publishing adds a column rather than reordering the table.
+    #[default(None::<u64>)]
+    pub success_target: Option<u64>,
 }
 
 /// The Checks in all of a Conversation's Passages. Includes deleted ones, since they can be

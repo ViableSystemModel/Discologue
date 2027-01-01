@@ -82,6 +82,7 @@ export const Check = __t.object("Check", {
     return __t.option(UserEditEvent);
   },
   replacedBy: __t.option(__t.u64()),
+  successTarget: __t.option(__t.u64()),
 });
 export type Check = __Infer<typeof Check>;
 
@@ -110,6 +111,7 @@ export const CheckChange = __t.enum("CheckChange", {
   get FailureTarget() {
     return FailureTarget;
   },
+  SuccessTarget: __t.option(__t.u64()),
   Passive: __t.bool(),
   OnceOnly: __t.bool(),
 });
@@ -141,6 +143,7 @@ export const CheckCopy = __t.object("CheckCopy", {
   get failureTarget() {
     return FailureTarget;
   },
+  successTarget: __t.option(__t.u64()),
 });
 export type CheckCopy = __Infer<typeof CheckCopy>;
 

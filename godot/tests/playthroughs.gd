@@ -15,7 +15,7 @@ func test_playthroughs() -> void:
 		if name.get_extension() != "json":
 			continue
 		var content: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.path_join(name)))
-		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 6 as 6.0.
+		content.scene.schemaVersion = int(content.scene.schemaVersion) # Godot reads and writes 7 as 7.0.
 		var path := "user://%s.disco" % name.get_basename()
 		FileAccess.open(path, FileAccess.WRITE).store_string(JSON.stringify(content.scene, "", true, true))
 		var conversation: DiscoConversation = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
@@ -68,6 +68,8 @@ func _play(conversation: DiscoConversation, content_id: String, steps: Array, ab
 				run = await _load({"version": 1, "values": saved.values, "conversations": {content_id: step.passage}}, conversation)
 			"choose":
 				worked = run.choose(step.option)
+			"proceed":
+				worked = run.proceed()
 			"set":
 				worked = Discologue.set_value(step.variable, step.value)
 			"answer":
@@ -114,6 +116,8 @@ func _check(run: DiscoRun, expected: Dictionary, label: String) -> void:
 		standing = "missing"
 	elif passage.is_stuck:
 		standing = "stuck"
+	elif passage.is_continuing:
+		standing = "continue"
 	if expected.has("standing"):
 		expect(standing, expected.standing, label)
 	if expected.has("passage") and standing != "missing":

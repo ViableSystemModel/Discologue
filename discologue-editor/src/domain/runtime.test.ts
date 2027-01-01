@@ -19,7 +19,7 @@ describe("checking and exporting", () => {
   const passage = (id: string, change: Partial<PassageNode> = {}): PassageNode =>
     ({ id, title: id, voiceId: "7", text: "", position: { x: 0, y: 0 }, options: [], ...change });
   const graph = (nodes: PassageNode[]): ConversationGraph => ({
-    schemaVersion: 6, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
+    schemaVersion: 7, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "", identifier: "scene", subtitle: "", startNodeId: nodes[0].id, nodes,
     voices: [
       { id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" },
       { id: "8", name: "Ivo", identifier: "ivo", color: "#5cb0d6", deleted: true },
@@ -88,6 +88,20 @@ describe("checking and exporting", () => {
   const own = (id: string, failureTargetId?: string | null, change: Partial<Check> = {}) =>
     passage(id, { check: { ...checked({ id: `c-${id}`, name: id, passive: true, ...change }).check!, failureTargetId } });
   const messagesOf = (...nodes: PassageNode[]) => start().validateGraph(graph(nodes)).map(({ severity, message }) => `${severity}: ${message}`);
+
+  it("checks where a Passage's own Check leads on success", () => {
+    const leading = (successTargetId: string, change: Partial<PassageNode> = {}) =>
+      ({ ...own("a", "b"), ...change, check: { ...own("a", "b").check!, successTargetId } });
+    // Without Response Options, success shows the Passage and leads on.
+    expect(messagesOf(leading("b"), passage("b"))).toEqual([]);
+    // With some, they can never be chosen.
+    expect(messagesOf(leading("b", { options: [{ id: "o", text: "Go", targetId: null, ...nothing }] }), passage("b"))).toEqual([
+      'warning: Passing the Check "a" of "a" leads on, so its 1 Response Option can never be chosen.',
+    ]);
+    expect(messagesOf(leading("gone"), passage("b"))).toEqual([
+      'error: Passing the Check "a" in "a" leads to a Passage that doesn\'t exist.',
+    ]);
+  });
 
   it("checks a Passage's own Check like those of Response Options", () => {
     expect(messagesOf(own("a", "b"), passage("b"))).toEqual([]);

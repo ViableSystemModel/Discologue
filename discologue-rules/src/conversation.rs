@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Condition, Kind, Value};
 
-const SCHEMA_VERSION: u32 = 6;
+const SCHEMA_VERSION: u32 = 7;
 
 /// What a Conversation's file holds. An exported one has the Voices and State Variables it uses. A
 /// pulled one has only its own State Variables, as the rest is in the Game's file.
@@ -274,6 +274,10 @@ pub struct Check {
     /// None when failure ends the Conversation, also because nobody has chosen yet. Means nothing for a
     /// Passive one on a Response Option.
     pub failure_target_id: Option<String>,
+    /// Only for a Passage's own Check. Where success leads once the Passage has been shown, with
+    /// `proceed`. Failure doesn't show the Passage. None lets its Response Options be offered, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub success_target_id: Option<String>,
 }
 
 /// What a result of a Check does, besides leading somewhere.

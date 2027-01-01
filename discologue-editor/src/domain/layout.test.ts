@@ -8,7 +8,7 @@ const node = (id: string, targetId: string | null = null): PassageNode => ({
 });
 
 const graph = (nodes: PassageNode[]): ConversationGraph => ({
-  schemaVersion: 6, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "Test", identifier: "test", subtitle: "",
+  schemaVersion: 7, id: "1", deletedPassages: [], deletedChecks: [], damagedTexts: [], title: "Test", identifier: "test", subtitle: "",
   startNodeId: "a", stateVariables: [], voices: [], nodes,
 });
 

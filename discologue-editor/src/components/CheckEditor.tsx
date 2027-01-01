@@ -44,12 +44,13 @@ export function CheckEditor(props: CheckEditorProps) {
 
   /** Where success or failure leads, as far as that's for the Check to say. */
   const consequence = (failure: boolean, prefix: string) => {
-    const link = (label: string, value: () => string | null | undefined, onChange: (targetId: string | null) => void) => (
+    const link = (label: string, value: () => string | null | undefined, onChange: (targetId: string | null) => void, noneLabel?: string) => (
       <PassageSelect
         graph={props.graph}
         from={props.passage.id}
         label={label}
         value={value()}
+        noneLabel={noneLabel}
         onChange={onChange}
         onSelectNode={props.onSelectNode}
         place={props.placeOf(`${prefix}/link`)}
@@ -66,7 +67,16 @@ export function CheckEditor(props: CheckEditorProps) {
           <p class="text-sm text-bone-400">Players can’t choose the option, which is {props.option?.hideWhenUnmet ? "Hidden" : "Locked"}.</p>
         </Match>
         <Match when={!props.option}>
-          <p class="text-sm text-bone-400">Shows this Passage.</p>
+          {link(
+            "Passage that success leads to",
+            () => check()?.successTargetId ?? null,
+            // None is missing, as it is for a Check that never had one.
+            (successTargetId) => change({ successTargetId: successTargetId ?? undefined }),
+            "— None (offer its Response Options) —",
+          )}
+          <p class="text-sm text-bone-400">
+            Shows this Passage{check()?.successTargetId ? ", then goes on to that one" : ", then offers its Response Options"}.
+          </p>
         </Match>
         <Match when={check()?.passive}>
           <p class="text-sm text-bone-400">Players can choose the option.</p>

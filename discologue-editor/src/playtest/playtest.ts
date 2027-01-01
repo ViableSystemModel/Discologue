@@ -46,6 +46,8 @@ export class ValueRefused extends Schema.TaggedError<ValueRefused>()("ValueRefus
  */
 export class Playtest extends Context.Service<Playtest, {
   choose(script: Script, optionId: string): Effect.Effect<Playthrough, OptionUnavailable | OptionAbsent | CheckPending>;
+  /** Goes on from a Passage whose own Check succeeded. Changes nothing when there's nothing to go on from. */
+  proceed(script: Script): Effect.Effect<Playthrough>;
   /** Decides how the Check went that the Conversation waits for. */
   answer(script: Script, checkId: string, succeeded: boolean): Effect.Effect<Playthrough, CheckNotAsked>;
   /** Undoes a choice or a result and all those after it. The last one, unless told which. */
@@ -79,6 +81,12 @@ export class Playtest extends Context.Service<Playtest, {
           if (next.refused === "unavailable") return yield* new OptionUnavailable({ optionId, reason: next.reason });
           if (next.refused === "waiting") return yield* new CheckPending({ optionId });
           return yield* new OptionAbsent({ optionId });
+        }),
+        proceed: Effect.fnUntraced(function* (script) {
+          const now = yield* Clock.currentTimeMillis;
+          const next = rules.proceed(yield* Ref.get(playthrough), script, now);
+          if ("refused" in next) return yield* Ref.get(playthrough);
+          return yield* update(() => next);
         }),
         answer: Effect.fnUntraced(function* (script, checkId, succeeded) {
           const now = yield* Clock.currentTimeMillis;

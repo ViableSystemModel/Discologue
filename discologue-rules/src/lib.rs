@@ -14,6 +14,6 @@ pub use conversation::{
 };
 pub use play::{
     Asked, Attempt, Availability, CheckResult, Choice, Detours, Emitted, Game, Look, Obstacle, Place, Refusal, Standing, Step,
-    Values, Visit, answer, begin, choose, look, settle,
+    Values, Visit, answer, begin, choose, look, proceed, settle,
 };
 pub use value::{Kind, Value};

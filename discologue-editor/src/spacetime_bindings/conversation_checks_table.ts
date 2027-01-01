@@ -51,4 +51,5 @@ export default __t.row({
     return __t.option(UserEditEvent);
   },
   replacedBy: __t.option(__t.u64()).name("replaced_by"),
+  successTarget: __t.option(__t.u64()).name("success_target"),
 });

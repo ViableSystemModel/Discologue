@@ -34,6 +34,8 @@ pub enum CheckChange {
 
     FailureTarget(FailureTarget),
 
+    SuccessTarget(Option<u64>),
+
     Passive(bool),
 
     OnceOnly(bool),

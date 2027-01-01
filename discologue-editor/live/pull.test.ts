@@ -35,7 +35,7 @@ function asPulled({ nodes, stateVariables, voices, ...graph }: ConversationGraph
   const option = ({ check, ...rest }: ResponseOption) => ({ ...rest, ...outcome(rest), check: pulled(check) });
   return {
     conversation: JSON.parse(JSON.stringify({
-      schemaVersion: 6, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
+      schemaVersion: 7, id: graph.id, title: graph.title, identifier: graph.identifier, startNodeId: graph.startNodeId,
       openings: graph.openings,
       stateVariables: stateVariables.filter((variable) => variable.scope === "conversation" && !variable.deleted),
       voices: [],
@@ -139,7 +139,7 @@ test("a Pull has everything that the editor shows", async () => {
           { id: newStoredId(), text: "" },
         ],
         check: {
-          id: notice, name: "notice", passive: true, onceOnly: true, voiceId: mara, difficulty: 6, failureTargetId: first,
+          id: notice, name: "notice", passive: true, onceOnly: true, voiceId: mara, difficulty: 6, failureTargetId: first, successTargetId: third,
           success: { mutations: [], signals: [] },
           failure: { mutations: [{ id: "e", variableId: trust, op: "set", value: 0 }], signals: [] },
         },
@@ -178,7 +178,7 @@ test("a Pull has everything that the editor shows", async () => {
   expect(dockside).toEqual(expected.conversation);
   expect(Math.abs(Date.parse(changedAt) - Date.now())).toBeLessThan(60_000);
   const game = await read("game.json");
-  expect(game).toMatchObject({ schemaVersion: 6, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
+  expect(game).toMatchObject({ schemaVersion: 7, id: String(gameId), name: "Harbor Lights", stateVariables: expected.stateVariables });
   expect(game.stateVariables.map((each: { name: string }) => each.name)).toEqual(["trust", "days"]);
   expect(game.voices).toEqual([
     { id: mara, name: "Mara", identifier: "mara", title: "Pilot", color: "#e6bb62", portrait: "portraits/mara.png" },

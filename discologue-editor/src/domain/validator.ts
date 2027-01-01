@@ -177,6 +177,7 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
       const links = [
         { targetId: opt.targetId, from: leadsOnFailure ? `Passing the Check "${check.name}"` : `Option "${opt.text?.slice(0, 28)}"`, which: "" },
         ...(leadsOnFailure ? [{ targetId: check.failureTargetId, from: `Failing the Check "${check.name}"`, which: "-failure" }] : []),
+        ...(isOwn && check?.successTargetId != null ? [{ targetId: check.successTargetId, from: `Passing the Check "${check.name}"`, which: "-success" }] : []),
       ];
       for (const { targetId, from, which } of links) {
         if (targetId == null || nodeIds.has(targetId)) continue;
@@ -189,6 +190,17 @@ function findProblems(graph: ConversationGraph): ReadonlyArray<GraphDiagnostic> 
               ? `the deleted Passage "${deletedPassages.get(targetId)!.title}"`
               : "a Passage that doesn't exist"
           }.`,
+        });
+      }
+
+      if (check && isOwn && check.successTargetId != null && node.options.length > 0) {
+        diagnostics.push({
+          ...at,
+          id: `success-options-${node.id}`,
+          severity: "warning",
+          message: `Passing the Check "${check.name}" of "${node.title}" leads on, so its ${node.options.length} Response Option${
+            node.options.length === 1 ? "" : "s"
+          } can never be chosen.`,
         });
       }
 

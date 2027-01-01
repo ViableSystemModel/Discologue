@@ -68,7 +68,7 @@ _Avoid_: Skill Check, roll
 Said of a **Check** that is attempted by selecting its **Response Option**. Success and failure each lead to a **Passage** or end the **Conversation**.
 
 **Passive**:
-Said of a **Check** that is attempted without anyone choosing it. On a **Passage**, it is attempted when the **Conversation** gets there: success shows the Passage, and failure goes elsewhere without showing it. On a **Response Option**, it is attempted when its Passage is reached, and failure leaves the Response Option **Unavailable**.
+Said of a **Check** that is attempted without anyone choosing it. On a **Passage**, it is attempted when the **Conversation** gets there: success shows the Passage, and failure goes elsewhere without showing it. Success goes on to a success target when the Passage has one, without a choice, and then the Passage's **Response Options** are never offered. On a **Response Option**, it is attempted when its Passage is reached, and failure leaves the Response Option **Unavailable**.
 
 **Check Lock**:
 What keeps a **Check** from being attempted until it is unlocked. An **Active** one's **Response Option** is **Unavailable** meanwhile, and a **Passive** one goes the way of failure. The game can lock and unlock a single Check, or all of those in the **Game**, in a **Conversation**, or of one **Voice**; a **State Mutation** can do it to a single one. Not to be confused with a **Locked** Response Option, which is about what the player sees.

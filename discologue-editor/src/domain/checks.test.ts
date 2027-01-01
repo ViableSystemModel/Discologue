@@ -103,3 +103,12 @@ it("links the failure of a Passage's own, which the writer has to choose again o
   expect(relink(linked, { failure: true }, null).check?.failureTargetId).toBeUndefined();
   expect(relink(passage([]), { failure: true }, "b")).toEqual(passage([]));
 });
+
+it("links the success of a Passage's own Check, which goes back to none when it's unlinked", () => {
+  const checked = { ...passage([]), check: newCheck(passage([]), undefined, []) };
+  const linked = relink(checked, { failure: false }, "b");
+  expect(linked.check).toMatchObject({ successTargetId: "b" });
+  expect(relink(linked, { failure: false }, null).check?.successTargetId).toBeUndefined();
+  // The failure stays where it was.
+  expect(relink(relink(checked, { failure: true }, "c"), { failure: false }, "b").check).toMatchObject({ failureTargetId: "c", successTargetId: "b" });
+});

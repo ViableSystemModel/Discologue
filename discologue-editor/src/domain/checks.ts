@@ -76,7 +76,7 @@ export function copyPassagesContents(
     const [id, name] = [newStoredId(), freeName(check.name, names)];
     names.push(name);
     copies.set(check.id, id);
-    return { ...check, id, name, failureTargetId: copied(check.failureTargetId) };
+    return { ...check, id, name, failureTargetId: copied(check.failureTargetId), successTargetId: copied(check.successTargetId) };
   };
   const drafts = passages.map((passage) => {
     const { check, alternates, options } =
@@ -115,12 +115,18 @@ export function copyContents(passage: PassageNode, copyId: string, taken: Readon
   return copyPassagesContents([passage], new Map([[passage.id, copyId]]), taken)[0];
 }
 
-/** What someone can lead to another Passage on the canvas. Without a Response Option, it's the Passage's own Check. */
+/**
+ * What someone can lead to another Passage on the canvas. Without a Response Option, it's the Passage's
+ * own Check: its success when it isn't failure.
+ */
 export type LinkSource = { optionId?: string; failure: boolean };
 
-/** Makes a Response Option, or failure of a Check, lead somewhere else, or nowhere. */
+/** Makes a Response Option, or success or failure of a Check, lead somewhere else, or nowhere. */
 export function relink(passage: PassageNode, { optionId, failure }: LinkSource, targetId: string | null): PassageNode {
   const failing = (check: Check | undefined, target: string | undefined | null) => check && { ...check, failureTargetId: target };
+  if (optionId === undefined && !failure) {
+    return { ...passage, check: passage.check && { ...passage.check, successTargetId: targetId ?? undefined } };
+  }
   // Without a Passage to go to, the writer still has to choose.
   if (optionId === undefined) return { ...passage, check: failing(passage.check, targetId ?? undefined) };
   return {

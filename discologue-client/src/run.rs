@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use discologue_rules::{CheckResult, Conversation, Place, Refusal, Step, answer, choose, look, settle};
+use discologue_rules::{CheckResult, Conversation, Place, Refusal, Step, answer, choose, look, proceed, settle};
 use godot::global::push_error;
 use godot::prelude::*;
 
@@ -98,7 +98,36 @@ impl DiscoRun {
             Ok(step) => Self::take(&mut this, step),
             Err(Refusal::Unavailable) => return refuse("That Response Option is unavailable."),
             Err(Refusal::Waiting) => return refuse(WAITING),
-            Err(Refusal::Absent | Refusal::Unasked) => return refuse("The current Passage doesn't have that Response Option."),
+            Err(Refusal::Absent | Refusal::Unasked | Refusal::NotContinuing) => {
+                return refuse("The current Passage doesn't have that Response Option.");
+            }
+        }
+        true
+    }
+
+    /// Goes on from a Passage whose text has been shown because its own Check succeeded, to that
+    /// Check's success target. Gives false, and changes nothing, when it isn't `is_continuing`.
+    #[func(gd_self)]
+    pub fn proceed(mut this: Gd<Self>) -> bool {
+        Self::arrive_first(&mut this);
+        Self::announce_update(&mut this);
+        let phase = this.bind().phase.clone();
+        match phase {
+            Phase::Starting { .. } | Phase::Updated { .. } | Phase::Paused => {}
+            Phase::Leaving { .. } => return refuse("The next Passage hasn't arrived yet. Proceed once it has."),
+            Phase::Over => return refuse("The Conversation has ended."),
+        }
+
+        let step = Discologue::change(&mut Discologue::singleton(), |game, values| {
+            let mut me = this.bind_mut();
+            let step = proceed(&me.content, &me.at, game, values)?;
+            me.phase = Phase::Leaving { to: step.to.clone() };
+            Ok(step)
+        });
+        match step {
+            Ok(step) => Self::take(&mut this, step),
+            Err(Refusal::Waiting) => return refuse(WAITING),
+            Err(_) => return refuse("Nothing is waiting to go on: the Passage's own Check hasn't succeeded with a success target."),
         }
         true
     }

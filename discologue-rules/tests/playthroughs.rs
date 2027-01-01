@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, begin, choose, look, settle, to_json};
+use discologue_rules::{Availability, Conversation, Game, Place, Refusal, Standing, Value, Values, Visit, answer, begin, choose, look, proceed, settle, to_json};
 use serde::Deserialize;
 use serde::de::Deserializer;
 
@@ -43,6 +43,7 @@ enum Action {
     StartAgain,
     StartAt,
     Choose,
+    Proceed,
     Set,
     Answer,
     Lock,
@@ -139,6 +140,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
             Err(Refusal::Absent) => refused = Some("absent"),
             Err(Refusal::Waiting) => refused = Some("waiting"),
             Err(Refusal::Unasked) => refused = Some("unasked"),
+            Err(Refusal::NotContinuing) => refused = Some("notContinuing"),
         };
         match step.r#do {
             Action::Start => {
@@ -152,6 +154,9 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
             Action::StartAt => place = place.going_to(step.passage.as_ref().unwrap()),
             Action::Choose => {
                 take(choose(conversation, &place, step.option.as_ref().unwrap(), &game, &mut values), &mut place);
+            }
+            Action::Proceed => {
+                take(proceed(conversation, &place, &game, &values), &mut place);
             }
             Action::Answer => {
                 let (check, succeeded) = (step.check.as_ref().unwrap(), step.succeeded.unwrap());
@@ -189,6 +194,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
         if let Some(standing) = &expect.standing {
             let actual = match now.standing {
                 Standing::Open => "open",
+                Standing::Continue => "continue",
                 Standing::Waiting => "waiting",
                 Standing::Stuck => "stuck",
                 Standing::Ended => "ended",
@@ -253,6 +259,6 @@ fn says_what_is_wrong_with_a_file() {
     let refused = |json: &str| Conversation::from_json(json).unwrap_err();
     assert!(refused(r#"{"name": "something else"}"#).starts_with("This isn't a Conversation from Discologue"));
     assert!(refused(r#"{"schemaVersion": 5}"#).contains("export it again"));
-    assert!(refused(r#"{"schemaVersion": 7}"#).contains("Update the Discologue plugin"));
-    assert!(refused(r#"{"schemaVersion": 6}"#).contains("missing field"));
+    assert!(refused(r#"{"schemaVersion": 8}"#).contains("Update the Discologue plugin"));
+    assert!(refused(r#"{"schemaVersion": 7}"#).contains("missing field"));
 }

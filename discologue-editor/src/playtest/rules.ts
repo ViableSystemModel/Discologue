@@ -112,7 +112,18 @@ export type CheckBeat = CheckResult & {
   before: Moment;
 };
 
-export type Beat = ChoiceBeat | CheckBeat;
+/** Going on from a Passage whose own Check succeeded, once its text was shown. */
+export type ProceedBeat = {
+  kind: "proceed";
+  passageId: string;
+  voiceName?: string;
+  voiceColor?: string;
+  text: string;
+  emitted: ReadonlyArray<EmittedSignal>;
+  before: Moment;
+};
+
+export type Beat = ChoiceBeat | CheckBeat | ProceedBeat;
 
 /** What a playthrough's Conversations share, and what decides what's available. */
 export type State = {
@@ -157,13 +168,15 @@ export const clearSignals = (play: Playthrough): Playthrough => ({
 
 /**
  * - `open`: waits for a choice.
+ * - `continue`: the Passage's own Check succeeded and leads on. Its text is all there is to show,
+ *   and the game goes on with `proceed`.
  * - `waiting`: waits for the result of a Check. Nothing can be chosen until then.
  * - `stuck`: every Response Option is unavailable. The Conversation is still paused, and what
  *   happens next is up to the game.
  * - `ended`: the last Response Option ended it, or the Passage has none.
  * - `missing`: the Passage was deleted, or never existed.
  */
-export type Standing = "open" | "waiting" | "stuck" | "ended" | "missing";
+export type Standing = "open" | "continue" | "waiting" | "stuck" | "ended" | "missing";
 
 export type Choice = {
   option: ResponseOption;
@@ -213,7 +226,9 @@ export type Refusal =
   /** Nothing can be chosen until the Check has a result. */
   | { refused: "waiting" }
   /** It isn't waiting for this Check, or no longer. */
-  | { refused: "unasked" };
+  | { refused: "unasked" }
+  /** Nothing is left to go on from. */
+  | { refused: "notContinuing" };
 
 const OBSTACLES: Record<Exclude<Obstacle, "condition">, string> = {
   failed: "its Check failed",
@@ -267,7 +282,7 @@ export function createRules(module: Module["Service"]) {
     step: Step,
     from: string,
     now: number,
-    beat: Omit<ChoiceBeat, "emitted" | "before"> | Omit<CheckBeat, "emitted" | "before">,
+    beat: Omit<ChoiceBeat, "emitted" | "before"> | Omit<CheckBeat, "emitted" | "before"> | Omit<ProceedBeat, "emitted" | "before">,
   ): Playthrough {
     const took = module.take(script, placeOf(play), play, step);
     if ("refused" in took) throw new Error(`The rules refused what they said was possible: ${took.refused}`);
@@ -325,6 +340,22 @@ export function createRules(module: Module["Service"]) {
         voiceColor: voice?.color,
         text,
         chosenText: option.text,
+      });
+    },
+
+    /** Goes on from a Passage whose own Check succeeded, to its success target. */
+    proceed(play: Playthrough, script: Script, now: number): Playthrough | Refusal {
+      const { standing, passage, text } = look(play, script);
+      if (standing === "waiting") return { refused: "waiting" };
+      if (standing !== "continue" || !passage) return { refused: "notContinuing" };
+
+      const voice = script.voices.find((each) => each.id === passage.voiceId);
+      return take(play, script, { do: "proceed" }, passage.title, now, {
+        kind: "proceed",
+        passageId: passage.id,
+        voiceName: voice?.name,
+        voiceColor: voice?.color,
+        text,
       });
     },
 

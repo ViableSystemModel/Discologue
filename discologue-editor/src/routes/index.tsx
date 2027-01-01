@@ -140,7 +140,7 @@ export default function Home() {
   const playing = () => looked().now;
   /** The last that led somewhere. */
   const lastStep = createMemo(() => playthrough().path.findLast((beat) =>
-    beat.kind === "choice" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
+    beat.kind === "choice" || beat.kind === "proceed" || !beat.passive || (beat.optionId === undefined && !beat.succeeded)));
   /** The one that the playtest is at, or that a Check comes before. */
   const playedPassage = () => playing()?.asked?.passage ?? playing()?.passage;
   /** The ones to show for a moment. */
@@ -547,6 +547,7 @@ export default function Home() {
       else openPlaytest();
     },
     undoChoice: () => go((playtest) => playtest.goBack()),
+    continueConversation: () => go((playtest) => playtest.proceed(graph())),
     playAgain: () => go((playtest) => playtest.startAgain(graph())),
     restartPlaytest: () => go((playtest) => playtest.restart),
   };

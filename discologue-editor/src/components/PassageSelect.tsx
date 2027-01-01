@@ -10,6 +10,8 @@ interface PassageSelectProps {
   from?: string;
   /** When it can't end the Conversation, as it hasn't begun yet. */
   mustLead?: boolean;
+  /** What null stands for, when that's not ending the Conversation. */
+  noneLabel?: string;
   /** For screen readers. */
   label: string;
   /** Null when it ends the Conversation. Undefined when someone still has to choose. */
@@ -46,7 +48,7 @@ export function PassageSelect(props: PassageSelectProps) {
           </Show>
           <Show when={!props.mustLead}>
             <option value={END} selected={props.value === null}>
-              — None (end conversation) —
+              {props.noneLabel ?? "— None (end conversation) —"}
             </option>
           </Show>
           <Show when={props.graph.deletedPassages.find((passage) => passage.id === props.value)}>

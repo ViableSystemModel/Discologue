@@ -276,6 +276,8 @@ function readCheckFields(row: Stored.Check | Stored.CheckCopy): CheckFields & Pi
     voiceId: readId(row.voiceId),
     difficulty: row.difficulty,
     failureTargetId: readFailureTarget(row.failureTarget),
+    // Missing when there's none, as the server keeps nothing for it, so it's the same as never set.
+    successTargetId: row.successTarget === undefined ? undefined : String(row.successTarget),
     successMutations: row.successMutations.map(readMutation),
     successSignals: row.successSignals.map(readSignal),
     failureMutations: row.failureMutations.map(readMutation),
@@ -444,6 +446,7 @@ function checkChange(edit: Extract<Edit, { of: "check" }>): Stored.CheckChange {
     case "voiceId": return { tag: "Voice", value: storeId(edit.value) };
     case "difficulty": return { tag: "Difficulty", value: edit.value };
     case "failureTargetId": return { tag: "FailureTarget", value: storeFailureTarget(edit.value) };
+    case "successTargetId": return { tag: "SuccessTarget", value: storeId(edit.value ?? null) };
     case "successMutations": return { tag: "SuccessMutations", value: edit.value.map(storeMutation) };
     case "successSignals": return { tag: "SuccessSignals", value: edit.value.map(storeSignal) };
     case "failureMutations": return { tag: "FailureMutations", value: edit.value.map(storeMutation) };

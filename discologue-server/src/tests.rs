@@ -887,6 +887,27 @@ fn a_response_option_has_one_check_at_most() {
 }
 
 #[test]
+fn a_passages_own_check_can_lead_on_success_as_well_as_on_failure() {
+    let (world, scene) = World::new();
+    add_second(&world, &scene);
+    let edit = |id, change| world.edit(OLA, &scene, vec![check(id, change)]);
+    edit(602, CheckChange::Create(CheckOwner::Passage(scene.passage))).unwrap();
+    assert_eq!(world.check(&scene, 602).success_target, None);
+
+    edit(602, CheckChange::SuccessTarget(Some(SECOND))).unwrap();
+    let own = world.check(&scene, 602);
+    assert_eq!((own.success_target, own.failure_target), (Some(SECOND), FailureTarget::Unchosen));
+    edit(602, CheckChange::SuccessTarget(None)).unwrap();
+    assert_eq!(world.check(&scene, 602).success_target, None);
+
+    // Only a Passage's own Check has one, and it has to be a Passage that exists.
+    edit(CHECK, CheckChange::Create(CheckOwner::ResponseOption(OPTION))).unwrap();
+    assert!(edit(CHECK, CheckChange::SuccessTarget(Some(SECOND))).is_err());
+    assert!(edit(602, CheckChange::SuccessTarget(Some(999))).is_err());
+    assert_eq!(world.check(&scene, 602).success_target, None);
+}
+
+#[test]
 fn a_passage_has_one_check_of_its_own_at_most() {
     let (world, scene) = World::new();
     let is_there = |id| world.check(&scene, id).deleted.is_none();

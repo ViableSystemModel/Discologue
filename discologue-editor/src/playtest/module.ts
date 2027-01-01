@@ -10,6 +10,8 @@ export class RulesNotLoaded extends Schema.TaggedError<RulesNotLoaded>()("RulesN
 
 export type Step =
   | { do: "choose"; optionId: string }
+  /** Goes on from a Passage whose own Check succeeded, which it then leaves to its success target. */
+  | { do: "proceed" }
   | { do: "answer"; checkId: string; succeeded: boolean }
   /** Goes straight to a Passage, which isn't settled until it's looked at. */
   | { do: "goTo"; passageId: string }
@@ -38,7 +40,7 @@ export type Seen = {
 
 export type Took =
   | { at: Place; state: State; emitted: ReadonlyArray<{ name: string; payload: Record<string, StateValue> }> }
-  | { refused: "unavailable" | "absent" | "waiting" | "unasked" | "value" };
+  | { refused: "unavailable" | "absent" | "waiting" | "unasked" | "value" | "notContinuing" };
 
 /** The rules of `discologue-rules`, as they are. Its `web` folder is the other side of this. */
 export class Module extends Context.Service<Module, {

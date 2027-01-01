@@ -42,6 +42,10 @@ pub struct DiscoPassage {
     /// until a State Variable or a Check Lock changes that, or the game ends it.
     #[var(no_set)]
     is_stuck: bool,
+    /// Its own Check succeeded and leads on, so its text is all there is to show. Nothing can be
+    /// chosen, and the game goes on with `DiscoRun.proceed()`.
+    #[var(no_set)]
+    is_continuing: bool,
 
     availability: Vec<Availability>,
 }
@@ -65,6 +69,7 @@ impl DiscoPassage {
             hidden_options: options(true),
             is_last: look.standing == Standing::Ended,
             is_stuck: look.standing == Standing::Stuck,
+            is_continuing: look.standing == Standing::Continue,
             availability: look.choices.iter().map(|choice| choice.availability).collect(),
         })
     }

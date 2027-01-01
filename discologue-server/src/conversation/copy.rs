@@ -156,6 +156,9 @@ pub struct CheckCopy {
     pub failure_signals: Vec<Signal>,
 
     pub failure_target: FailureTarget,
+
+    #[default(None::<u64>)]
+    pub success_target: Option<u64>,
 }
 
 /// Only those that belong to the Conversation itself.
@@ -433,6 +436,7 @@ fn copy_check(check: Check) -> CheckCopy {
         failure_mutations: check.failure_mutations,
         failure_signals: check.failure_signals,
         failure_target: check.failure_target,
+        success_target: check.success_target,
     }
 }
 

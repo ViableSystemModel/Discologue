@@ -633,6 +633,7 @@ const FIELD_NAMES: Record<string, string> = {
   onceOnly: "choice of Once Only",
   difficulty: "difficulty",
   failureTargetId: "link for failure",
+  successTargetId: "link for success",
   successMutations: "list of State Mutations",
   successSignals: "list of Signals",
   failureMutations: "list of State Mutations",

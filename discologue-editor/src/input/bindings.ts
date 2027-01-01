@@ -76,6 +76,7 @@ export const DEFAULT_BINDINGS: Bindings = {
 
   togglePlaytest: [],
   undoChoice: [],
+  continueConversation: [],
   playAgain: [],
   restartPlaytest: [],
 };

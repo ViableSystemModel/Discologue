@@ -281,7 +281,10 @@ export function GraphCanvas(props: GraphCanvasProps) {
         });
       };
 
-      if (node.check) addEdge(undefined, -1, node.check.failureTargetId ?? null, "failure");
+      if (node.check) {
+        addEdge(undefined, -1, node.check.successTargetId ?? null, "success");
+        addEdge(undefined, -1, node.check.failureTargetId ?? null, "failure");
+      }
       node.options.forEach(({ id, targetId, check }, idx) => {
         if (!check || check.passive) return addEdge(id, idx, targetId);
         addEdge(id, idx, targetId, "success");
@@ -311,6 +314,8 @@ export function GraphCanvas(props: GraphCanvasProps) {
   const outcomeLinking = () => {
     const end = linking()?.end;
     if (end?.failure) return "Failure: ";
+    // Without a Response Option, that's the Passage's own Check, which succeeds.
+    if (end && end.optionId === undefined) return "Success: ";
     const check = end && nodeMap().get(end.cardId)?.options.find((each) => each.id === end.optionId)?.check;
     return check && !check.passive ? "Success: " : "";
   };
@@ -568,18 +573,28 @@ export function GraphCanvas(props: GraphCanvasProps) {
               );
             };
 
-            const outcomeRow = (optionId: string | undefined, owner: () => string, check: () => Check | undefined, failure: boolean, targetId: () => string | null | undefined) => {
+            /** `idle` is what it says when nothing is linked, for an outcome that's fine without a link. */
+            const outcomeRow = (
+              optionId: string | undefined,
+              owner: () => string,
+              check: () => Check | undefined,
+              failure: boolean,
+              targetId: () => string | null | undefined,
+              idle?: string,
+            ) => {
               const effects = () => (failure ? check()?.failure : check()?.success);
+              const isIdle = () => idle !== undefined && !targetId();
               return (
                 <div data-outcome={failure ? "failure" : "success"} class="relative flex min-h-10 items-center gap-1.5 pr-14 pl-10 font-mono text-sm">
                   <Show when={failure} fallback={<CheckMark class="h-3.5 w-3.5 shrink-0 text-bone-100" />}>
                     <X class="h-3.5 w-3.5 shrink-0 text-bone-100" />
                   </Show>
                   <span class="shrink-0 text-bone-200">{failure ? "Failure" : "Success"}</span>
-                  <span class={`min-w-0 truncate ${isGone(targetId()) || targetId() === undefined ? "text-vermilion-400" : "text-bone-400"}`}>
+                  <span class={`min-w-0 truncate ${!isIdle() && (isGone(targetId()) || targetId() === undefined) ? "text-vermilion-400" : "text-bone-400"}`}>
                     {isGone(targetId())
                       ? `→ deleted “${titleOf(targetId()!)}”`
                       : targetId() ? `→ ${titleOf(targetId()!)}`
+                      : isIdle() ? idle
                       : targetId() === undefined ? "→ choose a Passage" : "ends it here"}
                   </span>
                   {effectCounts(() => [effects()].flatMap((each) => each ?? []))}
@@ -705,6 +720,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
                     >
                       <div data-option="" class="group relative pt-2">
                         <div class="flex px-4">{checkChip(check)}</div>
+                        {outcomeRow(undefined, () => "Check", () => node().check, false, () => check().successTargetId, "→ then its Response Options")}
                         {outcomeRow(undefined, () => "Check", () => node().check, true, () => check().failureTargetId)}
                       </div>
                     </div>

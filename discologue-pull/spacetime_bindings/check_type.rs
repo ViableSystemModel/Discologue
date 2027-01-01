@@ -29,6 +29,7 @@ pub struct Check {
     pub updated: Option<UserEditEvent>,
     pub deleted: Option<UserEditEvent>,
     pub replaced_by: Option<u64>,
+    pub success_target: Option<u64>,
 }
 
 impl __sdk::InModule for Check {
@@ -56,6 +57,7 @@ pub struct CheckCols {
     pub updated: __sdk::__query_builder::Col<Check, Option<UserEditEvent>>,
     pub deleted: __sdk::__query_builder::Col<Check, Option<UserEditEvent>>,
     pub replaced_by: __sdk::__query_builder::Col<Check, Option<u64>>,
+    pub success_target: __sdk::__query_builder::Col<Check, Option<u64>>,
 }
 
 impl __sdk::__query_builder::HasCols for Check {
@@ -79,6 +81,7 @@ impl __sdk::__query_builder::HasCols for Check {
             updated: __sdk::__query_builder::Col::new(table_name, "updated"),
             deleted: __sdk::__query_builder::Col::new(table_name, "deleted"),
             replaced_by: __sdk::__query_builder::Col::new(table_name, "replaced_by"),
+            success_target: __sdk::__query_builder::Col::new(table_name, "success_target"),
         }
     }
 }

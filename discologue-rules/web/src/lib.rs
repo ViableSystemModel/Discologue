@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use discologue_rules::{
     Availability, Conversation, Emitted, Game, Obstacle, Opening, Passage, Place, Refusal, Standing, StateVariable, Value, Values, Verdict, Voice,
-    answer, begin, choose, look, settle,
+    answer, begin, choose, look, proceed, settle,
 };
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -39,6 +39,8 @@ struct Request {
 enum Step {
     Look,
     Choose { option_id: String },
+    /// Goes on from a Passage whose own Check succeeded and leads on.
+    Proceed,
     Answer { check_id: String, succeeded: bool },
     /// Goes straight to a Passage.
     GoTo { passage_id: String },
@@ -185,6 +187,10 @@ fn respond(Request { at, state: mut values, step }: Request, Loaded { conversati
                 emitted = step.emitted;
                 step.to
             }
+            Err(refusal) => return refuse(Reason::Rules(refusal)),
+        },
+        Step::Proceed => match proceed(conversation, &at, game, &values) {
+            Ok(step) => step.to,
             Err(refusal) => return refuse(Reason::Rules(refusal)),
         },
         Step::Answer { check_id, succeeded } => match answer(conversation, &at, &check_id, succeeded, game, &mut values) {

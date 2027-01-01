@@ -39,7 +39,7 @@ export type OptionFields = {
 export type AlternateFields = Pick<OptionFields, "place" | "condition">;
 
 /** Success leads where the Response Option does, or shows the Passage. */
-export type CheckFields = Pick<Check, "name" | "passive" | "onceOnly" | "voiceId" | "difficulty" | "failureTargetId"> & {
+export type CheckFields = Pick<Check, "name" | "passive" | "onceOnly" | "voiceId" | "difficulty" | "failureTargetId" | "successTargetId"> & {
   readonly successMutations: ReadonlyArray<StateMutation>;
   readonly successSignals: ReadonlyArray<Signal>;
   readonly failureMutations: ReadonlyArray<StateMutation>;
@@ -103,13 +103,13 @@ export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"] };
 const PASSAGE_FIELDS = ["title", "voiceId", "position"] as const;
 const OPTION_FIELDS = ["place", "targetId", "toneTag", "condition", "hideWhenUnmet", "mutations", "signals"] as const;
 const CHECK_FIELDS = [
-  "name", "passive", "onceOnly", "voiceId", "difficulty", "failureTargetId",
+  "name", "passive", "onceOnly", "voiceId", "difficulty", "failureTargetId", "successTargetId",
   "successMutations", "successSignals", "failureMutations", "failureSignals",
 ] as const;
 
 /** What can lead to Passages or refer to Checks. */
 const OPTION_LINKS: ReadonlySet<string> = new Set<keyof OptionFields>(["targetId", "condition", "mutations"]);
-const CHECK_LINKS: ReadonlySet<string> = new Set<keyof CheckFields>(["failureTargetId", "successMutations", "failureMutations"]);
+const CHECK_LINKS: ReadonlySet<string> = new Set<keyof CheckFields>(["failureTargetId", "successTargetId", "successMutations", "failureMutations"]);
 
 export const EMPTY_PASSAGE: PassageFields = {
   title: "", voiceId: null, position: { x: 0, y: 0 },
@@ -229,6 +229,7 @@ const fieldsOf = ({ success, failure, ...check }: Check): CheckFields => ({
   voiceId: check.voiceId,
   difficulty: check.difficulty,
   failureTargetId: check.failureTargetId,
+  successTargetId: check.successTargetId,
   successMutations: success.mutations.map(tidyMutation),
   successSignals: success.signals,
   failureMutations: failure.mutations.map(tidyMutation),
@@ -245,6 +246,7 @@ const readCheck = (id: string, check: CheckRecord): Check => ({
   success: { mutations: check.successMutations, signals: check.successSignals },
   failure: { mutations: check.failureMutations, signals: check.failureSignals },
   failureTargetId: check.failureTargetId,
+  successTargetId: check.successTargetId,
 });
 
 const compareIds = (a: string, b: string) => a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);

@@ -88,6 +88,11 @@ export const CheckSchema = Schema.Struct({
    * nothing for a Passive one on a Response Option.
    */
   failureTargetId: Schema.optional(Schema.NullOr(Schema.String)),
+  /**
+   * Only a Passage's own. Where success leads, once the Passage has been shown, so that its Response
+   * Options are never offered. Null or missing leaves it to them, as before.
+   */
+  successTargetId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type Check = typeof CheckSchema.Type;
 
@@ -142,6 +147,7 @@ export type PassageNode = typeof PassageNodeSchema.Type;
 export const targetsOf = ({ check, options }: Pick<PassageNode, "check" | "options">): string[] =>
   [
     check?.failureTargetId,
+    check?.successTargetId,
     ...options.flatMap((option) => [option.targetId, option.check?.passive ? undefined : option.check?.failureTargetId]),
   ].filter((id) => typeof id === "string");
 
@@ -171,7 +177,7 @@ export const beginningsOf = ({ startNodeId, openings = [] }: Pick<ExportedGraph,
 
 /** What an exported file holds. */
 export const ConversationGraphSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(6),
+  schemaVersion: Schema.Literal(7),
   /** Stays the same whatever changes, for saved games. */
   id: Schema.String,
   title: Schema.String,

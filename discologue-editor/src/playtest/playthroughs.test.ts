@@ -4,7 +4,7 @@ import { ConversationGraphSchema, StateValueSchema } from "../domain/schema";
 import { type Choice, type Playthrough, BEGINNING, toward } from "./rules";
 import { loadRules } from "./testing";
 
-const { answer, choose, look, setLocked, setValue, startAgain, startAt } = await loadRules();
+const { answer, choose, look, proceed, setLocked, setValue, startAgain, startAt } = await loadRules();
 
 /** What `playthroughs/README.md` describes. */
 const PlaythroughFile = Schema.Struct({
@@ -12,7 +12,7 @@ const PlaythroughFile = Schema.Struct({
   playthroughs: Schema.Array(Schema.Struct({
     name: Schema.String,
     steps: Schema.Array(Schema.Struct({
-      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "answer", "set", "lock", "unlock", "reload", "loadOld"]),
+      do: Schema.Literals(["start", "startAgain", "startAt", "choose", "proceed", "answer", "set", "lock", "unlock", "reload", "loadOld"]),
       passage: Schema.optional(Schema.String),
       option: Schema.optional(Schema.String),
       variable: Schema.optional(Schema.String),
@@ -20,7 +20,7 @@ const PlaythroughFile = Schema.Struct({
       check: Schema.optional(Schema.String),
       succeeded: Schema.optional(Schema.Boolean),
       expect: Schema.optional(Schema.Struct({
-        standing: Schema.optional(Schema.Literals(["open", "waiting", "stuck", "ended", "missing"])),
+        standing: Schema.optional(Schema.Literals(["open", "continue", "waiting", "stuck", "ended", "missing"])),
         passage: Schema.optional(Schema.NullOr(Schema.String)),
         text: Schema.optional(Schema.String),
         reachedBy: Schema.optional(Schema.Array(Schema.Struct({ check: Schema.String, succeeded: Schema.Boolean }))),
@@ -41,7 +41,7 @@ const PlaythroughFile = Schema.Struct({
           name: Schema.String,
           payload: Schema.Record(Schema.String, StateValueSchema),
         }))),
-        refused: Schema.optional(Schema.Literals(["unavailable", "absent", "value", "waiting", "unasked"])),
+        refused: Schema.optional(Schema.Literals(["unavailable", "absent", "value", "waiting", "unasked", "notContinuing"])),
       })),
     })),
   })),
@@ -57,6 +57,7 @@ function take(play: Playthrough, scene: Scene, step: Step): Playthrough | { refu
     case "startAgain": return startAgain(play, scene);
     case "startAt": return startAt(play, scene, step.passage!);
     case "choose": return choose(play, scene, step.option!, 0);
+    case "proceed": return proceed(play, scene, 0);
     case "answer": return answer(play, scene, step.check!, step.succeeded!, 0);
     case "set": return setValue(play, scene, step.variable!, step.value!) ?? { refused: "value" };
     case "lock": return setLocked(play, scene, step.check!, true);

@@ -26,6 +26,7 @@ pub struct CheckCopy {
     pub failure_mutations: Vec<StateMutation>,
     pub failure_signals: Vec<Signal>,
     pub failure_target: FailureTarget,
+    pub success_target: Option<u64>,
 }
 
 impl __sdk::InModule for CheckCopy {
@@ -51,6 +52,7 @@ pub struct CheckCopyCols {
     pub failure_mutations: __sdk::__query_builder::Col<CheckCopy, Vec<StateMutation>>,
     pub failure_signals: __sdk::__query_builder::Col<CheckCopy, Vec<Signal>>,
     pub failure_target: __sdk::__query_builder::Col<CheckCopy, FailureTarget>,
+    pub success_target: __sdk::__query_builder::Col<CheckCopy, Option<u64>>,
 }
 
 impl __sdk::__query_builder::HasCols for CheckCopy {
@@ -75,6 +77,7 @@ impl __sdk::__query_builder::HasCols for CheckCopy {
             failure_mutations: __sdk::__query_builder::Col::new(table_name, "failure_mutations"),
             failure_signals: __sdk::__query_builder::Col::new(table_name, "failure_signals"),
             failure_target: __sdk::__query_builder::Col::new(table_name, "failure_target"),
+            success_target: __sdk::__query_builder::Col::new(table_name, "success_target"),
         }
     }
 }

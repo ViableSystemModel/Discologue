@@ -128,6 +128,8 @@ pub enum CheckChange {
     FailureMutations(Vec<StateMutation>),
     FailureSignals(Vec<Signal>),
     FailureTarget(FailureTarget),
+    /// Only a Passage's own Check has one. Nothing is wrong with a Response Option's Check not having one.
+    SuccessTarget(Option<u64>),
     /// Whether it's attempted without anyone choosing it. A Passage's own always is.
     Passive(bool),
     /// Whether it can be attempted only once in a playthrough, whatever unlocks it.
@@ -522,6 +524,15 @@ impl Editing<'_> {
                 }
                 check.failure_target = target;
             }
+            CheckChange::SuccessTarget(target) => {
+                if check.passage_option_id.is_some() {
+                    return Err("Only a Passage's own Check has a success target.".into());
+                }
+                if let Some(target) = target {
+                    self.passage(target)?;
+                }
+                check.success_target = target;
+            }
             CheckChange::Passive(passive) => {
                 if !passive && check.passage_option_id.is_none() {
                     return Err("A Passage's own Check is always Passive.".into());
@@ -557,6 +568,7 @@ impl Editing<'_> {
             failure_mutations: vec![],
             failure_signals: vec![],
             failure_target: if passage_option_id.is_none() { FailureTarget::Unchosen } else { FailureTarget::End },
+            success_target: None,
             created: self.now.clone(),
             updated: None,
             deleted: None,

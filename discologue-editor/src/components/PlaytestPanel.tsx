@@ -1,6 +1,6 @@
 import { readableAccent } from "~/lib/theme";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
-import { Check as CheckMark, Database, Dices, Eye, EyeOff, Filter, Lock, LockOpen, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
+import { ArrowRight, Check as CheckMark, Database, Dices, Eye, EyeOff, Filter, Lock, LockOpen, Radio, Repeat, RotateCcw, Undo2, X } from "@lucide/solid";
 import { type ConversationGraph, buildReferences, checksOf, formatCondition, formatMutationSummary, checkHeading } from "~/domain/schema";
 import type { Action } from "~/input/actions";
 import { type Bindings, isMac, titled } from "~/input/bindings";
@@ -90,6 +90,10 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
   const outcome = () => {
     switch (props.now.standing) {
       case "open": case "waiting": return undefined;
+      case "continue": return {
+        title: "Its Check succeeded",
+        text: "The Conversation goes on from here, without a choice, to the Passage this Check leads to.",
+      };
       case "ended": return {
         title: "End of conversation",
         text: props.now.wentRound
@@ -119,6 +123,12 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
           </p>
           <p class="text-sm leading-relaxed text-bone-300">{shown().text}</p>
           <div class="flex flex-wrap justify-center gap-1.5">
+            <Show when={props.now.standing === "continue"}>
+              <button type="button" class={SMALL_BUTTON} title={withHint("Go on from here, to where the Check’s success leads", "continueConversation")} onClick={() => props.onAction("continueConversation")}>
+                <ArrowRight class="h-3.5 w-3.5" />
+                Continue
+              </button>
+            </Show>
             {backButton()}
             <button type="button" class={SMALL_BUTTON} onClick={() => props.onAction("playAgain")}>
               <Repeat class="h-3.5 w-3.5" />

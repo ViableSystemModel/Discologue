@@ -149,6 +149,7 @@ fn check(row: stored::CheckCopy) -> Check {
             stored::FailureTarget::Passage(id) => Some(id.to_string()),
             stored::FailureTarget::End | stored::FailureTarget::Unchosen => None,
         },
+        success_target_id: row.success_target.map(|id| id.to_string()),
     }
 }
 

@@ -328,9 +328,10 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
             }
         }
 
+        // Once its own Check has led on, nothing it has can be chosen, so its Checks aren't needed.
         let due = passage.options.iter().find_map(|option| {
             let check = option.check.as_ref().filter(|check| check.passive && values.can_attempt(check))?;
-            (is_met(option, conversation, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
+            (!leads_on(passage, &visit) && is_met(option, conversation, game, values) && result_in(&visit.tried, check).is_none()).then_some(check)
         });
         match due {
             Some(check) => visit.asks = Some(Attempt { check_id: check.id.clone(), chosen: false }),
@@ -350,6 +351,9 @@ pub fn settle(conversation: &Conversation, place: Place, game: &Game, values: &V
 pub enum Standing {
     /// Waits for a choice.
     Open,
+    /// The Passage's own Check succeeded and leads on, so its text is all there is to show. Nothing can
+    /// be chosen, and the game goes on with `proceed`.
+    Continue,
     /// Waits for the game to answer a Check. Nothing can be chosen until then.
     Waiting,
     /// Every Response Option is unavailable. The Conversation is still paused, and what happens next
@@ -424,6 +428,9 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
         let alternate = shown.and_then(|shown| alternate(shown, arrived_with));
         return Look { standing: Standing::Waiting, passage: shown, alternate, choices: vec![], asked: Some(asked) };
     }
+    if visit.arrived && leads_on(passage, visit) {
+        return Look { standing: Standing::Continue, passage: Some(passage), alternate: alternate(passage, &visit.alternate), choices: vec![], asked: None };
+    }
     let choices: Vec<Choice> = passage.options.iter().map(|option| choice(option, visit, conversation, game, values)).collect();
     let standing = if choices.is_empty() {
         Standing::Ended
@@ -433,6 +440,12 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
         Standing::Stuck
     };
     Look { standing, passage: Some(passage), alternate: alternate(passage, &visit.alternate), choices, asked: None }
+}
+
+/// Whether a Passage's own Check succeeded, and has a success target. That target wins over the
+/// Passage's Response Options, which are then never offered.
+fn leads_on(passage: &Passage, visit: &Visit) -> bool {
+    passage.check.as_ref().is_some_and(|check| check.success_target_id.is_some() && result_in(&visit.led_here, check) == Some(true))
 }
 
 /// None when it doesn't wait, and when the game can't be asked anymore because a writer deleted the
@@ -486,6 +499,8 @@ pub enum Refusal {
     Waiting,
     /// It isn't waiting for this Check, or no longer.
     Unasked,
+    /// Nothing is left to go on from. Only a Passage whose own Check succeeded has that.
+    NotContinuing,
 }
 
 /// What a choice or an answer leads to.
@@ -527,6 +542,22 @@ pub fn choose(
         None => visit.leading_to(target_id.as_deref(), vec![]),
     };
     Ok(take(mutations, signals, to, conversation, game, values))
+}
+
+/// Goes on from a Passage whose own Check succeeded, to its success target, once the game has shown
+/// its text. Nothing is changed for it, as its Check's outcome was applied when it was answered.
+pub fn proceed(conversation: &Conversation, place: &Place, game: &Game, values: &Values) -> Result<Step, Refusal> {
+    let Look { standing, .. } = look(conversation, place, game, values);
+    if standing == Standing::Waiting {
+        return Err(Refusal::Waiting);
+    }
+    let Place::Passage(visit) = place else { return Err(Refusal::NotContinuing) };
+    if standing != Standing::Continue {
+        return Err(Refusal::NotContinuing);
+    }
+    let target_id = conversation.passage(&visit.passage_id).and_then(|passage| passage.check.as_ref()?.success_target_id.clone());
+    let to = visit.leading_to(target_id.as_deref(), visit.led_here.clone());
+    Ok(Step { emitted: vec![], to })
 }
 
 /// Says how the Check went that the Conversation waits for.
