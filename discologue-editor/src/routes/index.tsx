@@ -988,7 +988,6 @@ export default function Home() {
             <span>
               {graph().nodes.length} passages · {usable(graph().voices).length} voices
             </span>
-            <span>Solid 2 · Effect 4</span>
           </div>
         </aside>
       </main>
