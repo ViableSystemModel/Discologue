@@ -188,10 +188,11 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                 </Match>
                 <Match when={entryOf(entry(), "checked")}>
                   {(check) => step(() => check().step, (
-                    <span class="flex flex-wrap items-center gap-x-1.5 font-mono text-sm text-bone-200">
+                    <span class={`flex flex-wrap items-center gap-x-1.5 font-mono text-sm text-bone-200 ${check().isUnnoticed ? "opacity-60" : ""}`}>
                       <Show when={check().succeeded} fallback={<X class="h-3.5 w-3.5 text-vermilion-400" />}><CheckMark class="h-3.5 w-3.5" style={{ color: "var(--valid-fg)" }} /></Show>
                       <span class="font-semibold wrap-anywhere uppercase" style={{ color: nameColor(check().voiceColor) }}>{check().voiceName ?? check().code}</span>
                       <span>{check().difficulty}: {check().succeeded ? "Success" : "Failure"}</span>
+                      <Show when={check().isUnnoticed}><span class="inline-flex items-center gap-1 text-bone-400"><EyeOff class="h-3 w-3 shrink-0" /> Players don’t notice</span></Show>
                     </span>
                   ))}
                 </Match>
@@ -213,7 +214,7 @@ export function PlaytestPanel(props: PlaytestPanelProps) {
                 <div class="flex items-start gap-3.5">
                   <Show when={asked().voice}>{(voice) => <Portrait voice={voice()} size="xl" />}</Show>
                   <div class="min-w-0 flex-1 space-y-1">
-                    <div class="inline-flex items-center gap-1.5 font-mono text-sm text-bone-300 uppercase"><Dices class="h-3.5 w-3.5" /> Check</div>
+                    <div class="inline-flex items-center gap-1.5 font-mono text-sm text-bone-300 uppercase"><Dices class="h-3.5 w-3.5" /> {asked().check.secret ? "Secret Check" : "Check"}</div>
                     <div class="font-sans text-lg font-semibold wrap-anywhere" style={{ color: nameColor(asked().voice?.color) }}>{asked().voice?.name ?? asked().check.code} · {asked().check.difficulty}</div>
                     <Show when={asked().voice}><div class="truncate font-mono text-sm text-bone-400" title="What game code calls it">{asked().check.code}</div></Show>
                   </div>

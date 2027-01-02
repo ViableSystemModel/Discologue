@@ -179,6 +179,11 @@ pub struct Node {
     pub updated: Option<UserEditEvent>,
 
     pub deleted: Option<UserEditEvent>,
+
+    /// Only a Check can be: players hear nothing of it unless it succeeds. Not in `CheckNode`, as what's
+    /// already stored can only get another column.
+    #[default(false)]
+    pub secret: bool,
 }
 
 /// One Response Option, without its text, which lives in `text_update`.

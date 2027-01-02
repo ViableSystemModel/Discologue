@@ -54,7 +54,7 @@ export type OptionRecord = OptionFields & Kept & { readonly nodeId: string };
 /** Everything about a Node that can be set, whichever kind it takes. */
 export type NodeFields =
   & Pick<NodeRecord, "name" | "position" | "within">
-  & Pick<CheckNode, "voiceId" | "code" | "difficulty" | "onceOnly">
+  & Pick<CheckNode, "voiceId" | "code" | "difficulty" | "onceOnly" | "secret">
   & Pick<BranchNode, "cases"> & Pick<SequenceNode, "turns" | "after">
   & Pick<EffectNode, "mutations" | "signals"> & Pick<PortalNode, "exit">;
 
@@ -88,7 +88,7 @@ export type Cell = { of: Edit["of"]; id?: string; field: Edit["field"]; key?: st
 const FIELDS: Record<Kind, ReadonlyArray<keyof NodeFields>> = {
   passage: ["voiceId"],
   options: [],
-  check: ["code", "voiceId", "difficulty", "onceOnly"],
+  check: ["code", "voiceId", "difficulty", "onceOnly", "secret"],
   branch: ["cases"],
   sequence: ["turns", "after"],
   effect: ["mutations", "signals"],
@@ -256,8 +256,8 @@ export function createSceneReader() {
             ({ id: optionId, text: textOf("option", optionId), toneTag, condition, hideWhenUnmet, next: to(next) })),
         };
         case "check": {
-          const { kind, code, voiceId, difficulty, onceOnly, success, failure } = record;
-          return { ...common, kind, code, voiceId, difficulty, onceOnly, success: to(success), failure: to(failure) };
+          const { kind, code, voiceId, difficulty, onceOnly, secret, success, failure } = record;
+          return { ...common, kind, code, voiceId, difficulty, onceOnly, secret, success: to(success), failure: to(failure) };
         }
         case "branch": return {
           ...common, kind: record.kind, cases: record.cases.map((each) => ({ ...each, next: to(each.next) })), otherwise: to(record.otherwise),
@@ -416,7 +416,7 @@ export function editsBetween(content: Content, before: Scene, after: Scene): { e
 
 /** As it comes back from the server, so that it can be compared with that. */
 const tidy = (field: keyof NodeFields, value: unknown): unknown =>
-  field === "mutations" ? (value as ReadonlyArray<StateMutation>).map(tidyMutation) : field === "onceOnly" ? value || undefined : value;
+  field === "mutations" ? (value as ReadonlyArray<StateMutation>).map(tidyMutation) : field === "onceOnly" || field === "secret" ? value || undefined : value;
 
 function tidyMutation(mutation: StateMutation): StateMutation {
   switch (mutation.op) {

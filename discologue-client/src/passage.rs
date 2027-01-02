@@ -23,7 +23,7 @@ pub struct DiscoPassage {
     #[var(no_set)]
     text: GString,
     /// The Checks that led here since the player last read or chose something, in order, with how they
-    /// went. Often empty.
+    /// went. Often empty. A secret one is only there when it succeeded.
     #[var(no_set)]
     checks: Array<Gd<DiscoCheck>>,
     /// What the player sees, including those that are locked. Empty while the Conversation waits for
@@ -97,7 +97,8 @@ pub struct DiscoOption {
     #[var(no_set)]
     tone_tag: GString,
     /// The one that's attempted when the player chooses this, also when Effects come before it. Null when
-    /// it has none. Its `succeeded` is null here. This is locked or hidden while it can't be attempted.
+    /// it has none, or a secret one. Its `succeeded` is null here. This is locked or hidden while it can't be
+    /// attempted.
     #[var(no_set)]
     check: Option<Gd<DiscoCheck>>,
 }

@@ -75,6 +75,8 @@ pub enum NodeChange {
     AfterLast(AfterLast),
     Mutations(Vec<StateMutation>),
     Signals(Vec<Signal>),
+    /// Whether players hear nothing of a Check unless it succeeds.
+    Secret(bool),
 }
 
 #[derive(SpacetimeType, Clone, Debug)]
@@ -336,6 +338,10 @@ impl Editing<'_> {
                 let NodeContent::Effect(EffectNode { signals, .. }) = content else { return Err(wrong_kind()) };
                 *signals = all;
             }
+            NodeChange::Secret(secret) => {
+                check_in(content)?;
+                node.secret = secret;
+            }
         }
         self.ctx.db.node().node_id().update(Node { updated: Some(self.now.clone()), ..node });
         Ok(())
@@ -376,6 +382,7 @@ impl Editing<'_> {
             created: self.now.clone(),
             updated: None,
             deleted: None,
+            secret: false,
         });
         Ok(())
     }

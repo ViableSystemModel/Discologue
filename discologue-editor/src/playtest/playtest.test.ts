@@ -50,6 +50,21 @@ describe("the playtest", () => {
   const tape = (on = script) => look(undefined, on).log.map((entry) =>
     entry.is === "line" || entry.is === "chosen" || entry.is === "note" ? entry.text : entry.is === "checked" ? `${entry.code} ${entry.succeeded}` : entry.name);
 
+  it("tells of a line before what came along with it", () => {
+    const along = withNodes(passage("b", "count"), effect("count", "peek"), check("peek", "won", "ask", { secret: true }));
+    Result.getOrThrow(attempt("name", along));
+    expect(tape(along).slice(1)).toEqual(["name", "trust +1", "trusted", "b?", "trust +1", "trusted"]);
+    expect(look(undefined, along)).toMatchObject({ standing: "waiting", line: { id: "b" }, asked: { check: { id: "peek" } } });
+    expect(look(Result.getOrThrow(answer(false, "peek", along)), along)).toMatchObject({ standing: "open", line: { id: "b" }, options: { id: "ask" } });
+    expect(tape(along).at(-1)).toBe("peek false");
+
+    back();
+    const held = look(Result.getOrThrow(answer(true, "peek", along)), along);
+    expect(held).toMatchObject({ standing: "continue", line: { id: "b" }, nodeId: "b", trail: [{ nodeId: "peek", key: "success" }] });
+    const on = look(Result.getOrThrow(runtime.tryPlay((playtest) => playtest.proceed(along))), along);
+    expect(on).toMatchObject({ line: { id: "won" }, ledHere: [{ checkId: "peek", succeeded: true }], trail: [{ nodeId: "peek", key: "success" }] });
+  });
+
   it("keeps what was said, and what happened in between", () => {
     choose("name");
     expect(tape()).toEqual(["a?", "name", "trust +1", "trusted", "b?"]);

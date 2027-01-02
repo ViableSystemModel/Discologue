@@ -29,6 +29,8 @@ export type Place = {
     | { readonly kind: "toward"; readonly target: Target }
     /** Paused there. Someone may have deleted it since. */
     | { readonly kind: "at"; readonly nodeId: string }
+    /** Paused at the line, and already further on than that. What's next waits until the player has read it. */
+    | { readonly kind: "held"; readonly target: Target; readonly result: Place["ledHere"][number] | null }
     /** Coming round without a pause ends it too. */
     | { readonly kind: "end"; readonly wentRound: boolean };
   /** The Passage that arrived last, which the player still sees at Options and Checks. */
@@ -37,6 +39,8 @@ export type Place = {
   readonly ledHere: ReadonlyArray<{ readonly checkId: string; readonly succeeded: boolean }>;
   /** What it went through by itself since then. */
   readonly passed: ReadonlyArray<string>;
+  /** It went on from the line before the player has read it, to bring along what comes with it. */
+  readonly isAhead: boolean;
 };
 
 export type Step =
@@ -86,6 +90,8 @@ export type Took =
     state: State;
     /** What it went through by itself, and which way it left each. */
     ways: ReadonlyArray<{ nodeId: string; outlet: string }>;
+    /** When it got to a Passage: how many of `ways` came before that. */
+    lineAfter: number | null;
     /** With the Effect that each is from. */
     emitted: ReadonlyArray<{ nodeId: string; name: string; payload: Record<string, StateValue> }>;
   }

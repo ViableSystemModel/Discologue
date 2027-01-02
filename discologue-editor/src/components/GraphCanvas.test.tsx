@@ -74,8 +74,8 @@ it("says what each kind does", () => {
   const isReady = { kind: "compare" as const, variableId: "1", op: "eq" as const, value: true };
   draw({
     ...graphOf("a",
-      passage("a", null, { voiceId: "7", text: "Fog." }), options("o", option("1", "k", { text: "Go", condition: isReady, hideWhenUnmet: true }), option("2")),
-      check("k", null, null, { code: "sway", difficulty: 12 }), branch("r", null, { id: "c", condition: isReady, next: null }, { id: "d", next: null }),
+      passage("a", null, { voiceId: "7", text: "Fog." }), options("o", option("1", "k", { text: "Go", condition: isReady, hideWhenUnmet: true }), option("2", "l")),
+      check("k", null, null, { code: "sway", difficulty: 12 }), check("l", null, null, { code: "spot", secret: true }), branch("r", null, { id: "c", condition: isReady, next: null }, { id: "d", next: null }),
       { ...effect("e", null, { id: "m", variableId: "1", op: "toggle", value: true }), signals: [{ id: "s", name: "horn", fields: [] }] },
     ),
     voices: [{ id: "7", name: "Mara", identifier: "mara", color: "#5cb0d6" }],
@@ -87,6 +87,8 @@ it("says what each kind does", () => {
   expect(card("o").querySelector("[title='Attempts sway']")).not.toBeNull();
   expect(card("o").querySelector("[title$='otherwise hidden']")).not.toBeNull();
   expect(text("k")).toMatch(/sway.*12/);
+  expect(text("l")).toMatch(/spot.*Secret/);
+  expect(card("o").querySelector("[title^='Attempts spot in secret']")).not.toBeNull();
   expect(text("r")).toMatch(/ready.*needs a Condition/);
   expect(text("e")).toMatch(/ready.*horn/);
 });

@@ -116,6 +116,8 @@ export const CheckSchema = Schema.Struct({
   code: Schema.String,
   /** Once it was attempted, nothing gives players another attempt in the same playthrough. */
   onceOnly: Schema.optional(Schema.Boolean),
+  /** Players hear nothing of it unless it succeeds. */
+  secret: Schema.optional(Schema.Boolean),
   /** Such as the skill that it takes. Null when the writer picked none. */
   voiceId: Schema.NullOr(Schema.String),
   /** What it means is up to the game. */
@@ -167,7 +169,7 @@ export const PlayedNodeSchema = Schema.Union([PassageSchema, OptionsSchema, Chec
 export type PlayedNode = typeof PlayedNodeSchema.Type;
 
 export const ExportedConversationSchema = Schema.Struct({
-  schemaVersion: Schema.Literal(9),
+  schemaVersion: Schema.Literal(10),
   /** Stays the same whatever changes, for saved games. */
   id: Schema.String,
   title: Schema.String,

@@ -1,0 +1,751 @@
+{
+  "scene": {
+    "schemaVersion": 10,
+    "id": "coming-along",
+    "title": "Coming along",
+    "identifier": "coming_along",
+    "start": "hello",
+    "startPosition": {
+      "x": 0,
+      "y": 0
+    },
+    "stateVariables": [
+      {
+        "id": "trust",
+        "name": "trust",
+        "type": "number",
+        "scope": "global",
+        "defaultValue": 1
+      },
+      {
+        "id": "ready",
+        "name": "ready",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": false
+      },
+      {
+        "id": "name",
+        "name": "name",
+        "type": "string",
+        "scope": "global",
+        "defaultValue": "Harbour Master"
+      },
+      {
+        "id": "mood",
+        "name": "mood",
+        "type": "enum",
+        "scope": "global",
+        "defaultValue": "calm",
+        "enumValues": [
+          "calm",
+          "tense"
+        ]
+      },
+      {
+        "id": "gone",
+        "name": "gone",
+        "type": "boolean",
+        "scope": "global",
+        "defaultValue": true,
+        "deleted": "itself"
+      }
+    ],
+    "voices": [
+      {
+        "id": "mara",
+        "name": "Mara",
+        "identifier": "mara",
+        "color": "#5cb0d6"
+      }
+    ],
+    "nodes": [
+      {
+        "kind": "passage",
+        "id": "hello",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is hello.",
+        "next": "ring"
+      },
+      {
+        "kind": "effect",
+        "id": "ring",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "ring-m",
+            "variableId": "trust",
+            "op": "increment",
+            "value": 1
+          }
+        ],
+        "signals": [
+          {
+            "id": "ring-s",
+            "name": "rang",
+            "fields": []
+          }
+        ],
+        "next": "hub"
+      },
+      {
+        "kind": "options",
+        "id": "hub",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "options": [
+          {
+            "id": "between",
+            "text": "between",
+            "next": "before"
+          },
+          {
+            "id": "fork",
+            "text": "fork",
+            "next": "forked"
+          },
+          {
+            "id": "turn",
+            "text": "turn",
+            "next": "turned"
+          },
+          {
+            "id": "roll",
+            "text": "roll",
+            "next": "rolled"
+          },
+          {
+            "id": "fade",
+            "text": "fade",
+            "next": "faded"
+          },
+          {
+            "id": "bow",
+            "text": "bow",
+            "next": "bowed"
+          },
+          {
+            "id": "spin",
+            "text": "spin",
+            "next": "spun"
+          },
+          {
+            "id": "told",
+            "text": "told",
+            "next": "telling"
+          },
+          {
+            "id": "forget",
+            "text": "forget",
+            "next": "forgetting"
+          }
+        ]
+      },
+      {
+        "kind": "passage",
+        "id": "before",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is before.",
+        "next": "count"
+      },
+      {
+        "kind": "effect",
+        "id": "count",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "count-m",
+            "variableId": "trust",
+            "op": "increment",
+            "value": 1
+          }
+        ],
+        "signals": [
+          {
+            "id": "count-s",
+            "name": "counted",
+            "fields": []
+          }
+        ],
+        "next": "after"
+      },
+      {
+        "kind": "passage",
+        "id": "after",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is after.",
+        "next": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "forked",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is forked.",
+        "next": "fork"
+      },
+      {
+        "kind": "branch",
+        "id": "fork",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "is-ready",
+            "condition": {
+              "kind": "compare",
+              "variableId": "ready",
+              "op": "eq",
+              "value": true
+            },
+            "next": "after"
+          }
+        ],
+        "otherwise": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "turned",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is turned.",
+        "next": "turns"
+      },
+      {
+        "kind": "sequence",
+        "id": "turns",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "turns": [
+          {
+            "id": "turns-0",
+            "next": "hub"
+          },
+          {
+            "id": "turns-1",
+            "next": "after"
+          }
+        ],
+        "after": "stay"
+      },
+      {
+        "kind": "passage",
+        "id": "rolled",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is rolled.",
+        "next": "roll"
+      },
+      {
+        "kind": "check",
+        "id": "roll",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "code": "roll",
+        "voiceId": null,
+        "difficulty": 10,
+        "success": "after",
+        "failure": "hub"
+      },
+      {
+        "kind": "passage",
+        "id": "faded",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is faded.",
+        "next": "nothing"
+      },
+      {
+        "kind": "branch",
+        "id": "nothing",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [],
+        "otherwise": null
+      },
+      {
+        "kind": "passage",
+        "id": "bowed",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is bowed.",
+        "next": "curtain"
+      },
+      {
+        "kind": "effect",
+        "id": "curtain",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [],
+        "signals": [
+          {
+            "id": "curtain-s",
+            "name": "curtain",
+            "fields": []
+          }
+        ],
+        "next": null
+      },
+      {
+        "kind": "passage",
+        "id": "spun",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is spun.",
+        "next": "spin"
+      },
+      {
+        "kind": "effect",
+        "id": "spin",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "spin-m",
+            "variableId": "trust",
+            "op": "increment",
+            "value": 1
+          }
+        ],
+        "signals": [],
+        "next": "spin"
+      },
+      {
+        "kind": "passage",
+        "id": "telling",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is telling.",
+        "next": "tell"
+      },
+      {
+        "kind": "effect",
+        "id": "tell",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "tell-m",
+            "variableId": "ready",
+            "op": "set",
+            "value": true
+          }
+        ],
+        "signals": [],
+        "next": "told"
+      },
+      {
+        "kind": "branch",
+        "id": "told",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "cases": [
+          {
+            "id": "was-told",
+            "condition": {
+              "kind": "compare",
+              "variableId": "ready",
+              "op": "eq",
+              "value": true
+            },
+            "next": "hub"
+          }
+        ],
+        "otherwise": "after"
+      },
+      {
+        "kind": "passage",
+        "id": "forgetting",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "voiceId": "mara",
+        "text": "This is forgetting.",
+        "next": "forget"
+      },
+      {
+        "kind": "effect",
+        "id": "forget",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "mutations": [
+          {
+            "id": "forget-m",
+            "variableId": "ready",
+            "op": "set",
+            "value": false
+          }
+        ],
+        "signals": [],
+        "next": "told"
+      }
+    ]
+  },
+  "playthroughs": [
+    {
+      "name": "brings along what only leads to Options",
+      "steps": [
+        {
+          "do": "start",
+          "expect": {
+            "standing": "open",
+            "passage": "hello",
+            "options": "hub",
+            "available": [
+              "between",
+              "fork",
+              "turn",
+              "roll",
+              "fade",
+              "bow",
+              "spin",
+              "told",
+              "forget"
+            ],
+            "values": {
+              "trust": 2
+            },
+            "emits": [
+              {
+                "name": "rang",
+                "payload": {}
+              }
+            ]
+          }
+        },
+        {
+          "do": "reload",
+          "expect": {
+            "standing": "open",
+            "passage": "hello",
+            "options": "hub",
+            "values": {
+              "trust": 2
+            }
+          }
+        },
+        {
+          "do": "choose",
+          "option": "fork",
+          "expect": {
+            "standing": "open",
+            "passage": "forked",
+            "options": "hub"
+          }
+        },
+        {
+          "do": "choose",
+          "option": "turn",
+          "expect": {
+            "standing": "open",
+            "passage": "turned",
+            "visits": {
+              "turns": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "leaves what comes between two lines for after the first",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "between",
+          "expect": {
+            "standing": "continue",
+            "passage": "before",
+            "values": {
+              "trust": 2
+            },
+            "emits": []
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "open",
+            "passage": "after",
+            "values": {
+              "trust": 3
+            },
+            "emits": [
+              {
+                "name": "counted",
+                "payload": {}
+              }
+            ]
+          }
+        },
+        {
+          "do": "choose",
+          "option": "turn"
+        },
+        {
+          "do": "choose",
+          "option": "turn",
+          "expect": {
+            "standing": "continue",
+            "passage": "turned",
+            "visits": {
+              "turns": 1
+            }
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "passage": "after",
+            "visits": {
+              "turns": 2
+            }
+          }
+        },
+        {
+          "do": "set",
+          "variable": "ready",
+          "value": true
+        },
+        {
+          "do": "choose",
+          "option": "fork",
+          "expect": {
+            "standing": "continue",
+            "passage": "forked"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "passage": "after"
+          }
+        }
+      ]
+    },
+    {
+      "name": "works out Branches with what Effects before them change",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "told",
+          "expect": {
+            "standing": "open",
+            "passage": "telling",
+            "options": "hub",
+            "values": {
+              "ready": true
+            }
+          }
+        },
+        {
+          "do": "choose",
+          "option": "forget",
+          "expect": {
+            "standing": "continue",
+            "passage": "forgetting",
+            "values": {
+              "ready": true
+            }
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "passage": "after",
+            "values": {
+              "ready": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "leaves a Check for after the line, unless it can't be attempted",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "roll",
+          "expect": {
+            "standing": "continue",
+            "passage": "rolled",
+            "asks": null
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "waiting",
+            "passage": "rolled"
+          }
+        },
+        {
+          "do": "answer",
+          "check": "roll",
+          "succeeded": false,
+          "expect": {
+            "standing": "open",
+            "passage": "rolled",
+            "options": "hub",
+            "reachedBy": [
+              {
+                "check": "roll",
+                "succeeded": false
+              }
+            ]
+          }
+        },
+        {
+          "do": "lock",
+          "check": "roll"
+        },
+        {
+          "do": "choose",
+          "option": "roll",
+          "expect": {
+            "standing": "open",
+            "passage": "rolled",
+            "options": "hub",
+            "reachedBy": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "says at once that a line is the last, but leaves Effects for after it",
+      "steps": [
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "fade",
+          "expect": {
+            "standing": "ended",
+            "passage": "faded"
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "refused": "notContinuing"
+          }
+        },
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "bow",
+          "expect": {
+            "standing": "continue",
+            "passage": "bowed",
+            "emits": []
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "ended",
+            "passage": null,
+            "emits": [
+              {
+                "name": "curtain",
+                "payload": {}
+              }
+            ]
+          }
+        },
+        {
+          "do": "start"
+        },
+        {
+          "do": "choose",
+          "option": "spin",
+          "expect": {
+            "standing": "continue",
+            "passage": "spun",
+            "values": {
+              "trust": 2
+            }
+          }
+        },
+        {
+          "do": "proceed",
+          "expect": {
+            "standing": "ended",
+            "passage": null
+          }
+        }
+      ]
+    }
+  ]
+}

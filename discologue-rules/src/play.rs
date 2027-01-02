@@ -181,6 +181,8 @@ pub struct Place {
     /// The Nodes that it went through by itself since then. Coming back to one ends the Conversation, as
     /// it would otherwise go round and round.
     pub passed: Vec<String>,
+    /// It went on from the line before the player has read it, to bring along what comes with it.
+    pub is_ahead: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -190,6 +192,12 @@ pub enum Spot {
     Toward { target: Target },
     /// Paused at a Passage, Options or a Check. It may have been deleted since.
     At { node_id: String },
+    /// Paused at the line, and already further on than that. What's next has to wait until the player has read it.
+    Held {
+        target: Target,
+        /// Of a Check that was answered on the way, and that leads to what's next.
+        result: Option<CheckResult>,
+    },
     /// Only for telling a writer: whether it ended because it came round without a pause.
     End { went_round: bool },
 }
@@ -250,6 +258,8 @@ pub struct Step {
     pub emitted: Vec<Emitted>,
     /// The Nodes that it went through, each with the outlet that it left by. Only for telling a writer.
     pub ways: Vec<Way>,
+    /// When it got to a Passage: how many of `ways` came before that.
+    pub line_after: Option<usize>,
     /// It may still be on its way, as the game has to get the Signals first.
     pub to: Place,
 }
@@ -273,68 +283,130 @@ pub struct Way {
 /// change values when it gets them, which decides where a Branch goes. Does nothing when it isn't on its
 /// way.
 pub fn advance(conversation: &Conversation, place: Place, game: &Game, values: &mut Values) -> Step {
-    let mut step = Step { emitted: vec![], ways: vec![], to: place };
-    while let Spot::Toward { target } = &step.to.spot {
-        let Some(id) = target.clone() else {
+    let mut step = Step { emitted: vec![], ways: vec![], line_after: None, to: place };
+    while let Spot::Toward { target } = step.to.spot.clone() {
+        let to = &mut step.to;
+        let node = target.as_deref().and_then(|id| conversation.node(id));
+        // What was to come along with the line may no longer do so, after what the game did when it got a
+        // Signal. The player has to read the line first then.
+        if to.is_ahead && !node.is_some_and(|node| comes_along(node, values) && !to.passed.contains(&node.id)) {
+            (to.spot, to.passed, to.is_ahead) = (Spot::Held { target, result: None }, vec![], false);
+            break;
+        }
+        let Some(id) = target else {
             step.to = Place::default();
             break;
         };
-        let to = &mut step.to;
         let at = Spot::At { node_id: id.clone() };
         // One that doesn't exist is somewhere to be too: what happens then is up to the game.
-        let Some(Node { content, .. }) = conversation.node(&id) else {
+        let Some(Node { content, .. }) = node else {
             to.spot = at;
             break;
         };
-        if matches!(content, Content::Passage(_) | Content::Options(_)) {
-            if matches!(content, Content::Passage(_)) {
-                to.line = Some(id);
+        match content {
+            Content::Passage(passage) => {
+                (step.line_after, to.line, to.passed) = (Some(step.ways.len()), Some(id), vec![]);
+                to.is_ahead = brings_more(conversation, passage, game, values);
+                to.spot = if to.is_ahead { Spot::Toward { target: passage.next.clone() } } else { at };
+                continue;
             }
-            (to.spot, to.passed) = (at, vec![]);
-            break;
+            Content::Options(_) => {
+                (to.spot, to.passed, to.is_ahead) = (at, vec![], false);
+                break;
+            }
+            _ => {}
         }
         if to.passed.contains(&id) {
             step.to = Place { spot: Spot::End { went_round: true }, ..Place::default() };
             break;
         }
         to.passed.push(id.clone());
-        let (outlet, next): (&str, &Target) = match content {
-            Content::Passage(_) | Content::Options(_) => unreachable!("it stops there"),
-            Content::Check(check) if values.can_attempt(&id, check) => {
-                to.spot = at;
+        let Some((outlet, next)) = go_through(conversation, &id, content, game, values) else {
+            to.spot = at;
+            break;
+        };
+        step.ways.push(Way { node_id: id, outlet });
+        to.spot = Spot::Toward { target: next };
+        if let Content::Effect(effect) = content {
+            step.emitted = effect.signals.iter().filter_map(emit).collect();
+            if !step.emitted.is_empty() {
                 break;
             }
-            Content::Check(check) => ("failure", &check.failure),
-            Content::Branch(branch) => {
-                // One without a Condition isn't finished, as it would leave nothing for what comes after it.
-                let met = branch.cases.iter().find(|case| {
-                    case.condition.as_ref().is_some_and(|condition| condition.is_met(conversation, game, values))
-                });
-                met.map_or(("otherwise", &branch.otherwise), |case| (&case.id, &case.next))
-            }
-            Content::Sequence(sequence) => {
-                let count = values.visits.entry(id.clone()).or_default();
-                let (reached, turns) = (*count as usize, sequence.turns.len());
-                *count = count.saturating_add(1);
-                let turn = match sequence.after {
-                    AfterLast::Stay => sequence.turns.get(reached).or(sequence.turns.last()),
-                    AfterLast::Loop => reached.checked_rem(turns).map(|turn| &sequence.turns[turn]),
-                };
-                turn.map_or(("next", &None), |turn| (&turn.id, &turn.next))
-            }
-            Content::Effect(effect) => {
-                effect.mutations.iter().for_each(|mutation| values.mutate(conversation, game, mutation));
-                step.emitted = effect.signals.iter().filter_map(emit).collect();
-                ("next", &effect.next)
-            }
-        };
-        step.ways.push(Way { node_id: id, outlet: outlet.to_string() });
-        to.spot = Spot::Toward { target: next.clone() };
-        if !step.emitted.is_empty() {
-            break;
         }
     }
     step
+}
+
+/// Does what a Node does by itself. Gives the outlet that it leaves by, and where that leads. None for one that
+/// the player or the game has to do something with.
+fn go_through(conversation: &Conversation, id: &str, content: &Content, game: &Game, values: &mut Values) -> Option<(String, Target)> {
+    let (outlet, next): (&str, &Target) = match content {
+        Content::Passage(_) | Content::Options(_) => return None,
+        Content::Check(check) if values.can_attempt(id, check) => return None,
+        Content::Check(check) => ("failure", &check.failure),
+        Content::Branch(branch) => {
+            // One without a Condition isn't finished, as it would leave nothing for what comes after it.
+            let met = branch.cases.iter().find(|case| {
+                case.condition.as_ref().is_some_and(|condition| condition.is_met(conversation, game, values))
+            });
+            met.map_or(("otherwise", &branch.otherwise), |case| (&case.id, &case.next))
+        }
+        Content::Sequence(sequence) => {
+            let count = values.visits.entry(id.to_string()).or_default();
+            let (reached, turns) = (*count as usize, sequence.turns.len());
+            *count = count.saturating_add(1);
+            let turn = match sequence.after {
+                AfterLast::Stay => sequence.turns.get(reached).or(sequence.turns.last()),
+                AfterLast::Loop => reached.checked_rem(turns).map(|turn| &sequence.turns[turn]),
+            };
+            turn.map_or(("next", &None), |turn| (&turn.id, &turn.next))
+        }
+        Content::Effect(effect) => {
+            effect.mutations.iter().for_each(|mutation| values.mutate(conversation, game, mutation));
+            ("next", &effect.next)
+        }
+    };
+    Some((outlet.to_string(), next.clone()))
+}
+
+/// Whether this can happen before the player has read the line before it, as it says nothing new.
+fn comes_along(node: &Node, values: &Values) -> bool {
+    match &node.content {
+        Content::Passage(_) => false,
+        Content::Check(check) => check.secret || !values.can_attempt(&node.id, check),
+        _ => true,
+    }
+}
+
+/// Whether a line comes together with what's further on than right after it. Otherwise the player would
+/// have to go on for nothing, before the same line gets its Response Options or turns out to be the last. That
+/// would also give away a secret Check. So this is about what happens when those fail. What Effects do at the
+/// end is probably meant for after the line, so that waits.
+fn brings_more(conversation: &Conversation, passage: &Passage, game: &Game, values: &Values) -> bool {
+    let mut values = values.clone();
+    let mut passed: Vec<&str> = vec![];
+    let mut has_effects = false;
+    let mut next = passage.next.clone();
+    while let Some(id) = next {
+        let Some(node) = conversation.node(&id).filter(|node| comes_along(node, &values) && !passed.contains(&node.id.as_str())) else {
+            return false;
+        };
+        // Right after the line, they're there without going anywhere.
+        if matches!(node.content, Content::Options(_)) {
+            return !passed.is_empty();
+        }
+        passed.push(&node.id);
+        has_effects |= matches!(node.content, Content::Effect(_));
+        next = match (go_through(conversation, &node.id, &node.content, game, &mut values), &node.content) {
+            (Some((_, next)), _) => next,
+            (None, Content::Check(check)) => {
+                values.results.insert(id, false);
+                check.failure.clone()
+            }
+            (None, _) => return false,
+        };
+    }
+    !passed.is_empty() && !has_effects
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -413,7 +485,8 @@ pub fn look<'a>(conversation: &'a Conversation, place: &Place, game: &'a Game, v
     let nothing = |standing| Look { standing, line, options_id: None, choices: vec![], asked: None };
     let at = match &place.spot {
         Spot::Toward { .. } => return nothing(Standing::Leaving),
-        Spot::End { .. } => return nothing(Standing::Ended),
+        Spot::End { .. } | Spot::Held { target: None, .. } => return nothing(Standing::Ended),
+        Spot::Held { .. } => return nothing(Standing::Continue),
         Spot::At { node_id } => conversation.node(node_id),
     };
     let options = match at.map(|node| (node, &node.content)) {
@@ -466,7 +539,7 @@ fn choice<'a>(option: &'a ResponseOption, conversation: &'a Conversation, game: 
 }
 
 /// The Check that choosing this attempts, past any Effects on the way to it, and whether it's locked by
-/// the time it's reached.
+/// the time it's reached. None for a secret one, as anything that depends on it would give it away.
 fn check_behind<'a>(option: &ResponseOption, conversation: &'a Conversation, values: &Values) -> Option<(&'a Node, &'a Check, bool)> {
     let mut passed: Vec<&Node> = vec![];
     let mut mutations: Vec<&Mutation> = vec![];
@@ -474,7 +547,7 @@ fn check_behind<'a>(option: &ResponseOption, conversation: &'a Conversation, val
     loop {
         let node = conversation.node(next.as_deref()?)?;
         match &node.content {
-            Content::Check(check) => {
+            Content::Check(check) if !check.secret => {
                 let changed = mutations.iter().rev().find_map(|mutation| match mutation {
                     Mutation::Lock { check_id } if *check_id == node.id => Some(true),
                     Mutation::Unlock { check_id } if *check_id == node.id => Some(false),
@@ -523,6 +596,9 @@ pub fn choose(conversation: &Conversation, place: &Place, option_id: &str, game:
 /// Goes on from a line that has nothing to choose, once the game has shown it. Gives the place to
 /// `advance` from.
 pub fn proceed(conversation: &Conversation, place: &Place, game: &Game, values: &Values) -> Result<Place, Refusal> {
+    if let Spot::Held { target: target @ Some(_), result } = &place.spot {
+        return Ok(Place { led_here: result.iter().cloned().collect(), ..place.leaving_for(target.clone()) });
+    }
     match look(conversation, place, game, values) {
         Look { standing: Standing::Waiting, .. } => Err(Refusal::Waiting),
         Look { standing: Standing::Continue, line: Some(Line { passage, .. }), .. } => Ok(place.leaving_for(passage.next.clone())),
@@ -535,12 +611,18 @@ pub fn answer(conversation: &Conversation, place: &Place, check_id: &str, succee
     let check = place.node_id().filter(|id| *id == check_id).and_then(|id| conversation.check(id)).ok_or(Refusal::Unasked)?;
     values.results.insert(check_id.to_string(), succeeded);
     let target = if succeeded { &check.success } else { &check.failure };
-    let result = CheckResult { check_id: check_id.to_string(), succeeded };
+    let is_noticed = succeeded || !check.secret;
+    let result = is_noticed.then(|| CheckResult { check_id: check_id.to_string(), succeeded });
+    if place.is_ahead && result.is_some() {
+        let spot = Spot::Held { target: target.clone(), result };
+        return Ok(Place { spot, line: place.line.clone(), led_here: place.led_here.clone(), ..Place::default() });
+    }
     Ok(Place {
         spot: Spot::Toward { target: target.clone() },
         line: place.line.clone(),
-        led_here: [place.led_here.as_slice(), &[result]].concat(),
+        led_here: place.led_here.iter().cloned().chain(result).collect(),
         passed: place.passed.clone(),
+        is_ahead: place.is_ahead,
     })
 }
 

@@ -39,4 +39,5 @@ export default __t.row({
   get deleted() {
     return __t.option(UserEditEvent);
   },
+  secret: __t.bool(),
 });

@@ -23,6 +23,7 @@ pub struct NodeCopy {
     pub text: String,
     pub damaged: bool,
     pub created_at: __sdk::Timestamp,
+    pub secret: bool,
 }
 
 impl __sdk::InModule for NodeCopy {
@@ -44,6 +45,7 @@ pub struct NodeCopyCols {
     pub text: __sdk::__query_builder::Col<NodeCopy, String>,
     pub damaged: __sdk::__query_builder::Col<NodeCopy, bool>,
     pub created_at: __sdk::__query_builder::Col<NodeCopy, __sdk::Timestamp>,
+    pub secret: __sdk::__query_builder::Col<NodeCopy, bool>,
 }
 
 impl __sdk::__query_builder::HasCols for NodeCopy {
@@ -64,6 +66,7 @@ impl __sdk::__query_builder::HasCols for NodeCopy {
             text: __sdk::__query_builder::Col::new(table_name, "text"),
             damaged: __sdk::__query_builder::Col::new(table_name, "damaged"),
             created_at: __sdk::__query_builder::Col::new(table_name, "created_at"),
+            secret: __sdk::__query_builder::Col::new(table_name, "secret"),
         }
     }
 }

@@ -53,7 +53,8 @@ enum Step {
 #[serde(untagged)]
 enum Reply<'a> {
     Look(Seen<'a>),
-    Took { at: Place, state: Values, ways: Vec<Way>, emitted: Vec<Signal> },
+    #[serde(rename_all = "camelCase")]
+    Took { at: Place, state: Values, ways: Vec<Way>, line_after: Option<usize>, emitted: Vec<Signal> },
     Refused { refused: Reason },
 }
 
@@ -200,16 +201,17 @@ fn respond(Request { at, state: mut values, step }: Request, Loaded { conversati
         Ok(to) => to,
         Err(refusal) => return refuse(Reason::Rules(refusal)),
     };
-    let (mut ways, mut emitted) = (vec![], vec![]);
+    let (mut ways, mut line_after, mut emitted) = (vec![], None, vec![]);
     while at.is_on_its_way() {
         let step = advance(conversation, at, game, &mut values);
+        line_after = step.line_after.map(|count| ways.len() + count).or(line_after);
         ways.extend(step.ways);
         // It stops right after the Effect that they're from.
         let node_id = ways.last().map(|way| way.node_id.clone()).unwrap_or_default();
         emitted.extend(step.emitted.into_iter().map(|each| Signal { node_id: node_id.clone(), name: each.name, payload: each.fields }));
         at = step.to;
     }
-    give(&Reply::Took { at, state: values, ways, emitted })
+    give(&Reply::Took { at, state: values, ways, line_after, emitted })
 }
 
 fn seen<'a>(at: &Place, values: &'a Values, conversation: &'a Conversation, game: &'a Game) -> Seen<'a> {

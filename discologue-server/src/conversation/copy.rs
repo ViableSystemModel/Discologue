@@ -87,6 +87,9 @@ pub struct NodeCopy {
     pub damaged: bool,
 
     pub created_at: Timestamp,
+
+    #[default(false)]
+    pub secret: bool,
 }
 
 /// Only those that belong to the Conversation itself.
@@ -287,6 +290,7 @@ fn copy_node(node: Node, text: discologue_text::Merged, options: Vec<ResponseOpt
         text: text.text,
         damaged: text.damaged,
         created_at: node.created.at,
+        secret: node.secret,
     }
 }
 

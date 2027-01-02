@@ -22,7 +22,8 @@ pub struct DiscoRun {
     #[var(no_set)]
     passage: Option<Gd<DiscoPassage>>,
     /// The Check that it waits for, from when the game is asked for it. Null when it doesn't.
-    /// Until the game has answered it, `passage` is still the one before, without options.
+    /// Until the game has answered it, `passage` is what was said last, without options. That's new when the
+    /// Check is a secret one: `passage_arrived` then waits for the answer, which decides what comes with it.
     #[var(get, no_set)]
     check: Option<Gd<DiscoCheck>>,
 
@@ -211,7 +212,7 @@ impl DiscoRun {
     pub fn arrive_first(this: &mut Gd<Self>) {
         let Phase::Starting { loaded } = this.bind().phase else { return };
         let at = this.bind().at.clone();
-        if at.is_on_its_way() { Self::travel(this, at, loaded) } else { Self::announce(this, false, loaded) }
+        if at.is_on_its_way() { Self::travel(this, at, loaded) } else { Self::announce(this, loaded) }
     }
 
     pub fn answer(mut this: Gd<Self>, mut check: Gd<DiscoCheck>, succeeded: bool) -> bool {
@@ -266,13 +267,15 @@ impl DiscoRun {
                 let mut me = this.bind_mut();
                 let step = advance(&me.content, me.at.clone(), game, values);
                 me.at = step.to;
+                if step.line_after.is_some() {
+                    me.has_arrived = false;
+                }
                 step.emitted
             });
             Self::emit_all(this, &emitted);
         }
         if is_going(this) {
-            let has_line = matches!(&this.bind().at, Place { spot: Spot::At { node_id }, line: Some(line), .. } if node_id == line);
-            Self::announce(this, has_line, loaded);
+            Self::announce(this, loaded);
         }
     }
 
@@ -289,7 +292,7 @@ impl DiscoRun {
     }
 
     /// Tells the game where the Conversation is now.
-    fn announce(this: &mut Gd<Self>, is_new: bool, loaded: bool) {
+    fn announce(this: &mut Gd<Self>, loaded: bool) {
         if matches!(this.bind().at.spot, Spot::End { .. }) {
             return Self::end(this.clone());
         }
@@ -297,7 +300,7 @@ impl DiscoRun {
             let mut me = this.bind_mut();
             me.phase = Phase::Paused;
             me.refresh();
-            let had_arrived = me.has_arrived && !is_new;
+            let had_arrived = me.has_arrived;
             me.has_arrived = had_arrived || me.check.is_none() && me.standing != Standing::Missing;
             (had_arrived, me.standing, me.passage.clone(), me.check.clone())
         };
@@ -334,7 +337,7 @@ impl DiscoRun {
     pub fn announce_update(this: &mut Gd<Self>) {
         let is_news = this.bind().phase == Phase::Updated;
         if is_news {
-            Self::announce(this, false, false);
+            Self::announce(this, false);
         }
     }
 

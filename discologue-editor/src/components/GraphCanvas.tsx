@@ -272,8 +272,11 @@ export function GraphCanvas(props: GraphCanvasProps) {
     </div>
   );
   const checkChip = (check: () => CheckNode) => (
-    <span class={`${CHIP} border-bone-200/45 bg-bone-100/[0.07] text-bone-100`} title={`Attempts ${check().code}`}>
-      <Dices class="h-3.5 w-3.5 shrink-0" />
+    <span
+      class={`${CHIP} ${check().secret ? "border-dashed border-bone-400/40 text-bone-400" : "border-bone-200/45 bg-bone-100/[0.07] text-bone-100"}`}
+      title={check().secret ? `Attempts ${check().code} in secret. Players can’t tell.` : `Attempts ${check().code}`}
+    >
+      <Show when={check().secret} fallback={<Dices class="h-3.5 w-3.5 shrink-0" />}><EyeOff class="h-3.5 w-3.5 shrink-0" /></Show>
       <span class="truncate">{voices().get(check().voiceId ?? "")?.name ?? check().code} · {check().difficulty}</span>
     </span>
   );
@@ -339,7 +342,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
         <Show when={voiceOf(node())}>{(voice) => <Portrait voice={voice()} size="sm" />}</Show>
         <div class="min-w-0 flex-1">
           <p class="truncate font-mono text-sm text-bone-100">{node().code}</p>
-          <p class="truncate text-sm text-bone-400">{[voiceOf(node()) && nameOf(voiceOf(node())), node().onceOnly && "Once Only"].filter(Boolean).join(" · ") || "No Voice"}</p>
+          <p class="truncate text-sm text-bone-400">{[voiceOf(node()) && nameOf(voiceOf(node())), node().onceOnly && "Once Only", node().secret && "Secret"].filter(Boolean).join(" · ") || "No Voice"}</p>
         </div>
         <span class="font-serif text-2xl text-bone-100" title="Difficulty">{node().difficulty}</span>
       </div>

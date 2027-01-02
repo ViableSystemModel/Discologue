@@ -22,5 +22,5 @@ export function conversationForExport(written: ConversationGraph): ExportedConve
     ...nodes.map((node) => ("voiceId" in node ? node.voiceId : null)),
     ...stateVariables.map(({ voiceId }) => voiceId),
   ]);
-  return { schemaVersion: 9, id, title, identifier, start, stateVariables, voices: graph.voices.filter((voice) => usedVoices.has(voice.id)), nodes };
+  return { schemaVersion: 10, id, title, identifier, start, stateVariables, voices: graph.voices.filter((voice) => usedVoices.has(voice.id)), nodes };
 }

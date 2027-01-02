@@ -140,7 +140,7 @@ describe("exporting", () => {
     const written = graph(says("a", "p"), portal("p", "x"), exit("x", "s"), stack("s", "o", line("b"), line("c")), options("o", option("1", "p")));
     const file = await exported({ ...written, deletedNodes: [{ node: says("gone") }] });
     expect(Object.keys(file).sort()).toEqual(["id", "identifier", "nodes", "schemaVersion", "start", "stateVariables", "title", "voices"]);
-    expect(file).toMatchObject({ schemaVersion: 9, start: "a" });
+    expect(file).toMatchObject({ schemaVersion: 10, start: "a" });
     expect(file.nodes).toEqual([
       { kind: "passage", id: "a", voiceId: "7", text: "a", next: "b" },
       { kind: "passage", id: "b", voiceId: null, text: "b", next: "c" },

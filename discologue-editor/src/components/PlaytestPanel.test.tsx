@@ -95,6 +95,25 @@ it("shows which Checks are locked, and unlocks and locks them", () => {
   expect(button("Unlock the Check sway")).toBeUndefined();
 });
 
+it("says what players don't notice of a secret Check", () => {
+  play(graphOf("o", options("o", option("1", "k", { text: "Look" })), check("k", "o", "o", { code: "spot", difficulty: 3, secret: true })));
+  // Nothing tells them that it takes one, and a Check Lock doesn't either.
+  expect(choice("Look")!.textContent).toBe("1.Look");
+  press("0 locked");
+  press("Check Lock of spot");
+  expect(choice("Look")!.disabled).toBe(false);
+  press("Check Lock of spot");
+  choice("Look")!.click();
+  flush();
+  expect(document.querySelector("[aria-label=Check]")!.textContent).toContain("Secret Check");
+  press("Failure");
+  expect(tape().at(-1)).toBe("spot3: Failure Players don’t notice");
+  choice("Look")!.click();
+  flush();
+  press("Success");
+  expect(tape().at(-1)).toBe("spot3: Success");
+});
+
 it("says when the player can't go on, and shows every answer then", () => {
   const graph = graphOf("o", options("o", option("1", "k", { text: "Go", hideWhenUnmet: true })), check("k", "o", "o", { onceOnly: true }));
   play(graph);

@@ -93,6 +93,8 @@ struct Asks {
     code: String,
     voice: Option<String>,
     difficulty: f64,
+    #[serde(default)]
+    secret: bool,
 }
 
 #[derive(Debug, PartialEq, Deserialize)]
@@ -222,6 +224,7 @@ fn play(conversation: &Conversation, playthrough: &Playthrough, label: &str) {
                 code: asked.check.code.clone(),
                 voice: asked.voice.map(|voice| voice.id.clone()),
                 difficulty: asked.check.difficulty,
+                secret: asked.check.secret,
             });
             assert_eq!(&actual, expected, "{label}");
         }
@@ -262,8 +265,8 @@ fn says_what_is_wrong_with_a_file() {
     let refused = |json: &str| Conversation::from_json(json).unwrap_err();
     assert!(refused(r#"{"name": "something else"}"#).starts_with("This isn't a Conversation from Discologue"));
     assert!(refused(r#"{"schemaVersion": 8}"#).contains("export it again"));
-    assert!(refused(r#"{"schemaVersion": 10}"#).contains("Update the Discologue plugin"));
-    assert!(refused(r#"{"schemaVersion": 9}"#).contains("missing field"));
+    assert!(refused(r#"{"schemaVersion": 11}"#).contains("Update the Discologue plugin"));
+    assert!(refused(r#"{"schemaVersion": 10}"#).contains("missing field"));
 }
 
 #[test]
@@ -273,7 +276,7 @@ fn a_game_can_change_where_it_goes_when_it_gets_a_signal() {
     let condition = r#"{"kind": "compare", "variableId": "v", "op": "eq", "value": 2}"#;
     let json = format!(
         r#"{{
-            "schemaVersion": 9, "id": "c", "title": "", "identifier": "c", "start": "effect", "voices": [],
+            "schemaVersion": 10, "id": "c", "title": "", "identifier": "c", "start": "effect", "voices": [],
             "stateVariables": [{{"id": "v", "name": "v", "type": "number", "scope": "global", "defaultValue": 0}}],
             "nodes": [
                 {{"kind": "effect", "id": "effect", "mutations": [{mutation}], "signals": [{signal}], "next": "branch"}},
@@ -294,4 +297,41 @@ fn a_game_can_change_where_it_goes_when_it_gets_a_signal() {
     let after = advance(&conversation, knocked.to, &game, &mut values);
     assert_eq!(after.ways.iter().map(|way| way.outlet.as_str()).collect::<Vec<_>>(), ["two"]);
     assert_eq!(after.to.line.as_deref(), Some("opened"));
+}
+
+/// The line would come with its Response Options, if it weren't for what the game does about the Signal.
+#[test]
+fn a_game_can_keep_what_was_to_come_along_with_a_line_from_doing_so() {
+    let signal = r#"{"name": "knock", "fields": []}"#;
+    let condition = r#"{"kind": "compare", "variableId": "v", "op": "eq", "value": 2}"#;
+    let json = format!(
+        r#"{{
+            "schemaVersion": 10, "id": "c", "title": "", "identifier": "c", "start": "line", "voices": [],
+            "stateVariables": [{{"id": "v", "name": "v", "type": "number", "scope": "global", "defaultValue": 0}}],
+            "nodes": [
+                {{"kind": "passage", "id": "line", "voiceId": null, "text": "Who's there?", "next": "effect"}},
+                {{"kind": "effect", "id": "effect", "mutations": [], "signals": [{signal}], "next": "branch"}},
+                {{"kind": "branch", "id": "branch", "cases": [{{"id": "two", "condition": {condition}, "next": "opened"}}], "otherwise": "options"}},
+                {{"kind": "passage", "id": "opened", "voiceId": null, "text": "Come in.", "next": null}},
+                {{"kind": "options", "id": "options", "options": [{{"id": "wait", "text": "Wait.", "next": null}}]}}
+            ]
+        }}"#
+    );
+    let conversation = Conversation::from_json(&json).unwrap();
+    let mut game = Game::default();
+    game.add(&[], &conversation.state_variables);
+    for (value, standing) in [(0.0, Standing::Open), (2.0, Standing::Continue)] {
+        let mut values = Values::default();
+        let knocked = advance(&conversation, begin(&conversation), &game, &mut values);
+        assert_eq!((knocked.emitted.len(), knocked.line_after, knocked.ways.len()), (1, Some(0), 1));
+        assert!(values.set(game.variable("v").unwrap(), Value::Number(value)));
+        let after = advance(&conversation, knocked.to, &game, &mut values);
+        // It isn't skipped.
+        assert_eq!(after.to.line.as_deref(), Some("line"));
+        assert_eq!(look(&conversation, &after.to, &game, &values).standing, standing);
+        if standing == Standing::Continue {
+            let on = advance(&conversation, proceed(&conversation, &after.to, &game, &values).unwrap(), &game, &mut values);
+            assert_eq!(on.to.line.as_deref(), Some("opened"));
+        }
+    }
 }

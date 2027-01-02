@@ -599,6 +599,7 @@ fn every_kind_of_edit_is_kept() {
         node(CHECK, NodeChange::Voice(Some(voice))),
         node(CHECK, NodeChange::Difficulty(12.5)),
         node(CHECK, NodeChange::OnceOnly(true)),
+        node(CHECK, NodeChange::Secret(true)),
         link(CHECK, Outlet::Success, Some(SECOND)),
         link(CHECK, Outlet::Failure, first),
         option(ResponseOptionChange::Place(2.5)),
@@ -638,6 +639,7 @@ fn every_kind_of_edit_is_kept() {
             success: Some(SECOND),
             failure: first,
         }));
+        assert!(world.node(&scene, CHECK).secret);
         let second = world.node(&scene, SECOND);
         assert_eq!((second.name.as_str(), second.position), ("At the pier", Position { x: 1.5, y: -2.0 }));
         assert_eq!(second.content, NodeContent::Passage(PassageNode { voice_id: Some(voice), next: first }));
@@ -775,6 +777,7 @@ fn a_node_only_has_what_its_kind_has() {
         node(scene.passage, NodeChange::Code("sway".into())),
         node(scene.passage, NodeChange::Difficulty(1.0)),
         node(scene.passage, NodeChange::OnceOnly(true)),
+        node(scene.passage, NodeChange::Secret(true)),
         node(CHECK, NodeChange::Cases(vec![])),
         node(CHECK, NodeChange::Turns(vec![])),
         node(CHECK, NodeChange::AfterLast(AfterLast::Loop)),

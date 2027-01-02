@@ -19,6 +19,8 @@ In the version where Conversations got Nodes of several kinds, this changed for 
 - `check.is_passive` is gone. There's one kind of Check.
 - Saved games from before can't be loaded.
 
+Since then, a game with [secret Checks](#secret-checks) has to look at `check.secret`.
+
 ## Getting the Conversations
 
 The plugin adds a panel called Discologue to the Godot editor:
@@ -88,7 +90,9 @@ The Conversation then waits until the game calls one of these:
 
 Of the Nodes in the editor, a game only notices three: a Passage arrives, Options come along with it or after it, and [a Check](#checks) has to be answered. The Conversation goes through the others by itself. Effects change [State Variables and send Signals](#state-variables-and-signals) on the way.
 
-`passage_arrived` comes whenever something is said. When Options follow right after the Passage, `passage.options` has them already. Otherwise they come later, with `options_changed`: after the game called `proceed()`, or when a choice or a Check led to Options without anyone saying something. What was said last stays, so the game gets the same Passage again, with these options.
+`passage_arrived` comes whenever something is said. When the Passage leads to Options, `passage.options` has them already, also when Branches, Sequences or Effects are in between. What those Effects change and send reaches the game just before the Passage does. Effects between two Passages, or after the last one, wait for `proceed()`.
+
+Otherwise Options come later, with `options_changed`: after a Check that came after the Passage, or when a choice or a Check led to Options without anyone saying something. What was said last stays, so the game gets the same Passage again, with these options.
 
 Some things an interface should expect:
 
@@ -157,9 +161,25 @@ for option in passage.options:
 
 Any other Check is attempted without the player asking for it. A game may want to show those differently, for example without dice. It can tell them apart by remembering `option.check.id` when the player chooses.
 
+### Secret Checks
+
+A writer can make a Check secret, for something that players should only hear of when it succeeds. The game still gets `check_attempted` and has to answer, but shouldn't show that:
+
+```gdscript
+func decide(check: DiscoCheck) -> void:
+	var succeeded := roll(check)
+	if not check.secret:
+		await show_dice(check, succeeded)
+	check.answer(succeeded)
+```
+
+The plugin keeps the rest quiet. A secret Check that failed isn't in `passage.checks`. A Response Option that leads to a secret one has no `option.check`, and can be chosen even while the Check can't be attempted, which then goes the way of failure. `get_check_result` and `is_check_locked` do know, as they're for the game.
+
+Answer it right away. When a secret Check comes after a Passage, and failure leads on to Response Options or to the end, the game is asked before that Passage arrives. Once it has answered, `passage_arrived` comes with the Response Options as if there had been no Check, or with `is_continuing` when it succeeded and there's more to read. Meanwhile `run.passage` is already the new one, without options.
+
 ### What led to a Passage
 
-`passage.checks` has the Checks that led there since the player last read or chose something, in order. An interface can use it to show "Persuasion: Success". It's empty when none did.
+`passage.checks` has the Checks that led there since the player last read or chose something, in order, without secret ones that failed. An interface can use it to show "Persuasion: Success". It's empty when none did.
 
 ```gdscript
 for check in passage.checks:

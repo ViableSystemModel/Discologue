@@ -4,7 +4,7 @@ use discologue_rules::{Conversation, Game, Place, Refusal, Spot, Standing, Value
 
 fn conversation(nodes: &str) -> Conversation {
     Conversation::from_json(&format!(
-        r#"{{"schemaVersion": 9, "id": "1", "title": "", "identifier": "gate", "start": null, "stateVariables": [], "voices": [], "nodes": [{nodes}]}}"#
+        r#"{{"schemaVersion": 10, "id": "1", "title": "", "identifier": "gate", "start": null, "stateVariables": [], "voices": [], "nodes": [{nodes}]}}"#
     ))
     .unwrap()
 }

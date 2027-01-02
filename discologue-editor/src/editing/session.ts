@@ -589,6 +589,7 @@ const FIELD_NAMES: Partial<Record<Edit["field"], string>> = {
   code: "name in code",
   difficulty: "difficulty",
   onceOnly: "choice of Once Only",
+  secret: "choice of Secret",
   cases: "list of cases",
   turns: "list of turns",
   after: "choice of what comes after the last turn",
